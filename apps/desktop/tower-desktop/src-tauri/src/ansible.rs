@@ -12,6 +12,43 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) fn check_maintenance_transport(root: &Path, variables: &Value) -> Result<()> {
+    retry_transport(|| {
+        invoke(
+            root,
+            variables.clone(),
+            "ansible.builtin.raw",
+            json!({"_raw_params": "/bin/true"}),
+            Duration::from_secs(22),
+            &mut |_| {},
+        )
+        .map(|_| ())
+    })
+}
+
+fn retry_transport(mut probe: impl FnMut() -> Result<()>) -> Result<()> {
+    match probe() {
+        Err(error) if transient_transport(&error) => {
+            thread::sleep(Duration::from_millis(250));
+            probe()
+        }
+        outcome => outcome,
+    }
+}
+
+fn transient_transport(error: &str) -> bool {
+    let message = error.to_ascii_lowercase();
+    [
+        "connection timed out",
+        "connection reset by peer",
+        "connection refused",
+        "no route to host",
+        "temporary failure in name resolution",
+    ]
+    .iter()
+    .any(|reason| message.contains(reason))
+}
+
 pub(crate) fn invoke(
     root: &Path,
     variables: Value,
@@ -118,4 +155,46 @@ pub(crate) fn invoke_cancellable(
             .collect());
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retries_only_transient_pre_dispatch_probes_once() {
+        let mut attempts = 0;
+        retry_transport(|| {
+            attempts += 1;
+            if attempts == 1 {
+                Err("ssh: Connection reset by peer".into())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap();
+        assert_eq!(attempts, 2);
+
+        for error in [
+            "Permission denied",
+            "Host key verification failed",
+            "Ansible monitoring timed out",
+        ] {
+            attempts = 0;
+            assert!(retry_transport(|| {
+                attempts += 1;
+                Err(error.into())
+            })
+            .is_err());
+            assert_eq!(attempts, 1);
+        }
+
+        attempts = 0;
+        assert!(retry_transport(|| {
+            attempts += 1;
+            Err("ssh: Connection refused".into())
+        })
+        .is_err());
+        assert_eq!(attempts, 2);
+    }
 }

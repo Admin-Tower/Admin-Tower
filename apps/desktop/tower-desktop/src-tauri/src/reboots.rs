@@ -620,6 +620,13 @@ fn remote(
     let root = automation::private_root()?;
     let prepared = ssh::prepare(host, env, root.path())?;
     let mut variables = automation::host_variables(host, &prepared);
+    if action == "apply" {
+        if let Err(error) = crate::ansible::check_maintenance_transport(root.path(), &variables) {
+            return Ok(
+                json!({ "state": "failed", "message": format!("SSH preflight failed. No reboot was submitted. {error}") }),
+            );
+        }
+    }
     variables["ansible_become"] = json!(true);
     variables["ansible_become_method"] = json!("sudo");
     variables["ansible_become_user"] = json!("root");
