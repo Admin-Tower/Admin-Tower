@@ -182,6 +182,9 @@
                   }
                 </p>
               }
+              <button type="button" class="my-1 cursor-pointer text-xs underline disabled:cursor-default disabled:no-underline"
+                (click)="refreshHostFacts(host)" [disabled]="!!systemInfo()[host.id]?.pending"
+                [attr.aria-label]="'Refresh system information for ' + host.settings.name">Refresh system info</button>
               <div class="my-1 flex min-w-0 flex-wrap items-center gap-1 text-xs">
                 <span class="text-[var(--tower-muted)]">Hostname:</span>
                 @if (systemInfo()[host.id]?.hostname; as hostname) {

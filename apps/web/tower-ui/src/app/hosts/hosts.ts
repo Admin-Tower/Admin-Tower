@@ -424,6 +424,11 @@ export class Hosts implements OnInit {
     this.inspectNext();
   }
 
+  refreshHostFacts(host: Host) {
+    if (this.systemInfo()[host.id]?.pending) return;
+    this.queueSystemInfo([host]);
+  }
+
   private cancelObsoleteSystemProbes() {
     const revisions = new Map(this.hosts().map(host => [host.id, connectionKey(host)]));
     this.systemQueue = this.systemQueue.filter(host => revisions.get(host.id) === connectionKey(host));

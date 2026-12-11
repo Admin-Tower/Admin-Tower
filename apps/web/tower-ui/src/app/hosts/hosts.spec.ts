@@ -367,6 +367,26 @@ describe('Hosts', () => {
     expect(component.systemInfo()[saved.id]).toMatchObject({ name: 'Ubuntu 26.04 LTS', hostname: 'ubuntu-server' });
   });
 
+  it('refreshes only the requested host and keeps other row actions usable', async () => {
+    const other = { ...saved, id: 'another-host', settings: { ...saved.settings, name: 'Staging' } };
+    service.list.mockResolvedValue([saved, other]);
+    await component.refresh();
+    await fixture.whenStable();
+    const previous = component.systemInfo()[other.id];
+    service.system.mockClear();
+    let finish!: (value: HostOverview) => void;
+    service.system.mockImplementationOnce(() => new Promise<HostOverview>(resolve => { finish = resolve; }));
+    fixture.nativeElement.querySelector('[aria-label="Refresh system information for Production"]').click();
+    fixture.detectChanges();
+    expect(service.system).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(component.systemInfo()[saved.id].pending).toBe(true);
+    expect(component.systemInfo()[other.id]).toBe(previous);
+    expect(fixture.nativeElement.querySelector('[aria-label="Ping Staging"]').disabled).toBe(false);
+    finish(overview);
+    await fixture.whenStable();
+    expect(component.systemInfo()[saved.id].pending).toBe(false);
+  });
+
   it('keeps cached OS visible while refreshing and across navigation', async () => {
     let finish!: (value: HostOverview) => void;
     service.inspect.mockImplementationOnce(() => new Promise<HostOverview>(resolve => { finish = resolve; }));
