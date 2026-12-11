@@ -99,6 +99,9 @@ match across package replacement.
 
 ## Disposable-VM pilot checklist
 
+Use the [release-upgrade canary pilot](release-upgrade-canary.md) when
+evaluating a rollout profile before broader approval.
+
 - Download the installer and SHA-256 manifest linked from the pilot release.
   Run `sha256sum --check SHA256SUMS` in the download directory and match the
   source commit in the release notes to the build record.
