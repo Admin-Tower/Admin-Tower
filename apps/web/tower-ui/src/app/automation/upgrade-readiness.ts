@@ -22,9 +22,13 @@ interface ReleaseUpgrade {
   host: { settings: { name: string } };
   current: string;
   target: string;
-  state: 'upgrading' | 'rebooting' | 'successful' | 'failed' | 'unknown';
+  state: 'upgrading' | 'rebooting' | 'successful' | 'failed' | 'unknown' | 'restored';
   message: string;
   logs: string;
+  lastConfirmedStep: string | null;
+  lastResponseAt: number | null;
+  connectionLost: boolean;
+  recoveryRequired: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -66,6 +70,7 @@ export class UpgradeReadiness implements OnInit {
   readonly error = signal('');
   readonly upgrade = signal<ReleaseUpgrade | null>(null);
   readonly upgradeError = signal('');
+  readonly reviewingRecovery = signal(false);
   readonly upgradeBusy = signal(false);
   readonly submitting = signal(false);
   readonly upgradeLoaded = signal(false);
@@ -77,11 +82,17 @@ export class UpgradeReadiness implements OnInit {
   readonly recoveryConfirmed = signal(false);
   readonly upgradeLabels = {
     upgrading: 'Upgrading', rebooting: 'Rebooting', successful: 'Verified',
-    failed: 'Needs attention', unknown: 'Outcome unconfirmed',
+    failed: 'Needs attention', unknown: 'Outcome unconfirmed', restored: 'Recovery verified',
+  };
+  readonly upgradeSteps: Record<string, string> = {
+    submitted: 'Upgrade submitted', installer: 'Installer started', reboot: 'Reboot requested',
+    booted: 'Host responded after reboot', verified: 'Target release verified',
+    restored: 'Original release verified',
   };
   readonly unresolved = computed(() => {
     const upgrade = this.upgrade();
-    return !!upgrade && upgrade.state !== 'successful' && upgrade.state !== 'failed';
+    return !!upgrade && upgrade.state !== 'successful' && upgrade.state !== 'restored'
+      && (upgrade.state !== 'failed' || upgrade.recoveryRequired);
   });
   private timer?: ReturnType<typeof setTimeout>;
   readonly hostId = inject(ActivatedRoute).snapshot.queryParamMap.get('host');
@@ -174,6 +185,23 @@ export class UpgradeReadiness implements OnInit {
     }
   }
 
+  async verifyRecovery() {
+    const job = this.upgrade();
+    if (!job || !this.reviewingRecovery() || this.upgradeBusy()) return;
+    clearTimeout(this.timer);
+    this.upgradeBusy.set(true);
+    this.upgradeError.set('');
+    try {
+      this.upgrade.set(await invoke<ReleaseUpgrade>('recover_release_upgrade', { runId: job.id }));
+      this.reviewingRecovery.set(false);
+    } catch (error) {
+      this.upgradeError.set(String(error));
+    } finally {
+      this.upgradeBusy.set(false);
+      this.schedule();
+    }
+  }
+
   private async loadUpgrade() {
     try {
       this.upgrade.set(await invoke<ReleaseUpgrade | null>('latest_release_upgrade'));
@@ -186,8 +214,9 @@ export class UpgradeReadiness implements OnInit {
 
   private schedule() {
     clearTimeout(this.timer);
-    if (!this.destroy.destroyed && this.unresolved()) {
-      this.timer = setTimeout(() => void this.refreshUpgrade(), 4000);
+    const job = this.upgrade();
+    if (!this.destroy.destroyed && this.unresolved() && job?.state !== 'failed') {
+      this.timer = setTimeout(() => void this.refreshUpgrade(), job?.connectionLost ? 15000 : 4000);
     }
   }
 }

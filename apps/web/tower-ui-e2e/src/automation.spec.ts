@@ -102,6 +102,42 @@ test('release upgrade requires recovery approval and restores progress after rel
   await expect(page.getByLabel('Upgrade logs')).toContainText('Checking startup');
 });
 
+test('an interrupted upgrade retains its last step and requires explicit recovery verification', async ({ page }) => {
+  await page.addInitScript(() => {
+    const host = { id: 'alpha', settings: { name: 'Alpha' } };
+    const job = {
+      id: 'pilot', host, current: 'Ubuntu 24.04.5 LTS', target: '26.04.1 LTS',
+      state: 'rebooting', connectionLost: true, lastConfirmedStep: 'reboot',
+      lastResponseAt: 1797000000, message: 'Waiting for the new boot.', logs: '',
+    };
+    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
+      invoke: async (command: string, args: unknown) => {
+        switch (command) {
+          case 'list_hosts': return [host];
+          case 'list_host_groups': return [];
+          case 'latest_release_upgrade':
+          case 'refresh_release_upgrade': return job;
+          case 'recover_release_upgrade':
+            sessionStorage.setItem('pilot-recovery', JSON.stringify(args));
+            return { ...job, connectionLost: false, state: 'restored', lastConfirmedStep: 'restored',
+              message: 'Ubuntu 24.04.5 LTS verified. The interrupted upgrade is closed.' };
+          default: throw new Error('Unexpected command ' + command);
+        }
+      },
+    } });
+  });
+  await page.goto('/automation/upgrade-readiness?host=alpha');
+  await expect(page.getByRole('heading', { name: 'Alpha · Host response unavailable' })).toBeVisible();
+  await expect(page.getByText('Reboot requested', { exact: true })).toBeVisible();
+  await expect(page.getByText('Last host response', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Verify restored host' }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem('pilot-recovery'))).toBeNull();
+  await page.getByRole('button', { name: 'Verify and close upgrade' }).click();
+  await expect(page.getByRole('heading', { name: 'Alpha · Recovery verified' })).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('pilot-recovery') ?? '{}')))
+    .toEqual({ runId: 'pilot' });
+});
+
 test('desktop package workflow requires review and preserves results across navigation', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1100 });
   await page.addInitScript(() => {

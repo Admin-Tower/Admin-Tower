@@ -38,40 +38,88 @@ def unit(identifier):
     return f'admin-tower-release-{identifier}.service'
 
 
+def system_state():
+    return subprocess.run(['/usr/bin/systemctl', 'is-system-running'],
+                          capture_output=True, text=True, timeout=10).stdout.strip()
+
+
+def worker_state(identifier):
+    return command('/usr/bin/systemctl', 'show', unit(identifier), '-p', 'ActiveState', '--value')
+
+
+def machine_id():
+    return Path('/etc/machine-id').read_text().strip()
+
+
+def recover(directory, identifier, current, expected_machine):
+    reboot.private_directory(directory)
+    with (directory / 'launch.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if worker_state(identifier) not in ('inactive', 'failed'):
+            raise RuntimeError('The upgrade worker has not stopped.')
+        if (directory / 'installer-started').exists():
+            raise RuntimeError('The host still has the interrupted installer record. Restore the pre-upgrade snapshot first.')
+        with reboot.maintenance_locks():
+            release = platform.freedesktop_os_release()
+            if release.get('ID') != 'ubuntu' or release.get('PRETTY_NAME') != current:
+                raise RuntimeError('The host is not running the original Ubuntu release.')
+            if expected_machine and machine_id() != expected_machine:
+                raise RuntimeError('The restored system identity differs from the original host.')
+            if system_state() != 'running' or Path('/run/reboot-required').exists():
+                raise RuntimeError('The restored system is not ready. Check systemd and pending reboot status.')
+            reboot.ssh_startup()
+            result = {'state': 'restored', 'phase': 'restored',
+                      'message': f'{current} verified. The interrupted upgrade is closed.'}
+            reboot.record(directory / 'result.json', result)
+            return result
+
+
 def status(directory, identifier, expected):
     record_path = directory / 'result.json'
     reboot.private_directory(directory)
     with (directory / 'launch.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not record_path.exists():
-            retired = {'state': 'failed', 'message': 'No upgrade was submitted. This approval has been retired.'}
-            reboot.record(record_path, retired)
-            return retired
+            return {'state': 'unknown',
+                    'message': 'The host has no record of this upgrade. Verify the original release before closing the run.'}
         result = json.loads(record_path.read_text())
     if result['state'] == 'rebooting':
         if boot_id() == result['bootId']:
             return result
         os_release = platform.freedesktop_os_release()
         if os_release.get('ID') != 'ubuntu' or os_release.get('VERSION_ID') != expected:
-            return {'state': 'failed', 'message': 'The host returned on an unexpected Ubuntu release.'}
+            return {'state': 'failed', 'phase': 'booted', 'recoveryRequired': True,
+                    'message': 'The host returned on an unexpected Ubuntu release.'}
         if command('/usr/bin/dpkg', '--audit'):
-            return {'state': 'failed', 'message': 'The package database needs attention after reboot.'}
+            return {'state': 'failed', 'phase': 'booted', 'recoveryRequired': True,
+                    'message': 'The package database needs attention after reboot.'}
         if Path('/run/reboot-required').exists():
-            return {'state': 'failed', 'message': 'Ubuntu still reports a pending reboot.'}
-        system = subprocess.run(['/usr/bin/systemctl', 'is-system-running'],
-                                capture_output=True, text=True, timeout=10).stdout.strip()
+            return {'state': 'failed', 'phase': 'booted', 'recoveryRequired': True,
+                    'message': 'Ubuntu still reports a pending reboot.'}
+        system = system_state()
         if system in ('initializing', 'starting'):
             return result
         if system != 'running':
-            return {'state': 'failed', 'message': 'The upgraded host did not reach a healthy systemd state.'}
-        reboot.ssh_startup()
-        return {'state': 'successful', 'message': f'Ubuntu {expected} verified after reboot.'}
+            return {'state': 'failed', 'phase': 'booted', 'recoveryRequired': True,
+                    'message': 'The upgraded host did not reach a healthy systemd state.'}
+        try:
+            reboot.ssh_startup()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            return {'state': 'failed', 'phase': 'booted', 'recoveryRequired': True,
+                    'message': f'SSH startup verification failed after reboot. {error}'}
+        return {'state': 'successful', 'phase': 'verified',
+                'message': f'Ubuntu {expected} verified after reboot.'}
     if result['state'] == 'upgrading':
-        state = command('/usr/bin/systemctl', 'show', unit(identifier), '-p', 'ActiveState', '--value')
+        state = worker_state(identifier)
+        installing = (directory / 'installer-started').exists()
         if state not in ('active', 'activating'):
-            return {'state': 'unknown', 'message': 'The upgrader ended without a durable result. Check the recovery console.'}
-        if (directory / 'installer-started').exists():
-            return {'state': 'upgrading', 'message': 'Ubuntu is downloading or installing the target release.'}
+            return {'state': 'unknown', 'phase': 'installer' if installing else 'submitted',
+                    'message': 'The upgrader stopped without recording a result. Check the recovery console.'}
+        if installing:
+            return {'state': 'upgrading', 'phase': 'installer',
+                    'message': 'Ubuntu is downloading or installing the target release.'}
+    if result['state'] == 'failed' and (directory / 'installer-started').exists():
+        return {**result, 'phase': result.get('phase', 'installer'), 'recoveryRequired': True}
     return result
 
 
@@ -89,7 +137,7 @@ def launch(directory, identifier, current, target, approved_at, source):
                 '--property=StandardOutput=append:' + str(directory / 'operation.log'),
                 '--property=StandardError=inherit', '/usr/bin/python3',
                 str(worker_path), 'worker', identifier, current, target, str(approved_at))
-    return {'state': 'upgrading', 'message': 'Ubuntu release upgrade submitted.'}
+    return {'state': 'upgrading', 'phase': 'submitted', 'message': 'Ubuntu release upgrade submitted.'}
 
 
 def worker(directory, current, target, approved_at):
@@ -124,13 +172,15 @@ def worker(directory, current, target, approved_at):
             if command('/usr/bin/dpkg', '--audit'):
                 raise RuntimeError('The package database reports incomplete configuration.')
             reboot.ssh_startup()
-            reboot.record(path, {'state': 'rebooting', 'bootId': origin_boot,
+            reboot.record(path, {'state': 'rebooting', 'phase': 'reboot', 'bootId': origin_boot,
                                  'message': 'Upgrade installed. Waiting for the new boot.'})
             print('Rebooting to verify the installed release.', flush=True)
             command('/usr/bin/systemctl', 'reboot', '--no-block')
     except Exception as error:
         print(str(error), flush=True)
-        reboot.record(path, {'state': 'failed', 'message': str(error)[:2000]})
+        installing = (directory / 'installer-started').exists()
+        reboot.record(path, {'state': 'failed', 'phase': 'installer' if installing else 'submitted',
+                             'recoveryRequired': installing, 'message': str(error)[:2000]})
 
 
 def main():
@@ -143,8 +193,17 @@ def main():
         raise RuntimeError('Invalid Ubuntu upgrade request.')
     directory = ROOT / identifier
     expected = '.'.join(target.split()[0].split('.')[:2])
+    if action == 'identity':
+        return {'machineId': machine_id()}
     if action == 'status':
+        if sys.argv[6] and machine_id() != sys.argv[6]:
+            return {'error': 'The responding system identity differs from the original host.'}
         return status(directory, identifier, expected)
+    if action == 'recover':
+        try:
+            return recover(directory, identifier, current, sys.argv[6])
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            return {'error': str(error)[:2000]}
     if action == 'logs':
         if (directory / 'installer-started').exists():
             term = tail(Path('/var/log/dist-upgrade/apt-term.log'), 24576)

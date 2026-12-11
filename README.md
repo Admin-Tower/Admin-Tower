@@ -266,9 +266,18 @@ monitoring the existing run and shows the latest remote output. A successful
 result requires a new boot, the approved Ubuntu version, SSH and systemd
 readiness, and any configured application health check.
 
-For an unresolved result, refresh status and inspect the recovery console
-and `/var/log/dist-upgrade/`. Recovery uses the snapshot or backup you
-prepared before approving the upgrade.
+An interrupted run retains its last confirmed step and the time Admin-Tower
+last received a response. Use the recovery console and
+`/var/log/dist-upgrade/` to diagnose the interruption. Once SSH returns,
+refresh status to recheck the result. A failed application check can be
+retried after repairing the service.
+
+If you restored the pre-upgrade snapshot or backup, choose **Verify restored
+host** and confirm the review. Admin-Tower checks the original Ubuntu release,
+system identity for new runs, SSH startup, package and system health, and any
+configured application check. A verified restore closes the recorded run and
+unblocks maintenance. Snapshot restoration is performed through your recovery
+console or provider.
 
 ## Ubuntu Server package updates
 

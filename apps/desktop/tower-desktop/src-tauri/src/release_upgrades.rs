@@ -23,8 +23,25 @@ pub struct Run {
     approved_at: u64,
     state: String,
     message: String,
+    #[serde(default)]
+    last_confirmed_step: Option<String>,
+    #[serde(default)]
+    last_response_at: Option<u64>,
+    #[serde(default)]
+    connection_lost: bool,
+    #[serde(default)]
+    recovery_required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    machine_id: Option<String>,
     #[serde(default, skip_deserializing)]
     logs: String,
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 fn journal(store: &Store) -> PathBuf {
@@ -90,7 +107,8 @@ pub fn latest(store: &Store) -> Result<Option<Run>> {
 
 impl Run {
     pub(crate) fn terminal(&self) -> bool {
-        matches!(self.state.as_str(), "successful" | "failed")
+        matches!(self.state.as_str(), "successful" | "restored")
+            || (self.state == "failed" && !self.recovery_required)
     }
 
     fn remote(&self, env: &Environment, action: &str) -> Result<Value> {
@@ -110,17 +128,17 @@ impl Run {
         variables["ansible_become_method"] = json!("sudo");
         variables["ansible_become_user"] = json!("root");
         variables["ansible_become_flags"] = json!("-H -S -n");
-        let worker = if action == "launch" {
-            SOURCE.as_str()
-        } else {
-            ""
+        let context = match action {
+            "launch" => SOURCE.as_str(),
+            "recover" | "status" => self.machine_id.as_deref().unwrap_or_default(),
+            _ => "",
         };
         let result = ansible::invoke(
             root.path(),
             variables,
             "ansible.builtin.command",
             json!({"argv": ["/usr/bin/python3", "-c", SOURCE.as_str(), action, self.id,
-                self.current, self.target, self.approved_at.to_string(), worker],
+                self.current, self.target, self.approved_at.to_string(), context],
                 "expand_argument_vars": false}),
             Duration::from_secs(30),
             &mut |_| {},
@@ -136,7 +154,7 @@ impl Run {
         let state = result["state"].as_str().ok_or("Missing upgrade state.")?;
         if !matches!(
             state,
-            "upgrading" | "rebooting" | "successful" | "failed" | "unknown"
+            "upgrading" | "rebooting" | "successful" | "failed" | "unknown" | "restored"
         ) {
             return Err("Invalid upgrade state.".into());
         }
@@ -145,7 +163,61 @@ impl Run {
             .as_str()
             .ok_or("Missing upgrade message.")?
             .into();
+        let step = result["phase"].as_str().or(match state {
+            "upgrading" => Some("submitted"),
+            "rebooting" => Some("reboot"),
+            "successful" => Some("verified"),
+            _ => None,
+        });
+        if let Some(step) = step {
+            self.last_confirmed_step = Some(step.into());
+        }
+        self.last_response_at = Some(now());
+        self.connection_lost = false;
+        self.recovery_required = result["recoveryRequired"].as_bool().unwrap_or(false);
         Ok(())
+    }
+
+    fn accept_status(
+        &mut self,
+        result: Result<Value>,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        match result {
+            Ok(result) => {
+                if let Some(error) = result["error"].as_str() {
+                    self.last_response_at = Some(now());
+                    self.connection_lost = false;
+                    self.state = "unknown".into();
+                    self.recovery_required = true;
+                    self.message = error.into();
+                    return Ok(());
+                }
+                self.accept(result)?;
+                if self.state == "successful" {
+                    if let Err(error) = check() {
+                        self.state = "failed".into();
+                        self.last_confirmed_step = Some("booted".into());
+                        self.recovery_required = true;
+                        self.message = format!(
+                            "Ubuntu upgraded, but the application health check failed. {error}"
+                        );
+                    }
+                }
+            }
+            Err(_) => {
+                self.connection_lost = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn check_health(&self, env: &Environment) -> Result<()> {
+        self.host
+            .settings
+            .maintenance_check
+            .as_ref()
+            .map_or(Ok(()), |check| check.run(&self.host, env))
     }
 }
 
@@ -180,14 +252,23 @@ pub fn start(
         host,
         current: current.into(),
         target: target.into(),
-        approved_at: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| e.to_string())?
-            .as_secs(),
+        approved_at: now(),
         state: "unknown".into(),
         message: "Dispatch is unconfirmed. Refresh status.".into(),
         logs: String::new(),
+        last_confirmed_step: None,
+        last_response_at: None,
+        connection_lost: false,
+        recovery_required: false,
+        machine_id: None,
     };
+    let identity = run.remote(env, "identity")?;
+    let machine = identity["machineId"]
+        .as_str()
+        .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or("Could not verify the system identity before dispatch.")?;
+    run.machine_id = Some(machine.into());
+    run.last_response_at = Some(now());
     let path = journal(store);
     save(&path, &run, previous.is_some())?;
     match run.remote(env, "launch") {
@@ -207,24 +288,12 @@ pub fn refresh(store: &Store, env: &Environment) -> Result<Option<Run>> {
     let Some(mut run) = latest(store)? else {
         return Ok(None);
     };
-    if !run.terminal() {
-        if let Ok(result) = run.remote(env, "status") {
-            run.accept(result)?;
-            if run.state == "successful" {
-                if let Some(check) = &run.host.settings.maintenance_check {
-                    if let Err(error) = check.run(&run.host, env) {
-                        run.state = "failed".into();
-                        run.message = format!(
-                            "Ubuntu upgraded, but the application health check failed. {error}"
-                        );
-                    }
-                }
-            }
-            save(&journal(store), &run, true)?;
-        } else {
-            run.message =
-                "Waiting to reconnect and verify the host. The upgrade remains unresolved.".into();
-        }
+    if !run.terminal()
+        && (run.state != "failed" || run.last_confirmed_step.as_deref() == Some("booted"))
+    {
+        let reviewed = run.clone();
+        run.accept_status(run.remote(env, "status"), || reviewed.check_health(env))?;
+        save(&journal(store), &run, true)?;
     }
     if let Ok(result) = run.remote(env, "logs") {
         run.logs = result["logs"].as_str().unwrap_or_default().into();
@@ -232,9 +301,80 @@ pub fn refresh(store: &Store, env: &Environment) -> Result<Option<Run>> {
     Ok(Some(run))
 }
 
+pub fn recover(store: &Store, env: &Environment, id: &str) -> Result<Run> {
+    let _guard = lock(store)?;
+    let mut run = latest(store)?.ok_or("No release upgrade is recorded.")?;
+    if run.id != id || !matches!(run.state.as_str(), "unknown" | "failed") && !run.connection_lost {
+        return Err("Refresh the recorded upgrade before verifying recovery.".into());
+    }
+    if matches!(run.state.as_str(), "successful" | "restored") {
+        return Err("This upgrade is already closed.".into());
+    }
+    run.check_health(env)
+        .map_err(|error| format!("The restored application health check failed. {error}"))?;
+    let result = run.remote(env, "recover")?;
+    if let Some(error) = result["error"].as_str() {
+        return Err(error.into());
+    }
+    if result["state"] != "restored" {
+        return Err("The restored host could not be verified.".into());
+    }
+    run.accept(result)?;
+    save(&journal(store), &run, true)?;
+    Ok(run)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "uses the disposable Ubuntu recovery fixture and creates only its recovery record"]
+    fn disposable_ubuntu_upgrade_recovery() {
+        let fixture = PathBuf::from(std::env::var_os("ADMIN_TOWER_RECOVERY_FIXTURE").unwrap());
+        let env = Environment {
+            home: fixture.clone(),
+            agent_socket: None,
+        };
+        let store = Store {
+            directory: fixture.join("inventory"),
+        };
+        let mut run = latest(&store).unwrap().unwrap();
+        let expected = std::env::var("ADMIN_TOWER_RECOVERY_EXPECT").unwrap();
+        let id = run.id.clone();
+        if expected == "restored" {
+            run = recover(&store, &env, &id).unwrap();
+            assert!(run.terminal());
+        } else if expected == "restore-blocked" {
+            let error = recover(&store, &env, &id).err().unwrap();
+            assert!(error.contains("interrupted installer record"), "{error}");
+            assert!(!latest(&store).unwrap().unwrap().terminal());
+            return;
+        } else {
+            let last_response = run.last_response_at;
+            run = refresh(&store, &env).unwrap().unwrap();
+            assert!(!run.terminal());
+            if expected == "unreachable" {
+                assert!(run.connection_lost);
+                assert_eq!(run.last_response_at, last_response);
+                assert_eq!(run.last_confirmed_step.as_deref(), Some("reboot"));
+                return;
+            }
+            assert!(!run.connection_lost);
+            assert!(run.last_response_at.is_some());
+            if expected == "failed" {
+                assert!(run.recovery_required);
+                assert_eq!(run.last_confirmed_step.as_deref(), Some("booted"));
+                assert!(
+                    run.message.contains("application health check failed"),
+                    "{}",
+                    run.message
+                );
+            }
+        }
+        assert_eq!(run.state, expected, "{}", run.message);
+        assert_eq!(run.id, id);
+    }
 
     #[test]
     #[ignore = "installs a release on the disposable loopback upgrade VM"]

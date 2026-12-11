@@ -17,6 +17,7 @@ fn main() {
             "start_release_upgrade",
             "latest_release_upgrade",
             "refresh_release_upgrade",
+            "recover_release_upgrade",
             "preview_packages",
             "latest_packages",
             "apply_packages",

@@ -8,11 +8,27 @@
     @if (upgrade(); as job) {
       <section class="my-4 rounded-xl border border-[var(--tower-border)] p-4" aria-labelledby="release-job-title">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="release-job-title" class="m-0 text-base">{{ job.host.settings.name }} · {{ upgradeLabels[job.state] }}</h2>
+          <h2 id="release-job-title" class="m-0 text-base">{{ job.host.settings.name }} · {{ job.connectionLost ? 'Host response unavailable' : upgradeLabels[job.state] }}</h2>
           <button matButton type="button" [disabled]="upgradeBusy()" (click)="refreshUpgrade()">Refresh upgrade status</button>
         </div>
         <p>{{ job.current }} → Ubuntu {{ job.target }}</p>
         <p role="status">{{ job.message }}</p>
+        <dl class="grid gap-2 text-sm sm:grid-cols-2">
+          <div><dt class="font-medium">Last confirmed step</dt><dd>{{ upgradeSteps[job.lastConfirmedStep ?? ''] ?? 'Awaiting confirmation' }}</dd></div>
+          <div><dt class="font-medium">Last host response</dt><dd>{{ job.lastResponseAt ? (job.lastResponseAt * 1000 | date:'medium') : 'Unavailable' }}</dd></div>
+        </dl>
+        @if (job.connectionLost || job.state === 'unknown' || job.recoveryRequired) {
+          <p>Use the recovery console to check the host. Once SSH returns, refresh status. If you restored the pre-upgrade snapshot, verify the original release here.</p>
+        }
+        @if (job.connectionLost || job.state === 'unknown' || job.state === 'failed') {
+          @if (reviewingRecovery()) {
+            <p>Verify the restored original release and close this upgrade. Admin-Tower checks SSH, system health, package state, and the configured application check.</p>
+            <button matButton="filled" type="button" [disabled]="upgradeBusy()" (click)="verifyRecovery()">Verify and close upgrade</button>
+            <button matButton type="button" [disabled]="upgradeBusy()" (click)="reviewingRecovery.set(false)">Cancel recovery review</button>
+          } @else {
+            <button matButton type="button" [disabled]="upgradeBusy()" (click)="reviewingRecovery.set(true)">Verify restored host</button>
+          }
+        }
         @if (job.logs) {
           <details open>
             <summary>Upgrade logs</summary>

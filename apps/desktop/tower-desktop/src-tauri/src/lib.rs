@@ -64,6 +64,7 @@ pub fn run() {
         commands::start_release_upgrade,
         commands::latest_release_upgrade,
         commands::refresh_release_upgrade,
+        commands::recover_release_upgrade,
         commands::preview_packages,
         commands::latest_packages,
         commands::apply_packages,

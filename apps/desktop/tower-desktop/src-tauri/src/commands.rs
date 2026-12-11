@@ -67,6 +67,19 @@ pub async fn refresh_release_upgrade(
 }
 
 #[tauri::command]
+pub async fn recover_release_upgrade(
+    state: State<'_, Arc<Backend>>,
+    run_id: String,
+) -> Result<crate::release_upgrades::Run> {
+    let backend = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::release_upgrades::recover(&backend.store, &backend.environment, &run_id)
+    })
+    .await
+    .map_err(|_| "Recovery verification did not complete.".to_owned())?
+}
+
+#[tauri::command]
 pub async fn check_upgrade_readiness(
     state: State<'_, Arc<Backend>>,
     targets: crate::inventory::AutomationTargets,
