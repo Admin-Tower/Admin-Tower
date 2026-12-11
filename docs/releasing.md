@@ -61,3 +61,20 @@ containing the guest console and test output. Set `ADMIN_TOWER_VM_SSH_PORT`
 to a free loopback port if the default of 42229 is occupied. Set
 `ADMIN_TOWER_VM_WORK_ROOT` and `ADMIN_TOWER_VM_EVIDENCE_ROOT` to existing
 directories to choose the locations for the overlay and evidence.
+
+To rehearse the full installed-desktop upgrade from Ubuntu 24.04 LTS to
+26.04 LTS, first verify the Debian artifact and use a verified 24.04
+cloud image. The test controller also needs Docker. The graphical app
+runs in a disposable Ubuntu container and the managed server is a separate
+KVM guest. Ensure the loopback SSH port and WebKit automation port 4444
+are free before running:
+
+```bash
+bash apps/desktop/tower-desktop/tests/rehearse-installed-upgrade.sh \
+  /path/to/verified-noble-server.img /path/to/Admin-Tower_0.0.0_amd64.deb
+```
+
+The test reopens the app during installation, checks that the journal keeps
+the same run ID, and verifies the guest release, SSH socket, and configured
+network service after reboot. The evidence directory retains the desktop
+test output and guest console.
