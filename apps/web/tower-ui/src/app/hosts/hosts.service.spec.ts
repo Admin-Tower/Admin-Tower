@@ -34,6 +34,20 @@ describe('HostsService native boundary', () => {
     finish({ collectedAt: 2, elevated: false, supported: true, sections: [] });
   });
 
+  it('uses a distinct in-flight probe when a saved connection changes', async () => {
+    vi.stubGlobal('isTauri', true);
+    invoke.mockResolvedValue({ collectedAt: 1, elevated: false, supported: true, sections: [] });
+    const service = new HostsService();
+    const host: Host = { id: 'host-id', settings: { name: 'Host', address: '192.0.2.1', port: 22,
+      username: 'admin', authentication: { kind: 'keyFile', filename: 'key' } } };
+    const previous = service.system(host);
+    expect(service.system({ ...host, settings: { ...host.settings, name: 'New label' } })).toBe(previous);
+    const revised = service.system({ ...host, settings: { ...host.settings, port: 2222 } });
+    expect(revised).not.toBe(previous);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    await Promise.all([previous, revised]);
+  });
+
   it('sends only the saved ID and supported terminal selection when connecting', async () => {
     vi.stubGlobal('isTauri', true);
     const service = new HostsService();

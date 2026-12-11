@@ -405,6 +405,27 @@ describe('Hosts', () => {
     for (const resolve of finish.values()) resolve(overview);
   });
 
+  it('discards late system responses after changing the endpoint or removing the host', async () => {
+    let finishOld!: (value: HostOverview) => void;
+    service.system.mockImplementationOnce(() => new Promise<HostOverview>(resolve => { finishOld = resolve; }));
+    await component.refresh();
+    const changed = { ...saved, settings: { ...saved.settings, port: 2222 } };
+    service.list.mockResolvedValue([changed]);
+    service.system.mockRejectedValueOnce('New connection unavailable');
+    await component.refresh();
+    finishOld(overview);
+    await fixture.whenStable();
+    expect(component.systemInfo()[saved.id]).toMatchObject({ name: '', hostname: '', error: 'New connection unavailable' });
+
+    let finishRemoved!: (value: HostOverview) => void;
+    service.system.mockImplementationOnce(() => new Promise<HostOverview>(resolve => { finishRemoved = resolve; }));
+    await component.refresh();
+    await component.remove(changed);
+    finishRemoved(overview);
+    await fixture.whenStable();
+    expect(component.systemInfo()[saved.id]).toBeUndefined();
+  });
+
   it('automatically retries failed OS refreshes without a manual refresh', async () => {
     vi.useFakeTimers();
     try {

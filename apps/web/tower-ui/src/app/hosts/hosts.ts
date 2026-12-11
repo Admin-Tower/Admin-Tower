@@ -424,6 +424,11 @@ export class Hosts implements OnInit {
     this.inspectNext();
   }
 
+  private cancelObsoleteSystemProbes() {
+    const revisions = new Map(this.hosts().map(host => [host.id, connectionKey(host)]));
+    this.systemQueue = this.systemQueue.filter(host => revisions.get(host.id) === connectionKey(host));
+  }
+
   private inspectNext() {
     if (this.destroyRef.destroyed) return;
     if (this.activeInspections < SYSTEM_INSPECTION_LIMIT && this.systemQueue.length) {
@@ -507,7 +512,7 @@ export class Hosts implements OnInit {
         if (this.destroyRef.destroyed) return;
         this.hosts.set(hosts);
         this.loaded.set(true);
-        this.systemQueue = [];
+        this.cancelObsoleteSystemProbes();
         this.systemInfo.update(info => Object.fromEntries(hosts.flatMap(host => {
           const cached = info[host.id];
           return cached?.settings === connectionKey(host) ? [[host.id, cached]] : [];
@@ -565,6 +570,7 @@ export class Hosts implements OnInit {
         ...(checkKind ? { maintenanceCheck: { kind: checkKind, target } } : {}),
       });
       this.hosts.update(hosts => this.editId() ? hosts.map(h => h.id === host.id ? host : h) : [...hosts, host]);
+      this.cancelObsoleteSystemProbes();
       this.editing.set(false);
       this.status.set('Host saved.');
       this.queueSystemInfo([host]);
@@ -577,7 +583,7 @@ export class Hosts implements OnInit {
       this.hosts.update(hosts => hosts.filter(h => h.id !== host.id));
       this.groups.update(groups => groups.map(g => ({ ...g, memberIds: g.memberIds.filter(id => id !== host.id) })));
       this.selectedHostIds.update(ids => ids.filter(id => id !== host.id));
-      this.systemQueue = this.systemQueue.filter(item => item.id !== host.id);
+      this.cancelObsoleteSystemProbes();
       this.systemInfo.update(info => {
         const remaining = { ...info };
         delete remaining[host.id];
