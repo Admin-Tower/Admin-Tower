@@ -47,4 +47,22 @@ describe('Accounts explorer', () => {
     expect(fixture.nativeElement.textContent).toContain('relationships may be incomplete');
     expect(fixture.nativeElement.querySelector('.diagnostics').open).toBe(false);
   });
+  it('reviews edits and deletion with observed IDs and protects root, SSH user and primary groups', async () => {
+    const fixture = await setup(), view = fixture.componentInstance, review = vi.fn();
+    view.review.subscribe(review);
+    const alice = view.users().find(user => user.name === 'alice')!;
+    view.editUser(alice); view.description = 'Operations'; view.shell = '/bin/sh'; view.primaryGroup = 'ops';
+    view.saveUser(alice);
+    expect(review).toHaveBeenLastCalledWith({ kind: 'updateUser', username: 'alice', uid: 1000, description: 'Operations', shell: '/bin/sh', group: 'ops' });
+    view.deleteUser(alice);
+    expect(review).toHaveBeenLastCalledWith({ kind: 'deleteUser', username: 'alice', uid: 1000 });
+    view.deleteGroup(view.groups().find(group => group.name === 'empty')!);
+    expect(review).toHaveBeenLastCalledWith({ kind: 'deleteGroup', group: 'empty', gid: 2000 });
+    view.deleteGroup(view.groups().find(group => group.name === 'ops')!);
+    view.deleteUser(view.users()[0]);
+    fixture.componentRef.setInput('loginUser', 'alice'); await fixture.whenStable();
+    view.deleteUser(alice); view.saveUser(alice); view.membership('alice', 'ops', false);
+    expect(review).toHaveBeenCalledTimes(3);
+  });
+
 });

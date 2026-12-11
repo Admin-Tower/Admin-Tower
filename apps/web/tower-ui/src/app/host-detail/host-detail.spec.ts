@@ -123,4 +123,21 @@ describe('HostDetail', () => {
     expect(component.review()?.id).toBe('review');
   });
 
+  it('runs account changes without a terminal and merges verified account sections without relabeling older data', async () => {
+    service.terminals.mockResolvedValue([]);
+    const fixture = TestBed.createComponent(HostDetail); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const users = { id: 'users', status: 'ok', output: 'alice:1001:1001:Alice:/home/alice:/bin/bash', truncated: false };
+    service.start.mockResolvedValue({ id: 'review', hostId: 'one', state: 'succeeded', message: 'Verified', logs: 'ansible.builtin.user', overview: { ...overview, collectedAt: 999, elevated: true, sections: [users] } });
+    await component.prepare({ kind: 'createUser', username: 'alice' });
+    expect(component.ansibleReview()).toBe(true);
+    await component.execute();
+    expect(service.start).toHaveBeenCalledExactlyOnceWith('review', '');
+    expect(component.overview()?.sections.find(section => section.id === 'users')).toEqual(users);
+    expect(component.overview()?.sections.find(section => section.id === 'system')).toEqual(overview.sections[0]);
+    expect(component.overview()?.collectedAt).toBe(123);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('Ansible logs');
+  });
+
 });

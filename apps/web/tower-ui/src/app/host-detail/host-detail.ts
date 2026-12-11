@@ -32,6 +32,7 @@ export class HostDetail {
   readonly overview = signal<HostOverview | null>(null);
   readonly terminals = signal<Terminal[]>([]);
   readonly review = signal<ActionReview | null>(null);
+  readonly ansibleReview = signal(false);
   readonly operation = signal<HostOperation | null>(null);
   readonly busy = signal(false);
   readonly error = signal('');
@@ -207,6 +208,7 @@ export class HostDetail {
     await this.perform(async generation => {
       const review = await this.service.review(host.id, action);
       if (generation === this.generation) {
+        this.ansibleReview.set(action.kind !== 'service' && action.kind !== 'inspect');
         this.review.set(review);
         afterNextRender(() => {
           if (this.review()?.id !== review.id) return;
@@ -219,7 +221,7 @@ export class HostDetail {
   }
   async execute() {
     const review = this.review();
-    if (!review || !this.terminal || this.locked()) return;
+    if (!review || (!this.terminal && !this.ansibleReview()) || this.locked()) return;
     await this.perform(async generation => {
       this.cancelReview();
       const job = await this.service.start(review.id, this.terminal);
@@ -238,13 +240,21 @@ export class HostDetail {
       } catch (error) {
         if (generation !== this.generation) return;
         this.error.set(this.message(error));
-        this.operation.set({ ...job, state: 'unknown', message: 'Could not read the result. Check the external terminal and refresh before another action.' });
+        this.operation.set({ ...job, state: 'unknown', message: 'Could not read the result. Refresh the host before another action; the change may have applied.' });
       }
     }, 1000);
   }
   private accept(job: HostOperation) {
     this.operation.set(job);
-    if (job.overview) this.applySnapshot(job.overview);
+    if (job.overview) {
+      const updated = new Set(job.overview.sections.map(section => section.id));
+      const sections = [...(this.overview()?.sections ?? []).filter(section => !updated.has(section.id)), ...job.overview.sections];
+      const previous = this.overview();
+      const partial = previous?.sections.some(section => !updated.has(section.id));
+      this.applySnapshot({ ...job.overview, sections,
+        ...(partial ? { collectedAt: previous!.collectedAt, elevated: previous!.elevated } : {}),
+      });
+    }
   }
   private applySnapshot(snapshot: HostOverview) {
     const previous = new Map(this.overview()?.sections.map(section => [section.id, section]));

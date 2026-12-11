@@ -26,6 +26,9 @@ export type HostAction =
   | { kind: 'setHostname'; hostname: string }
   | { kind: 'createUser'; username: string }
   | { kind: 'createGroup'; group: string }
+  | { kind: 'updateUser'; username: string; uid: number; description: string; shell: string; group: string }
+  | { kind: 'deleteUser'; username: string; uid: number }
+  | { kind: 'deleteGroup'; group: string; gid: number }
   | { kind: 'membership'; username: string; group: string; add: boolean }
   | { kind: 'service'; unit: string; verb: 'start' | 'stop' | 'restart' | 'reload' | 'enable' | 'disable' }
   | { kind: 'inspect'; elevated: boolean };

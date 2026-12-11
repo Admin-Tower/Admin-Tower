@@ -17,19 +17,28 @@
       </div>
       <nav aria-label="Host information" class="tabs">@for (item of tabs; track item.id; let index = $index) { <button matButton [attr.aria-current]="tab() === item.id ? 'page' : null" [attr.aria-keyshortcuts]="'Alt+' + (index + 1)" [title]="item.label + ' · Alt+' + (index + 1)" (click)="selectTab(item.id)">{{ item.label }}</button> }</nav>
     </div>
-    @if (!terminals().length) { <p class="notice">Install GNOME Terminal, Konsole, or xterm for authentication and administration.</p> }
+    @if (!terminals().length) { <p class="notice">Install GNOME Terminal, Konsole, or xterm to open interactive SSH terminals.</p> }
   }
   @if (connectionStatus()) { <p class="notice" role="status">{{ connectionStatus() }}</p> }
   @if (busy()) { <p role="status">Working… SSH inspection can take up to 90 seconds.</p> }
   @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-  @if (operation(); as job) { <p class="notice" role="status"><strong>{{ job.state }}</strong> · {{ job.message }}</p> }
+  @if (operation(); as job) { <p class="notice" role="status"><strong>{{ job.state }}</strong> · {{ job.message }}</p>
+    @if (job.logs) { <details><summary>Ansible logs</summary><pre class="max-h-64 overflow-auto whitespace-pre-wrap break-all">{{ job.logs }}</pre></details> }
+  }
   @if (review(); as pending) {
     <dialog id="action-review" class="review" aria-labelledby="review-heading" (cancel)="$event.preventDefault(); cancelReview()">
       <h2 id="review-heading" tabindex="-1">Review: {{ pending.summary }}</h2>
       <p><strong>{{ pending.host.settings.name }}</strong> · {{ pending.host.settings.username }}&#64;{{ pending.host.settings.address }}:{{ pending.host.settings.port }}</p>
-      <pre>{{ pending.command }}</pre><p>{{ pending.warning }}</p><p>After a successful change, a fresh privileged snapshot is collected, including journal and firewall data.</p>
-      <p>Enter your SSH key passphrase and sudo password only in the external terminal. This review expires at {{ pending.expiresAt * 1000 | date:'mediumTime' }}.</p>
-      <button matButton="filled" (click)="execute()" [disabled]="locked() || !terminal">Confirm and open terminal</button>
+      <p>{{ pending.warning }}</p>
+      @if (ansibleReview()) {
+        <p>Ansible verifies the change and refreshes the affected information. Requires root or passwordless sudo; SSH keys stay on this computer.</p>
+        <details><summary>Automation details</summary><pre>{{ pending.command }}</pre></details>
+      } @else {
+        <pre>{{ pending.command }}</pre><p>After success, a fresh privileged snapshot is collected, including journal and firewall data.</p>
+        <p>Enter your SSH key passphrase and sudo password only in the external terminal.</p>
+      }
+      <p>This review expires at {{ pending.expiresAt * 1000 | date:'mediumTime' }}.</p>
+      <button matButton="filled" (click)="execute()" [disabled]="locked() || (!ansibleReview() && !terminal)">{{ ansibleReview() ? 'Confirm change' : 'Confirm and open terminal' }}</button>
       <button matButton (click)="cancelReview()" [disabled]="locked()">Cancel</button>
     </dialog>
   }
@@ -38,11 +47,11 @@
     @if (!snapshot.supported) { <p class="notice">Account and service changes require Ubuntu or Debian. Available inspection results are shown below.</p> }
     @if (tab() === 'system') { <dl class="facts">@for (fact of facts(); track fact.label) { <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div> }</dl> }
     @if (tab() === 'accounts') {
-      <div class="section-actions"><span>Accounts & access</span><button matButton="tonal" (click)="openAccount('username')" [disabled]="!canChange() || !terminal">New user</button><button matButton (click)="openAccount('group')" [disabled]="!canChange() || !terminal">New group</button></div>
+      <div class="section-actions"><span>Accounts & access</span><button matButton="tonal" (click)="openAccount('username')" [disabled]="!canChange()">New user</button><button matButton (click)="openAccount('group')" [disabled]="!canChange()">New group</button></div>
       <details id="account-editor" class="action-editor" [open]="accountActions()" (toggle)="accountActions.set($any($event.target).open)"><summary>Account actions <span>Create users or groups</span></summary>
       <div class="forms">
-        <form #newUserForm="ngForm" (ngSubmit)="newUserForm.valid && prepare({kind: 'createUser', username})"><h2>Create user</h2><label>New username <input name="username" [(ngModel)]="username" required pattern="[a-z_][a-z0-9_-]{0,31}" maxlength="32"></label><p>Home directory, private group, locked password.</p><button matButton="tonal" [disabled]="!canChange() || !newUserForm.valid || !terminal">Review user creation</button></form>
-        <form #newGroupForm="ngForm" (ngSubmit)="newGroupForm.valid && prepare({kind: 'createGroup', group})"><h2>Create group</h2><label>New group name <input name="group" [(ngModel)]="group" required pattern="[a-z_][a-z0-9_-]{0,31}" maxlength="32"></label><button matButton="tonal" [disabled]="!canChange() || !newGroupForm.valid || !terminal">Review group creation</button></form>
+        <form #newUserForm="ngForm" (ngSubmit)="newUserForm.valid && prepare({kind: 'createUser', username})"><h2>Create user</h2><label>New username <input name="username" [(ngModel)]="username" required pattern="[a-z_][a-z0-9_-]{0,31}" maxlength="32"></label><p>Home directory, private group, locked password.</p><button matButton="tonal" [disabled]="!canChange() || !newUserForm.valid">Review user creation</button></form>
+        <form #newGroupForm="ngForm" (ngSubmit)="newGroupForm.valid && prepare({kind: 'createGroup', group})"><h2>Create group</h2><label>New group name <input name="group" [(ngModel)]="group" required pattern="[a-z_][a-z0-9_-]{0,31}" maxlength="32"></label><button matButton="tonal" [disabled]="!canChange() || !newGroupForm.valid">Review group creation</button></form>
 
       </div></details>
     }
@@ -54,7 +63,7 @@
         <button matButton="tonal" [disabled]="!canChange() || !unit || !terminal">Review service change</button></form></details>
     }
     @if (tab() === 'processes' && host()) { <tower-live-htop [host]="host()!" [disabled]="locked()" /> <h2>Process snapshot</h2><p>The table below reflects the last host refresh.</p> }
-    @if (visited().has('accounts')) { <tower-accounts [hidden]="tab() !== 'accounts'" [sections]="accountSections()" [canManage]="canChange() && !!terminal" (review)="prepare($event)" /> } @if (visited().has('firewall')) { <tower-firewall [hidden]="tab() !== 'firewall'" [sections]="firewallSections()" [busy]="locked()" [canInspect]="!!terminal" (inspect)="prepare({kind: 'inspect', elevated: true})" /> }
+    @if (visited().has('accounts')) { <tower-accounts [hidden]="tab() !== 'accounts'" [sections]="accountSections()" [canManage]="canChange()" [loginUser]="host()?.settings?.username ?? ''" (review)="prepare($event)" /> } @if (visited().has('firewall')) { <tower-firewall [hidden]="tab() !== 'firewall'" [sections]="firewallSections()" [busy]="locked()" [canInspect]="!!terminal" (inspect)="prepare({kind: 'inspect', elevated: true})" /> }
     <div class="sections">@for (item of tableSections(); track item.id) {
       <div [hidden]="sectionTab(item.id) !== tab()">
       @if (item.id === 'system' || item.id === 'cpu') {

@@ -14,6 +14,32 @@ interface AccountGroup { name: string; gid: string; members: string[] }
 export class Accounts {
   readonly sections = input.required<HostSection[]>();
   readonly canManage = input(false);
+  readonly loginUser = input('');
+  readonly editing = signal(false);
+  description = '';
+  shell = '';
+  primaryGroup = '';
+  protectedUser(user: AccountUser) { return Number(user.uid) === 0 || user.name === this.loginUser(); }
+  editUser(user: AccountUser) {
+    if (!this.canManage() || this.protectedUser(user)) return;
+    this.description = user.description; this.shell = user.shell;
+    this.primaryGroup = this.primary(user)[0]?.name ?? '';
+    this.editing.set(true);
+  }
+  saveUser(user: AccountUser) {
+    if (!this.canManage() || this.protectedUser(user) || !this.groups().some(g => g.name === this.primaryGroup)
+        || this.description.length > 256 || [...this.description].some(c => c === ':' || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
+        || !this.shell.startsWith('/') || this.shell.length > 256 || [...this.shell].some(c => c === ':' || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) return;
+    this.review.emit({ kind: 'updateUser', username: user.name, uid: Number(user.uid), description: this.description, shell: this.shell, group: this.primaryGroup });
+  }
+  deleteUser(user: AccountUser) {
+    if (this.canManage() && !this.protectedUser(user)) this.review.emit({ kind: 'deleteUser', username: user.name, uid: Number(user.uid) });
+  }
+  deleteGroup(group: AccountGroup) {
+    if (this.canManage() && Number(group.gid) !== 0 && !this.primaryMembers(group).length) {
+      this.review.emit({ kind: 'deleteGroup', group: group.name, gid: Number(group.gid) });
+    }
+  }
   readonly review = output<HostAction>();
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -71,7 +97,7 @@ export class Accounts {
   sort(index: number) { this.descending.set(this.sortColumn() === index ? !this.descending() : false); this.sortColumn.set(index); this.page.set(0); }
   clear() { this.query.set(''); this.filter.set(''); this.page.set(0); }
   select(kind: 'users' | 'groups', name: string) {
-    this.selected.set({ kind, name }); this.addName = '';
+    this.selected.set({ kind, name }); this.addName = ''; this.editing.set(false);
     afterNextRender(() => {
       const detail = this.element.nativeElement.querySelector<HTMLElement>('[data-account-detail]');
       detail?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }); detail?.focus({ preventScroll: true });
@@ -80,7 +106,7 @@ export class Accounts {
   membership(username: string, group: string, add: boolean) {
     if (!this.canManage()) return;
     const user = this.users().find(u => u.name === username), target = this.groups().find(g => g.name === group);
-    if (!user || !target || user.gid === target.gid || target.members.includes(username) === add) return;
+    if (!user || !target || user.gid === target.gid || (!add && this.protectedUser(user)) || target.members.includes(username) === add) return;
     this.review.emit({ kind: 'membership', username, group, add });
   }
   status(section: HostSection) {

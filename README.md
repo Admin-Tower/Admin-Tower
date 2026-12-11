@@ -302,12 +302,31 @@ inspection includes nftables, IPv4/IPv6 iptables, UFW and firewalld where instal
 this version cannot edit firewall rules. Unprivileged journal output can be
 incomplete even when the command succeeds. The remote host needs `/bin/sh` and
 standard Debian/Ubuntu utilities (including `timeout` and `base64`); no agent or
-Python installation is required on it. Missing optional tools are reported.
+Python installation is required for inspection. Account changes require Python 3
+on the target and Ansible on the desktop. Missing optional tools are reported.
 
-The **Users & groups** tab can create a local user (home, private group, locked
-password), create a group, or add/remove supplementary membership. It cannot
-remove a primary group, delete users, set passwords, or install SSH keys. The
-**Services** tab supports start, stop, restart, reload, enable and disable of
+The **Users & groups** tab manages local accounts through
+[`ansible.builtin.user`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/user_module.html)
+and [`ansible.builtin.group`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/group_module.html):
+
+- Create users with a home directory, private primary group and locked password.
+- Edit a user's description, installed login shell and primary group.
+- Create/delete groups and add/remove supplementary memberships while retaining other memberships.
+- Delete users without deleting their home directory or files, and without forced removal.
+
+Select a user/group to edit or delete it, then confirm the reviewed change.
+Root and the connected SSH user are protected from editing/deletion; primary groups
+cannot be deleted. Directory-managed accounts are not modified. Fresh preflight
+checks verify the current account IDs, and postflight checks verify the requested
+state. Failed or unconfirmed operations never retry automatically. Review IDs are
+single-use, expire after five minutes, and are bound to the saved connection.
+Live Ansible output is available in the host workspace. Account data refreshes
+after success; other inspection sections retain their previous data and timestamp.
+These actions require root or passwordless sudo and a noninteractive SSH identity;
+no external terminal is needed. Password management and SSH key installation are
+not included. Existing sessions may retain their old group memberships.
+
+The **Services** tab supports start, stop, restart, reload, enable and disable of
 systemd `.service` units; enable/disable only changes boot behavior. Changes are
 rejected remotely unless `/etc/os-release` identifies Ubuntu or Debian.
 
@@ -315,12 +334,13 @@ Every terminal operation first displays the target, action, command and relevant
 consequences in the app. A review expires after five minutes, is bound to the
 saved host settings, and can be submitted only once. The helper revalidates the
 review and identity and serializes terminal operations per inventory host.
-Account/service changes are followed by a fresh privileged snapshot. Do not
+Service changes are followed by a fresh privileged snapshot. Account changes
+refresh and verify users and groups through Ansible. Do not
 blindly retry an interrupted operation: SSH loss, terminal closure or a timeout
 can leave changes applied with an unknown outcome. Refresh and inspect first.
 Closing/navigating away from the page does not cancel a remote operation.
 
-Authentication happens in the external terminal. OpenSSH handles key passphrases;
+For terminal operations, authentication happens in the external terminal. OpenSSH handles key passphrases;
 `sudo -S` reads its password through SSH's inherited terminal input, with local
 echo disabled and restored afterwards. Admin-Tower has no password field and
 never reads or persists credential input. The SSH account must already be

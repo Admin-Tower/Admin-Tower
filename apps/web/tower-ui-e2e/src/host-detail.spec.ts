@@ -54,7 +54,7 @@ test('host detail reviews actions, refreshes results and keeps firewall read-onl
   await expect(page.getByRole('heading', { name: 'Review: Create user alice' })).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('calls') ?? '[]').filter((c: {command: string}) => c.command === 'start_host_action').length)).toBe(0);
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Confirm and open terminal' }).click();
+  await page.getByRole('button', { name: 'Confirm change' }).click();
   await expect(page.getByRole('status')).toContainText('Operation completed');
   await expect(page.getByRole('table', { name: 'Users', exact: true }).getByRole('cell', { name: 'alice', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Firewall', exact: true }).click();

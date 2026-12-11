@@ -19,6 +19,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod accounts;
+
 const COLLECTOR: &str = include_str!("host-overview.sh");
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
 // Decoded invalid UTF-8 and JSON escaping can expand bounded SSH output.
@@ -39,6 +41,21 @@ pub enum Action {
     },
     CreateGroup {
         group: String,
+    },
+    UpdateUser {
+        username: String,
+        uid: u32,
+        description: String,
+        shell: String,
+        group: String,
+    },
+    DeleteUser {
+        username: String,
+        uid: u32,
+    },
+    DeleteGroup {
+        group: String,
+        gid: u32,
     },
     Membership {
         username: String,
@@ -186,21 +203,7 @@ fn action_details(action: &Action) -> Result<(String, String, String)> {
              format!("ansible.builtin.hostname {}", serde_json::json!({"name": hostname, "use": "systemd"})),
              "Changes the remote system hostname now and across reboots. DNS, /etc/hosts, cloud-init configuration and the inventory connection address are not changed.".into())
         }
-        Action::CreateUser { username } => {
-            name(username)?;
-            (format!("Create user {username}"), format!("/usr/sbin/useradd -m -U -s /bin/bash -- {}", quote(username)),
-             "Creates a home directory and private primary group. The password is locked; this does not grant SSH access or sudo privileges.".into())
-        }
-        Action::CreateGroup { group } => {
-            name(group)?;
-            (format!("Create group {group}"), format!("/usr/sbin/groupadd -- {}", quote(group)), "Creates a local group without changing existing memberships.".into())
-        }
-        Action::Membership { username, group, add } => {
-            name(username)?; name(group)?;
-            (format!("{} {username} {} {group}", if *add { "Add" } else { "Remove" }, if *add { "to" } else { "from" }),
-             format!("/usr/bin/gpasswd {} {} {}", if *add { "-a" } else { "-d" }, quote(username), quote(group)),
-             "Changes supplementary membership only. Groups such as sudo, docker, disk or lxd can grant administrator-level access. Existing sessions may retain their old groups.".into())
-        }
+        action if accounts::handles(action) => accounts::details(action)?,
         Action::Service { unit, verb } => {
             unit_name(unit)?;
             (format!("{} {unit}", verb.as_str()), format!("/usr/bin/systemctl --no-ask-password {} -- {}", verb.as_str(), quote(unit)),
@@ -210,26 +213,20 @@ fn action_details(action: &Action) -> Result<(String, String, String)> {
             if *elevated { "Inspect host with sudo" } else { "Inspect host in terminal" }.into(),
             "Read system/resources, storage, networking, accounts, services, journal and firewall rules.".into(),
             "Read-only snapshot. Journal and firewall information may contain sensitive administration data. No firewall rules are changed.".into()),
+        _ => return Err("Unsupported administration action.".into()),
     })
 }
 
 fn remote_script(action: &Action) -> Result<String> {
-    if matches!(action, Action::SetHostname { .. }) {
-        return Err("Hostname changes must run through Ansible.".into());
+    if matches!(action, Action::SetHostname { .. }) || accounts::handles(action) {
+        return Err("Account and hostname changes must run through Ansible.".into());
     }
     let (_, command, _) = action_details(action)?;
     let mut script = PREFIX.to_owned();
     if !matches!(action, Action::Inspect { .. }) {
         script.push_str(CHECK_OS);
-        match action {
-            Action::CreateUser { username } => script.push_str(&format!("if getent passwd {u} >/dev/null || getent group {u} >/dev/null; then echo 'User or private group already exists.' >&2; exit 65; fi; ", u=quote(username))),
-            Action::CreateGroup { group } => script.push_str(&format!("if getent group {} >/dev/null; then echo 'Group already exists.' >&2; exit 65; fi; ", quote(group))),
-            Action::Membership { username, group, add } => {
-                script.push_str(&format!("getent passwd {u} >/dev/null && getent group {g} >/dev/null || exit 65; ", u=quote(username), g=quote(group)));
-                if !add { script.push_str(&format!("if [ \"$(id -gn -- {})\" = {} ]; then echo 'Cannot remove the primary group.' >&2; exit 65; fi; ", quote(username), quote(group))); }
-            }
-            Action::Service { unit, .. } => script.push_str(&format!("[ \"$(systemctl show -p LoadState --value -- {})\" = loaded ] || {{ echo 'Service is not loaded or does not exist.' >&2; exit 65; }}; ", quote(unit))),
-            _ => {},
+        if let Action::Service { unit, .. } = action {
+            script.push_str(&format!("[ \"$(systemctl show -p LoadState --value -- {})\" = loaded ] || {{ echo 'Service is not loaded or does not exist.' >&2; exit 65; }}; ", quote(unit)));
         }
         script.push_str(&format!("{command} >&2 || exit $?; "));
     }
@@ -618,8 +615,8 @@ fn claim(path: &Path) -> Result<()> {
 pub fn start(store: &Store, environment: &Environment, id: &str, terminal: &str) -> Result<Job> {
     let request = request(store, id)?;
     ensure_current(store, &request)?;
-    if matches!(request.action, Action::SetHostname { .. }) {
-        return start_hostname(store, environment, request);
+    if matches!(request.action, Action::SetHostname { .. }) || accounts::handles(&request.action) {
+        return start_ansible(store, environment, request);
     }
     let _checked = ssh::prepare(&request.host, environment, &store.directory)?;
     let directory = jobs_dir(store)?;
@@ -691,8 +688,8 @@ fn execute_hostname(
     })
 }
 
-/// Hostname changes share reviewed, single-use operation IDs, but execute via Ansible.
-fn start_hostname(store: &Store, environment: &Environment, request: Request) -> Result<Job> {
+/// Account and hostname changes use reviewed, single-use IDs and an exclusive host lock.
+fn start_ansible(store: &Store, environment: &Environment, request: Request) -> Result<Job> {
     let directory = jobs_dir(store)?;
     let lock = HostLock::acquire(&directory.join(format!("{}.lock", request.host.id)))?;
     let root = crate::automation::private_root()?;
@@ -707,7 +704,7 @@ fn start_hostname(store: &Store, environment: &Environment, request: Request) ->
         id: request.id.clone(),
         host_id: request.host.id.clone(),
         state: "running".into(),
-        message: "Changing hostname through Ansible.".into(),
+        message: "Applying reviewed change through Ansible.".into(),
         overview: None,
         logs: String::new(),
     };
@@ -715,32 +712,35 @@ fn start_hostname(store: &Store, environment: &Environment, request: Request) ->
     write_json(&path, &job)?;
     let accepted = job.clone();
     let failed_path = path.clone();
-    std::thread::Builder::new().name("ansible-hostname".into()).spawn(move || {
+    std::thread::Builder::new().name("ansible-administration".into()).spawn(move || {
         let _lock = lock;
         let _prepared = prepared;
         let mut job = job;
         let mut dispatched = false;
-        let result = (|| -> Result<Overview> {
-            let Action::SetHostname { hostname } = &request.action else { return Err("Invalid hostname action.".into()); };
+        let result = {
             let mut invoke = |module: &str, args: serde_json::Value| {
                 let previous = job.logs.clone();
-                crate::ansible::invoke(root.path(), variables.clone(), module, args, Duration::from_secs(60), &mut |output| {
+                crate::ansible::invoke(root.path(), variables.clone(), module, args, Duration::from_secs(if accounts::handles(&request.action) { 40 } else { 60 }), &mut |output| {
                     let combined = format!("{previous}\n{module}\n{output}");
                     let tail: String = combined.chars().rev().take(65536).collect::<String>().chars().rev().collect();
                     if job.logs != tail { job.logs = tail; let _ = write_json(&path, &job); }
                 })
             };
-            execute_hostname(&request.host, hostname, &mut dispatched, &mut invoke)
-        })();
+            if let Action::SetHostname { hostname } = &request.action {
+                execute_hostname(&request.host, hostname, &mut dispatched, &mut invoke)
+            } else {
+                accounts::execute(&request.host, &request.action, &mut dispatched, &mut invoke)
+            }
+        };
         match result {
-            Ok(overview) => { job.state = "succeeded".into(); job.message = "Hostname changed and verified.".into(); job.overview = Some(overview); }
+            Ok(overview) => { job.state = "succeeded".into(); job.message = "Change completed and verified.".into(); job.overview = Some(overview); }
             Err(error) => { job.state = if dispatched { "unknown" } else { "failed" }.into(); job.message = if dispatched { format!("{error} Refresh the host before retrying; the change may have applied.") } else { error }; }
         }
-        if let Err(error) = write_json(&path, &job) { log::error!("Could not persist hostname result: {error}"); }
+        if let Err(error) = write_json(&path, &job) { log::error!("Could not persist administration result: {error}"); }
     }).map_err(|_| {
-        let failed = Job { state: "failed".into(), message: "Cannot start hostname worker.".into(), ..accepted.clone() };
+        let failed = Job { state: "failed".into(), message: "Cannot start administration worker.".into(), ..accepted.clone() };
         let _ = write_json(&failed_path, &failed);
-        "Cannot start hostname worker.".to_owned()
+        "Cannot start administration worker.".to_owned()
     })?;
     Ok(accepted)
 }
@@ -785,7 +785,7 @@ impl HostLock {
         inventory::protected_file(path, true)?;
         // SAFETY: flock operates on the live descriptor owned by this guard.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err("Another terminal operation is running for this host.".into());
+            return Err("Another administration operation is running for this host.".into());
         }
         Ok(Self(file))
     }

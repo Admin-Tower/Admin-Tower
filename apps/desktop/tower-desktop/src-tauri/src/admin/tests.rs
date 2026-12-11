@@ -2,7 +2,7 @@ use super::*;
 use crate::inventory::{Authentication, HostInput};
 use std::os::unix::fs::PermissionsExt;
 
-fn fixture() -> (tempfile::TempDir, Store, Host) {
+pub(super) fn fixture() -> (tempfile::TempDir, Store, Host) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store {
         directory: dir.path().join("app"),
@@ -120,8 +120,16 @@ fn shell_quoting_round_trips_without_execution() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8(output.stdout).unwrap(), value);
+    assert!(Command::new("/bin/sh")
+        .args([
+            "-n",
+            "-c",
+            &remote_command(&Action::Inspect { elevated: true }).unwrap()
+        ])
+        .status()
+        .unwrap()
+        .success());
     for action in [
-        Action::Inspect { elevated: true },
         Action::CreateUser {
             username: "test_user".into(),
         },
@@ -133,12 +141,16 @@ fn shell_quoting_round_trips_without_execution() {
             group: "test_group".into(),
             add: false,
         },
+        Action::DeleteUser {
+            username: "test_user".into(),
+            uid: 1000,
+        },
+        Action::DeleteGroup {
+            group: "test_group".into(),
+            gid: 1000,
+        },
     ] {
-        assert!(Command::new("/bin/sh")
-            .args(["-n", "-c", &remote_command(&action).unwrap()])
-            .status()
-            .unwrap()
-            .success());
+        assert!(remote_command(&action).unwrap_err().contains("Ansible"));
     }
 }
 #[test]
