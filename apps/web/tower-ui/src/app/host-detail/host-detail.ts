@@ -145,7 +145,8 @@ export class HostDetail {
   });
   readonly sections = computed(() => this.overview()?.sections.filter(s => this.tabs.find(t => t.id === this.tab())?.sections.includes(s.id)) ?? []);
   readonly locked = computed(() => this.busy() || this.operation()?.state === 'running');
-  readonly canChange = computed(() => !!this.overview()?.supported && !this.locked());
+  readonly canChange = computed(() => (this.overview()?.capabilities?.accounts ?? !!this.overview()?.supported) && !this.locked());
+  readonly canChangeServices = computed(() => (this.overview()?.capabilities?.services ?? !!this.overview()?.supported) && !this.locked());
   readonly users = computed(() => this.names('users'));
   readonly groups = computed(() => this.names('groups'));
   readonly units = computed(() => [...new Set((this.overview()?.sections.filter(s => ['services', 'serviceFiles', 'failedServices'].includes(s.id) && s.status === 'ok') ?? []).flatMap(s => s.output.split('\n').map(l => l.trim().replace(/^[●×]\s*/, '').split(/\s+/)[0]).filter(u => u.endsWith('.service'))))].sort());
@@ -313,7 +314,7 @@ export class HostDetail {
   }
   async prepare(action: HostAction) {
     const host = this.host();
-    if (!host || this.locked() || (action.kind !== 'inspect' && !this.canChange())) return;
+    if (!host || this.locked() || (action.kind === 'service' ? !this.canChangeServices() : action.kind !== 'inspect' && !this.canChange())) return;
     ++this.refreshRevision;
     this.returnFocus = this.document.activeElement as HTMLElement | null;
     this.review.set(null);
@@ -369,6 +370,8 @@ export class HostDetail {
     }
   }
   private applySnapshot(snapshot: HostOverview) {
+    const saved = this.overview();
+    if (!snapshot.capabilities && saved?.capabilities) snapshot = { ...snapshot, capabilities: saved.capabilities };
     const previous = new Map(this.overview()?.sections.map(section => [section.id, section]));
     snapshot = { ...snapshot, sections: snapshot.sections.map(section => {
       const old = previous.get(section.id);

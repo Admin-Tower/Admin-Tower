@@ -502,6 +502,7 @@ impl State {
             collected_at: now(),
             elevated: true,
             supported: true,
+            capabilities: None,
             sections: vec![
                 Section {
                     id: "users".into(),

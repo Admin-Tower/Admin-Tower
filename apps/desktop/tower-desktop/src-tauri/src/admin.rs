@@ -124,9 +124,35 @@ pub struct Overview {
     pub collected_at: u64,
     pub elevated: bool,
     pub supported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Capabilities>,
     pub sections: Vec<Section>,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    distro: String,
+    inspect: bool,
+    accounts: bool,
+    services: bool,
+    package_updates: bool,
+    reboot: bool,
+    release_upgrade: bool,
+}
+
+fn capabilities(os_release: &str) -> Capabilities {
+    let distro = os_release.lines().find_map(|line| line.strip_prefix("ID="))
+        .map(|value| value.trim_matches(['"', '\''])).unwrap_or_default();
+    let ubuntu = distro == "ubuntu";
+    let supported = ubuntu || distro == "debian";
+    let distro = if distro.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') && distro.len() <= 32 {
+        distro
+    } else {
+        ""
+    };
+    Capabilities { distro: distro.into(), inspect: true, accounts: supported, services: supported, package_updates: ubuntu, reboot: ubuntu, release_upgrade: ubuntu }
+}
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
@@ -321,16 +347,13 @@ fn parse_overview(bytes: &[u8], elevated: bool) -> Result<Overview> {
     if !protocol || !complete || sections.len() != SECTION_IDS.len() {
         return Err("Host returned an incomplete snapshot; previous data was retained.".into());
     }
-    let supported = sections.iter().find(|s| s.id == "system").is_some_and(|s| {
-        s.output
-            .lines()
-            .any(|l| ["ID=ubuntu", "ID=debian", "ID=\"ubuntu\"", "ID=\"debian\""].contains(&l))
-    });
+    let capabilities = capabilities(sections.iter().find(|s| s.id == "system").map_or("", |s| s.output.as_str()));
     Ok(Overview {
         target: None,
         collected_at: now(),
         elevated,
-        supported,
+        supported: capabilities.accounts,
+        capabilities: Some(capabilities),
         sections,
     })
 }
@@ -860,6 +883,7 @@ fn execute_hostname(
         collected_at: now(),
         elevated: true,
         supported: true,
+        capabilities: None,
         sections: vec![Section {
             id: "system".into(),
             status: "ok".into(),

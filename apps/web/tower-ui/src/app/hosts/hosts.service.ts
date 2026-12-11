@@ -42,7 +42,8 @@ export type HostAction =
   | { kind: 'service'; unit: string; verb: 'start' | 'stop' | 'restart' | 'reload' | 'enable' | 'disable' }
   | { kind: 'inspect'; elevated: boolean };
 export interface HostSection { id: string; status: string; output: string; truncated: boolean }
-export interface HostOverview { target?: Host | null; collectedAt: number; elevated: boolean; supported: boolean; sections: HostSection[] }
+export interface HostCapabilities { distro: string; inspect: boolean; accounts: boolean; services: boolean; packageUpdates: boolean; reboot: boolean; releaseUpgrade: boolean }
+export interface HostOverview { target?: Host | null; collectedAt: number; elevated: boolean; supported: boolean; capabilities?: HostCapabilities; sections: HostSection[] }
 export interface HostEvidence { label: string; available: boolean; text: string }
 export interface ActionReview { id: string; host: Host; summary: string; command: string; warning: string; expiresAt: number; changes?: { field: string; before: string | null; after: string | null }[]; serviceImpact?: HostEvidence[] }
 export interface HostOperation { id: string; hostId: string; state: string; message: string; overview: HostOverview | null; logs?: string }

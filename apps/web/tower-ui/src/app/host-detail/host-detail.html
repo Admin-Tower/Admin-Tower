@@ -6,9 +6,9 @@
       <header><div><h1>{{ selected.settings.name }}</h1><p class="endpoint">{{ selected.settings.username }}&#64;{{ selected.settings.address }}:{{ selected.settings.port }}</p></div>
         <div class="actions"><button matButton (click)="refresh()" [disabled]="locked() || refreshing()">{{ busy() || refreshing() ? 'Working…' : 'Refresh' }}</button>
           <button matButton="tonal" (click)="prepare({kind: 'inspect', elevated: true})" [disabled]="locked() || !terminal">Inspect with sudo</button>
-          <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a>
+          @if (overview()?.capabilities?.releaseUpgrade !== false) { <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a> }
           <button matButton (click)="runner.runQuick(selected.id)" [disabled]="runner.quickPending().has(selected.id)">Ping</button>
-          <button matButton (click)="quickReboots.quickReboot(selected)" [disabled]="quickReboots.rebootPending() || quickReboots.rowReboot()?.active">Reboot</button>
+          <button matButton (click)="quickReboots.quickReboot(selected)" [disabled]="quickReboots.rebootPending() || quickReboots.rowReboot()?.active || overview()?.capabilities?.reboot === false">Reboot</button>
           <button matButton="filled" (click)="connect()" [disabled]="locked() || !terminal">Open terminal</button></div>
       </header>
       @if (quickPingStatus(); as ping) { <p class="notice" role="status">Ping · {{ ping }}</p> }
@@ -133,7 +133,7 @@
         <label>Service <select name="unit" [(ngModel)]="unit" required><option value="">Select installed service</option>@for (name of units(); track name) { <option [value]="name">{{ name }}</option> }</select></label>
         <button type="button" matButton (click)="loadEvidence('service', unit)" [disabled]="!unit">Inspect unit settings</button>
         <label>Action <select name="verb" [(ngModel)]="verb"><option value="start">Start</option><option value="stop">Stop</option><option value="restart">Restart</option><option value="reload">Reload</option><option value="enable">Enable at boot</option><option value="disable">Disable at boot</option></select></label>
-        <button matButton="tonal" [disabled]="!canChange() || !unit || !terminal">Review service change</button></form></details>
+        <button matButton="tonal" [disabled]="!canChangeServices() || !unit || !terminal">Review service change</button></form></details>
     }
     @if (tab() === 'storage') { <button matButton (click)="loadEvidence('storage')">Inspect persistent mounts and boot warnings</button> }
     @if (tab() === 'firewall') {
@@ -194,7 +194,7 @@
       @if (item.id === 'system' || item.id === 'cpu') {
         <details class="section-details"><summary>{{ labels[item.id] }} details</summary><tower-inspection-table [section]="item" [title]="labels[item.id]" /></details>
       } @else {
-        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChange() || !terminal" (selected)="selectRow(item.id, $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
+        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChangeServices() || !terminal" (selected)="selectRow(item.id, $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
         @if (item.id === 'storage') {
           @if (diskUsage(); as usage) {
             <section class="notice" aria-label="Disk usage details">

@@ -156,6 +156,16 @@ fn shell_quoting_round_trips_without_execution() {
     }
 }
 #[test]
+fn capabilities_distinguish_ubuntu_debian_and_unsupported_writes() {
+    let ubuntu = capabilities("ID=ubuntu\nID_LIKE=debian");
+    assert!(ubuntu.package_updates && ubuntu.reboot && ubuntu.release_upgrade);
+    let debian = capabilities("ID=\"debian\"");
+    assert!(debian.inspect && debian.accounts && debian.services && !debian.release_upgrade);
+    let other = capabilities("ID=fedora\nID_LIKE=ubuntu");
+    assert!(other.inspect && !other.accounts && !other.reboot);
+}
+
+#[test]
 fn reviews_expire_and_are_bound_to_host_settings() {
     let (dir, store, host) = fixture();
     let environment = Environment {
