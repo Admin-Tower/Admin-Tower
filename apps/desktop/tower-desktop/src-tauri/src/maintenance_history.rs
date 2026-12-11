@@ -4,10 +4,12 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 const HISTORY_LIMIT: usize = 20;
+static HISTORY_WRITE: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +50,9 @@ pub(crate) fn archive(
     id: &str,
     state: &str,
 ) -> Result<()> {
+    let _guard = HISTORY_WRITE
+        .lock()
+        .map_err(|_| "Maintenance history is unavailable.")?;
     inventory::validate_id(id)?;
     let path = path(directory, host_id, action)?;
     let parent = path.parent().expect("history directory");

@@ -489,6 +489,130 @@ pub fn inspect(store: &Store, environment: &Environment, id: &str) -> Result<Ove
     Ok(overview)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct JournalFilter {
+    unit: Option<String>,
+    minutes: u16,
+    priority: Option<u8>,
+    text: String,
+}
+
+pub fn service_journal(
+    store: &Store,
+    environment: &Environment,
+    id: &str,
+    filter: JournalFilter,
+) -> Result<Section> {
+    let args = journal_args(&filter)?;
+    let host = store.get(id)?;
+    let root = crate::automation::private_root()?;
+    let prepared = ssh::prepare(&host, environment, root.path())?;
+    let response = crate::ansible::invoke(
+        root.path(),
+        crate::automation::host_variables(&host, &prepared),
+        "ansible.builtin.command",
+        serde_json::json!({"argv": args, "expand_argument_vars": false}),
+        std::time::Duration::from_secs(20),
+        &mut |_| {},
+    )
+    .map_err(|_| {
+        "Recent journal entries are unavailable. Check SSH connectivity and journal permissions."
+    })?;
+    let output = response["stdout"].as_str().unwrap_or_default();
+    let diagnostic = response["stderr"].as_str().unwrap_or_default();
+    if output.is_empty()
+        && (diagnostic.contains("permission") || diagnostic.contains("No journal files"))
+    {
+        return Err("The SSH account cannot read this host’s journal.".into());
+    }
+    let cap = 24 * 1024;
+    let mut start = output.len().saturating_sub(cap);
+    while !output.is_char_boundary(start) {
+        start += 1;
+    }
+    Ok(Section {
+        id: "serviceJournal".into(),
+        status: "ok".into(),
+        output: output[start..].into(),
+        truncated: start > 0,
+    })
+}
+
+fn journal_args(filter: &JournalFilter) -> Result<Vec<String>> {
+    if !matches!(filter.minutes, 15 | 60 | 1440 | 10080)
+        || filter.priority.is_some_and(|priority| priority > 7)
+        || filter.text.len() > 200
+        || filter.text.chars().any(char::is_control)
+    {
+        return Err("Choose a valid journal time range, severity, and text filter.".into());
+    }
+    let mut args = [
+        "/usr/bin/journalctl",
+        "--no-pager",
+        "-n",
+        "75",
+        "-o",
+        "short-iso",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    args.push(format!("--since=-{}min", filter.minutes));
+    if let Some(unit) = &filter.unit {
+        crate::maintenance_health::Check::Service {
+            target: unit.clone(),
+        }
+        .validate()?;
+        args.push(format!("--unit={unit}"));
+    }
+    if let Some(priority) = filter.priority {
+        args.push(format!("--priority={priority}"));
+    }
+    if !filter.text.is_empty() {
+        let literal: String = filter
+            .text
+            .chars()
+            .flat_map(|ch| {
+                let escape = "\\.^$*+?()[]{}|".contains(ch);
+                escape
+                    .then_some('\\')
+                    .into_iter()
+                    .chain(std::iter::once(ch))
+            })
+            .collect();
+        args.push(format!("--grep={literal}"));
+    }
+    Ok(args)
+}
+
+pub fn disk_usage(
+    store: &Store,
+    environment: &Environment,
+    id: &str,
+    mount: &str,
+    cancelled: &AtomicBool,
+) -> Result<serde_json::Value> {
+    if !Path::new(mount).is_absolute() || mount.len() > 4096 || mount.chars().any(char::is_control)
+    {
+        return Err("Select a valid mount point from the host snapshot.".into());
+    }
+    let host = store.get(id)?;
+    let root = crate::automation::private_root()?;
+    let prepared = ssh::prepare(&host, environment, root.path())?;
+    let response = crate::ansible::invoke_cancellable(
+        root.path(),
+        crate::automation::host_variables(&host, &prepared),
+        "ansible.builtin.command",
+        serde_json::json!({"argv": ["/usr/bin/timeout", "12s", "/usr/bin/python3", "-c",
+            include_str!("disk_usage.py"), mount], "expand_argument_vars": false}),
+        Duration::from_secs(25),
+        &mut |_| {},
+        &|| cancelled.load(Ordering::Relaxed),
+    )?;
+    serde_json::from_str(response["stdout"].as_str().unwrap_or_default())
+        .map_err(|_| "The host did not return valid disk usage data.".into())
+}
+
 fn jobs_dir(store: &Store) -> Result<PathBuf> {
     inventory::private_dir(&store.directory)?;
     let path = store.directory.join("operations");
@@ -702,6 +826,7 @@ fn start_ansible(store: &Store, environment: &Environment, request: Request) -> 
     write_json(&path, &job)?;
     let accepted = job.clone();
     let failed_path = path.clone();
+    let history = store.directory.clone();
     std::thread::Builder::new().name("ansible-administration".into()).spawn(move || {
         let _lock = lock;
         let _prepared = prepared;
@@ -727,6 +852,11 @@ fn start_ansible(store: &Store, environment: &Environment, request: Request) -> 
             Err(error) => { job.state = if dispatched { "unknown" } else { "failed" }.into(); job.message = if dispatched { format!("{error} Refresh the host before retrying; the change may have applied.") } else { error }; }
         }
         if let Err(error) = write_json(&path, &job) { log::error!("Could not persist administration result: {error}"); }
+        if matches!(request.action, Action::SetHostname { .. }) {
+            if let Err(error) = crate::maintenance_history::archive(&history, &job.host_id, "hostname", &job.id, &job.state) {
+                log::warn!("Could not record hostname history: {error}");
+            }
+        }
     }).map_err(|_| {
         let failed = Job { state: "failed".into(), message: "Cannot start administration worker.".into(), ..accepted.clone() };
         let _ = write_json(&failed_path, &failed);

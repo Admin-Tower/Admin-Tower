@@ -1,6 +1,6 @@
 <section class="mx-auto max-w-6xl" aria-labelledby="readiness-title">
   <a routerLink="/automation">Automation</a>
-  <h1 id="readiness-title">Ubuntu release upgrade readiness</h1>
+  <h1 id="readiness-title" tabindex="-1">Ubuntu release upgrade readiness</h1>
   <p>Assess host readiness using the Ubuntu release policy and cached APT indexes. No packages are installed and no release upgrade is started.</p>
   @if (!desktop) {
     <p>Open Admin-Tower for Linux to check saved hosts.</p>
@@ -8,7 +8,7 @@
     @if (upgrade(); as job) {
       <section class="my-4 rounded-xl border border-[var(--tower-border)] p-4" aria-labelledby="release-job-title">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="release-job-title" class="m-0 text-base">{{ job.host.settings.name }} · {{ job.connectionLost ? 'Host response unavailable' : upgradeLabels[job.state] }}</h2>
+          <h2 id="release-job-title" tabindex="-1" class="m-0 text-base">{{ job.host.settings.name }} · {{ job.connectionLost ? 'Host response unavailable' : upgradeLabels[job.state] }}</h2>
           <button matButton type="button" [disabled]="upgradeBusy()" (click)="refreshUpgrade()">Refresh upgrade status</button>
         </div>
         <p>{{ job.current }} → Ubuntu {{ job.target }}</p>
@@ -22,11 +22,11 @@
         }
         @if (job.connectionLost || job.state === 'unknown' || job.state === 'failed') {
           @if (reviewingRecovery()) {
-            <p>Verify the restored original release and close this upgrade. Admin-Tower checks SSH, system health, package state, and the configured application check.</p>
+            <p id="release-recovery-prompt" tabindex="-1">Verify the restored original release and close this upgrade. Admin-Tower checks SSH, system health, package state, and the configured application check.</p>
             <button matButton="filled" type="button" [disabled]="upgradeBusy()" (click)="verifyRecovery()">Verify and close upgrade</button>
-            <button matButton type="button" [disabled]="upgradeBusy()" (click)="reviewingRecovery.set(false)">Cancel recovery review</button>
+            <button matButton type="button" [disabled]="upgradeBusy()" (click)="cancelRecovery()">Cancel recovery review</button>
           } @else {
-            <button matButton type="button" [disabled]="upgradeBusy()" (click)="reviewingRecovery.set(true)">Verify restored host</button>
+            <button id="verify-restored-host" matButton type="button" [disabled]="upgradeBusy()" (click)="reviewRecovery($event.currentTarget)">Verify restored host</button>
           }
         }
         @if (job.logs) {
@@ -50,7 +50,7 @@
     }
     @if (approval(); as review) {
       <section class="my-4 rounded-xl border border-[var(--tower-border)] p-4" aria-labelledby="release-approval-title">
-        <h2 id="release-approval-title">Approve a single-host release upgrade</h2>
+        <h2 id="release-approval-title" tabindex="-1">Approve a single-host release upgrade</h2>
         <p>{{ review.hostName }} · {{ review.current }} → Ubuntu {{ review.target }}</p>
         @if (approvalHost(); as host) {
           <p>SSH {{ host.settings.username }}@{{ host.settings.address }} · port {{ host.settings.port }}</p>
@@ -80,7 +80,7 @@
         </label>
         <div class="mt-3 flex flex-wrap gap-2">
           <button matButton="filled" type="button" [disabled]="!recoveryConfirmed() || !canReview(review)" (click)="startUpgrade()">Start upgrade to {{ review.target }}</button>
-          <button matButton type="button" (click)="cancelApproval()">Cancel</button>
+          <button matButton type="button" (click)="cancelApproval(true)">Cancel</button>
         </div>
       </section>
     }
@@ -121,7 +121,7 @@
             } @else {
               <p class="text-sm">Review the target release notes and confirm backup and console access before planning a pilot upgrade.</p>
               @if (canReview(result)) {
-                <button matButton type="button" (click)="review(result)">Review release upgrade</button>
+                <button matButton type="button" (click)="review(result, $event.currentTarget)">Review release upgrade</button>
               }
             }
           </li>

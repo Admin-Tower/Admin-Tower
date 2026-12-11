@@ -19,7 +19,7 @@
               <button type="button" (click)="sortBy(index)" [attr.aria-label]="'Sort by ' + column.label">{{ column.label }} <span aria-hidden="true">{{ sort().column === index ? (sort().descending ? '↓' : '↑') : '↕' }}</span></button>
             </th>
           }
-          @if (actionLabel()) { <th scope="col">Actions</th> }
+          @if (actionLabel() || section().id === 'failedServices' || section().id === 'storage') { <th scope="col">Actions</th> }
         </tr></thead><tbody>
           @for (row of visible(); track $index) { <tr>
             @for (cell of row; track $index; let index = $index) {
@@ -29,7 +29,20 @@
                 @else { {{ cell || '—' }} }
               </td>
             }
-            @if (actionLabel()) { <td class="row-actions">@if (quickServices()) { @for (action of serviceActions(row); track action.verb) { <button matButton [disabled]="actionsDisabled()" (click)="serviceAction.emit({kind: 'service', unit: row[0], verb: action.verb})" [attr.aria-label]="action.label + ' ' + row[0]">{{ action.label }}</button> } }<button matButton [disabled]="actionsDisabled()" (click)="selected.emit(row)" [attr.aria-label]="actionLabel() + ' ' + row[0]">{{ actionLabel() }}</button></td> }
+            @if (actionLabel() || section().id === 'failedServices' || section().id === 'storage') {
+              <td class="row-actions">
+                @if (section().id === 'failedServices') {
+                  <button matButton (click)="diagnostic.emit(row[0])" [attr.aria-label]="'Recent journal for ' + row[0]">Recent journal</button>
+                }
+                @if (section().id === 'storage') {
+                  <button matButton (click)="diagnostic.emit(row[5])" [attr.aria-label]="'Disk usage for ' + row[5]">Disk usage</button>
+                }
+                @if (actionLabel()) {
+                  @if (quickServices()) { @for (action of serviceActions(row); track action.verb) { <button matButton [disabled]="actionsDisabled()" (click)="serviceAction.emit({kind: 'service', unit: row[0], verb: action.verb})" [attr.aria-label]="action.label + ' ' + row[0]">{{ action.label }}</button> } }
+                  <button matButton [disabled]="actionsDisabled()" (click)="selected.emit(row)" [attr.aria-label]="actionLabel() + ' ' + row[0]">{{ actionLabel() }}</button>
+                }
+              </td>
+            }
           </tr> }
         </tbody></table>
         @if (!filtered().length) { <p class="empty">No records match your filters.</p> }

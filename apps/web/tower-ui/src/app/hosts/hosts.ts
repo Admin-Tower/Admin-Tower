@@ -15,6 +15,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { connectionKey, Host, HostsService, HostSystemInfo, IdentityOptions, Terminal } from './hosts.service';
+import { TriageViews } from './triage-views';
 
 const SYSTEM_INSPECTION_LIMIT = 4;
 const INVENTORY_WINDOW = 40;
@@ -268,6 +269,10 @@ export class Hosts implements OnInit {
   readonly sort = signal(this.preferences.sort);
   readonly layout = signal<'cards' | 'list'>(this.preferences.layout);
   readonly inventoryPage = signal(0);
+  readonly triageViews = inject(TriageViews);
+  readonly currentTriageView = signal('');
+  readonly triageViewName = signal('');
+  readonly triageViewError = signal('');
   readonly expandedInfo = signal<ReadonlySet<string>>(new Set());
 
   toggleInfo(id: string) {
@@ -338,6 +343,30 @@ export class Hosts implements OnInit {
     afterNextRender(() => {
       this.element.nativeElement.querySelector<HTMLElement>('.host-list')?.focus();
     }, { injector: this.injector });
+  }
+  applyTriageView(name: string) {
+    const view = this.triageViews.views().find(item => item.name === name);
+    this.currentTriageView.set(view?.name ?? '');
+    this.search.set(view?.search ?? '');
+    this.attentionOnly.set(view?.attentionOnly ?? false);
+    this.sort.set(view?.sort ?? 'name');
+    this.layout.set(view?.layout ?? 'list');
+    this.inventoryPage.set(0);
+  }
+  saveTriageView() {
+    const sort = this.sort();
+    const name = this.triageViewName().trim();
+    const saved = this.triageViews.save({ name, search: this.search().slice(0, 256),
+      attentionOnly: this.attentionOnly(), sort: sort === 'address' || sort === 'username' ? sort : 'name', layout: this.layout() });
+    this.triageViewError.set(saved ? '' : 'Use a new name. You can save up to 20 views.');
+    if (saved) {
+      this.currentTriageView.set(name.slice(0, 60));
+      this.triageViewName.set('');
+    }
+  }
+  deleteTriageView() {
+    this.triageViews.delete(this.currentTriageView());
+    this.currentTriageView.set('');
   }
   readonly checkKind = signal<'' | 'service' | 'http'>('');
   readonly checkTarget = signal('');

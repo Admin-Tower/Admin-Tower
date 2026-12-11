@@ -93,6 +93,9 @@ pub fn run() {
         commands::connect_host,
         commands::host_system_info,
         commands::inspect_host,
+        commands::service_journal,
+        commands::disk_usage,
+        commands::cancel_disk_usage,
         commands::review_host_action,
         commands::start_host_action,
         commands::get_host_operation,
@@ -121,6 +124,7 @@ pub fn run() {
                     packages: Default::default(),
                     reboots: Default::default(),
                     port_scans: Default::default(),
+                    disk_queries: Default::default(),
                 });
                 if let Err(error) = backend.port_scans.startup(backend.store.directory.clone()) {
                     log::warn!("Automatic port scans could not start: {error}");

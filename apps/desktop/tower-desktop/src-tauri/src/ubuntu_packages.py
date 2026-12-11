@@ -156,6 +156,16 @@ def deferred_updates(cache, held):
     return details
 
 
+def security_origins(cache, packages):
+    details = {}
+    for package in packages:
+        origins = cache[package['name']].candidate.origins
+        known = [origin.archive for origin in origins if origin.trusted and origin.archive]
+        if known:
+            details[package['name']] = 'security' if any(archive.endswith('-security') for archive in known) else 'standard'
+    return details
+
+
 def digest(plan):
     return hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
@@ -209,10 +219,11 @@ def preview(directory):
         held = set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())
         packages = changes(cache, held)
         deferred = deferred_updates(cache, held)
+        security = security_origins(cache, packages)
         space_for(cache)
         plan = {'packages': packages, 'os': os_name, 'createdAt': int(time.time()),
                 'failedServices': failed_services(),
-                'deferred': sorted(deferred), 'deferredReasons': deferred}
+                'deferred': sorted(deferred), 'deferredReasons': deferred, 'packageOrigins': security}
     result = {'state': 'ready', 'plan': plan, 'digest': digest(plan),
               'rebootRequired': Path('/var/run/reboot-required').exists(),
               'message': 'Preview ready. Package indexes refreshed; no packages installed.'}

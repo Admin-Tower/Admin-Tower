@@ -108,6 +108,19 @@
         <p role="status" class="text-sm text-[var(--tower-muted)]">Showing hosts in both <strong>{{ group()?.name }}</strong> and <strong>{{ shared.name }}</strong>.<button matButton (click)="overlapId.set('')">Clear overlap</button></p>
       }
       <div class="inventory-summary"><span>{{ filtered().length }} of {{ hosts().length }} hosts</span><label>Sort by <select [value]="sort()" (change)="sort.set($any($event.target).value)"><option value="name">Name</option><option value="address">Address</option><option value="username">SSH user</option></select></label>@if (search()) { <button matButton (click)="search.set('')">Clear search</button> }</div>
+      <details class="my-3">
+        <summary>Saved inventory views</summary>
+        <div class="mt-2 flex flex-wrap items-end gap-3">
+          <label>View <select [value]="currentTriageView()" (change)="applyTriageView($any($event.target).value)">
+            <option value="">Default inventory</option>
+            @for (view of triageViews.views(); track view.name) { <option [value]="view.name">{{ view.name }}</option> }
+          </select></label>
+          <label>Name <input maxlength="60" [value]="triageViewName()" (input)="triageViewName.set($any($event.target).value)"></label>
+          <button matButton (click)="saveTriageView()" [disabled]="!triageViewName().trim()">Save current view</button>
+          @if (currentTriageView()) { <button matButton (click)="deleteTriageView()">Delete saved view</button> }
+        </div>
+        @if (triageViewError()) { <p role="alert">{{ triageViewError() }}</p> }
+      </details>
       @if (!terminals().length) { <p class="hint">Install GNOME Terminal, Konsole, or xterm to open SSH connections.</p> }
       @if (!hosts().length) { <div class="notice"><h2>No hosts yet</h2><p>Add a host and choose its SSH identity to get started.</p></div> }
       @else if (!filtered().length) { <div class="notice"><h2>No matching hosts</h2><p>Try changing the active filters.</p><button matButton (click)="search.set(''); chooseGroup(''); attentionOnly.set(false)">Show all hosts</button></div> }

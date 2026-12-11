@@ -21,6 +21,7 @@ export class InspectionTable {
     return row[2] === 'active' ? [{ label: 'Restart', verb: 'restart' }, { label: 'Stop', verb: 'stop' }] : ['inactive', 'failed'].includes(row[2]) ? [{ label: 'Start', verb: 'start' }] : [];
   }
   readonly selected = output<string[]>();
+  readonly diagnostic = output<string>();
   readonly query = signal('');
   readonly stateFilter = signal('');
   readonly page = signal(0);

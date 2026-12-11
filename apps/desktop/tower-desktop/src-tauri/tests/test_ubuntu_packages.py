@@ -60,6 +60,15 @@ class PackageTests(unittest.TestCase):
             'libfoo:amd64': 'phased', 'libbar:amd64': 'dependencies',
         })
 
+    def test_security_origin_requires_trusted_archive_metadata(self):
+        cache = {name: SimpleNamespace(candidate=SimpleNamespace(origins=origins)) for name, origins in [
+            ('secure', [SimpleNamespace(trusted=True, archive='noble-security')]),
+            ('regular', [SimpleNamespace(trusted=True, archive='noble-updates')]),
+            ('missing', [SimpleNamespace(trusted=False, archive='noble-security')]),
+        ]}
+        self.assertEqual(helper.security_origins(cache, [{'name': name} for name in cache]),
+                         {'secure': 'security', 'regular': 'standard'})
+
     def test_plan_conflicts_are_distinguished_from_broken_installed_packages(self):
         cache = MagicMock(broken_count=0, dpkg_journal_dirty=False)
         cache.get_changes.return_value = []

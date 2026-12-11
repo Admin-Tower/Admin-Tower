@@ -3,6 +3,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { Host } from '../../hosts/hosts.service';
 import { AutomationTargets } from '../automation.service';
 
+export interface BootObservation {
+  bootId: string; sshStartup?: string; os: string; createdAt: number; requestedBy: string[];
+  failedServices: string[]; applicationBaseline?: 'passed'; kernel?: string | null; uptimeSeconds?: number | null;
+}
+
 export interface RebootRun {
   id: string;
   targetLabel: string;
@@ -15,7 +20,8 @@ export interface RebootRun {
     message: string;
     logs: string;
     rebootRequired: boolean;
-    plan: { bootId: string; sshStartup?: string; os: string; createdAt: number; requestedBy: string[]; failedServices: string[]; applicationBaseline?: 'passed' } | null;
+    plan: BootObservation | null;
+    observedBoot?: BootObservation;
   }[];
 }
 @Injectable({ providedIn: 'root' })

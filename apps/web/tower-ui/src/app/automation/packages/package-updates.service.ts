@@ -12,6 +12,7 @@ export interface PackagePlan {
   failedServices: string[];
   deferred: string[];
   deferredReasons?: Record<string, DeferredReason>;
+  packageOrigins?: Record<string, 'security' | 'standard'>;
   applicationBaseline?: 'passed';
 }
 export interface PackageRun {

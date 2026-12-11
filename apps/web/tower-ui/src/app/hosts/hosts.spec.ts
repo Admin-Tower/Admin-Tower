@@ -85,6 +85,20 @@ describe('Hosts', () => {
     await fixture.whenStable();
   });
 
+  it('saves, restores and deletes a named triage view', () => {
+    component.search.set('production');
+    component.attentionOnly.set(true);
+    component.sort.set('address');
+    component.triageViewName.set('Production attention');
+    component.saveTriageView();
+    component.applyTriageView('');
+    expect([component.search(), component.attentionOnly(), component.sort()]).toEqual(['', false, 'name']);
+    component.applyTriageView('Production attention');
+    expect([component.search(), component.attentionOnly(), component.sort()]).toEqual(['production', true, 'address']);
+    component.deleteTriageView();
+    expect(component.triageViews.views()).toEqual([]);
+  });
+
   it('keeps stale health findings across a rename and invalidates them on connection changes', async () => {
     service.system.mockResolvedValue({
       ...overview,

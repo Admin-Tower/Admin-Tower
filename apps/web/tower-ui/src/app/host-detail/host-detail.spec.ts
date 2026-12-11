@@ -23,7 +23,45 @@ describe('HostDetail', () => {
     service = { desktop: true, list: vi.fn().mockResolvedValue([host]), terminals: vi.fn().mockResolvedValue([{ id: 'xterm', label: 'xterm' }]), inspect: vi.fn().mockResolvedValue(overview), review: vi.fn().mockResolvedValue({ id: 'review', host, summary: 'Create user alice', command: 'useradd alice', warning: 'Locked password', expiresAt: 9999999999 }), start: vi.fn().mockResolvedValue({ id: 'review', hostId: 'one', state: 'unknown', message: 'Connection lost', overview: null }), operation: vi.fn() };
     await TestBed.configureTestingModule({ imports: [HostDetail], providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { paramMap: params } }, { provide: HostsService, useValue: service }] }).compileComponents();
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it('distinguishes an empty unit journal from unavailable diagnostics', async () => {
+    const invoke = vi.fn().mockResolvedValueOnce({ id: 'serviceJournal', status: 'ok', output: '', truncated: false })
+      .mockRejectedValueOnce('Journal unavailable');
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    await component.loadServiceJournal('example.service');
+    expect(component.journal()).toMatchObject({ unit: 'example.service', loading: false, data: { output: '' } });
+    await component.loadServiceJournal('other.service');
+    expect(component.journal()).toEqual({ unit: 'other.service', loading: false, error: 'Journal unavailable' });
+    expect(invoke).toHaveBeenLastCalledWith('service_journal', {
+      id: 'one', filter: { unit: 'other.service', minutes: 1440, priority: null, text: '' },
+    }, undefined);
+    component.updateJournalFilter({ unit: 'search.service', minutes: 15, priority: 3, text: 'connection refused' });
+    await component.loadServiceJournal('search.service', true);
+    expect(invoke).toHaveBeenLastCalledWith('service_journal', {
+      id: 'one', filter: { unit: 'search.service', minutes: 15, priority: 3, text: 'connection refused' },
+    }, undefined);
+  });
+
+  it('cancels the disk query and ignores a late result', async () => {
+    let finish!: (value: unknown) => void;
+    const invoke = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(undefined);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const pending = component.loadDiskUsage('/');
+    const requestId = component.diskUsage()?.requestId;
+    expect(requestId).toBeTruthy();
+    component.cancelDiskUsage();
+    expect(invoke).toHaveBeenLastCalledWith('cancel_disk_usage', { requestId }, undefined);
+    finish({ entries: [{ name: 'var', bytes: 42 }], partial: false, skipped: 0 });
+    await pending;
+    expect(component.diskUsage()).toEqual({ mount: '/', error: 'Disk usage query cancelled.' });
+  });
   it('displays the shared quick action results without changing routes', async () => {
     const runner = TestBed.inject(AutomationRunner);
     const reboot = TestBed.inject(QuickReboot);

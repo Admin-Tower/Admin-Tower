@@ -338,3 +338,16 @@ fn hostname_preflight_dispatch_and_verification() {
     );
     assert!(dispatched);
 }
+#[test]
+fn journal_filters_combine_as_literal_arguments() {
+    let mut filter = super::JournalFilter {
+        unit: Some("example.service".into()), minutes: 15, priority: Some(3), text: "literal [a]+".into(),
+    };
+    let args = super::journal_args(&filter).unwrap();
+    assert!(args.contains(&"--since=-15min".into()));
+    assert!(args.contains(&"--unit=example.service".into()));
+    assert!(args.contains(&"--priority=3".into()));
+    assert!(args.contains(&r"--grep=literal \[a\]\+".into()));
+    filter.unit = Some("--no-pager".into());
+    assert!(super::journal_args(&filter).is_err());
+}

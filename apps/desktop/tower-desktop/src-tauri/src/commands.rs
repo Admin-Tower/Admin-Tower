@@ -3,6 +3,10 @@ use crate::{
     ssh::{self, Environment, IdentityOptions, Terminal},
 };
 use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicBool, Ordering},
+};
 use tauri::State;
 
 pub struct Backend {
@@ -14,6 +18,7 @@ pub struct Backend {
     pub packages: crate::packages::Packages,
     pub reboots: crate::reboots::Reboots,
     pub port_scans: crate::port_scans::Scans,
+    pub disk_queries: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 #[tauri::command]
@@ -76,7 +81,7 @@ pub(crate) async fn maintenance_history(
                         id: run.id.clone(),
                         action: "packages",
                         state: result.state,
-                        archived_at: None,
+                        archived_at: result.plan.map(|plan| plan.created_at),
                     }),
             );
         }
@@ -89,22 +94,27 @@ pub(crate) async fn maintenance_history(
                         id: run.id.clone(),
                         action: "reboot",
                         state: result.state,
-                        archived_at: None,
+                        archived_at: result.plan.map(|plan| plan.created_at),
                     }),
             );
         }
         history.extend(upgrade.and_then(|run| run.history_entry(&host_id)));
         let mut archived = Vec::new();
-        for action in ["packages", "reboot", "release-upgrade"] {
+        for action in ["packages", "reboot", "release-upgrade", "ping", "hostname"] {
             archived.extend(maintenance_history::for_host(directory, &host_id, action)?);
         }
-        archived.sort_by_key(|entry| std::cmp::Reverse(entry.archived_at));
         archived.retain(|entry| {
             !history
                 .iter()
                 .any(|current| current.action == entry.action && current.id == entry.id)
         });
         history.extend(archived);
+        history.sort_by_key(|entry| {
+            (
+                entry.archived_at.is_some(),
+                std::cmp::Reverse(entry.archived_at),
+            )
+        });
         Ok(history)
     })
     .await
@@ -262,6 +272,7 @@ mod tests {
                 packages: Default::default(),
                 reboots: Default::default(),
                 port_scans: Default::default(),
+                disk_queries: Default::default(),
             }))
             .invoke_handler(tauri::generate_handler![
                 list_hosts,
@@ -338,6 +349,62 @@ pub async fn inspect_host(
     })
     .await
     .map_err(|_| "Inspection did not complete.".to_owned())?
+}
+#[tauri::command]
+pub async fn service_journal(
+    state: State<'_, Arc<Backend>>,
+    id: String,
+    filter: crate::admin::JournalFilter,
+) -> Result<crate::admin::Section> {
+    let backend = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::admin::service_journal(&backend.store, &backend.environment, &id, filter)
+    })
+    .await
+    .map_err(|_| "Service journal query did not complete.".to_owned())?
+}
+#[tauri::command]
+pub async fn disk_usage(
+    state: State<'_, Arc<Backend>>,
+    id: String,
+    mount: String,
+    request_id: String,
+) -> Result<serde_json::Value> {
+    crate::inventory::validate_id(&request_id)?;
+    let backend = state.inner().clone();
+    let stopped = Arc::new(AtomicBool::new(false));
+    {
+        let mut queries = backend
+            .disk_queries
+            .lock()
+            .map_err(|_| "Disk usage unavailable.")?;
+        if queries.len() >= 4 || queries.contains_key(&request_id) {
+            return Err("Wait for the current disk queries to finish.".into());
+        }
+        queries.insert(request_id.clone(), stopped.clone());
+    }
+    let worker = backend.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        crate::admin::disk_usage(&worker.store, &worker.environment, &id, &mount, &stopped)
+    })
+    .await;
+    if let Ok(mut queries) = backend.disk_queries.lock() {
+        queries.remove(&request_id);
+    }
+    result.map_err(|_| "Disk usage query did not complete.".to_owned())?
+}
+
+#[tauri::command]
+pub fn cancel_disk_usage(state: State<'_, Arc<Backend>>, request_id: String) -> Result<()> {
+    if let Some(flag) = state
+        .disk_queries
+        .lock()
+        .map_err(|_| "Disk usage unavailable.")?
+        .get(&request_id)
+    {
+        flag.store(true, Ordering::Relaxed);
+    }
+    Ok(())
 }
 #[tauri::command]
 pub async fn review_host_action(
@@ -681,6 +748,7 @@ mod maintenance_tests {
                     packages: Default::default(),
                     reboots: Default::default(),
                     port_scans: Default::default(),
+                    disk_queries: Default::default(),
                 };
                 let check = |targets: &[Host]| match journal {
                     "package-updates.json" => backend.ensure_packages_idle(targets),

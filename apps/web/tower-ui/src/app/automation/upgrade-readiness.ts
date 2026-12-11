@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, Injectable, OnInit, computed, inject, signal } from '@angular/core';
+import { afterNextRender, Component, DestroyRef, ElementRef, Injectable, Injector, OnInit, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { invoke } from '@tauri-apps/api/core';
@@ -63,6 +63,16 @@ class ReadinessRun {
   templateUrl: './upgrade-readiness.html',
 })
 export class UpgradeReadiness implements OnInit {
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private reviewOpener?: HTMLElement;
+  private recoveryOpener?: HTMLElement;
+  private focusAfterRender(selector: string, previous?: HTMLElement) {
+    afterNextRender(() => {
+      if (previous?.isConnected) previous.focus();
+      else this.element.nativeElement.querySelector<HTMLElement>(selector)?.focus();
+    }, { injector: this.injector });
+  }
   private readonly inventory = inject(HostsService);
   private readonly automation = inject(AutomationService);
   readonly run = inject(ReadinessRun);
@@ -139,13 +149,28 @@ export class UpgradeReadiness implements OnInit {
       && completed !== null && Date.now() - completed < 15 * 60 * 1000;
   }
 
-  review(result: Assessment) {
-    if (this.canReview(result)) this.approval.set(result);
+  review(result: Assessment, opener?: EventTarget | null) {
+    if (!this.canReview(result)) return;
+    this.reviewOpener = opener instanceof HTMLElement ? opener : undefined;
+    this.approval.set(result);
+    this.focusAfterRender('#release-approval-title');
   }
 
-  cancelApproval() {
+  cancelApproval(restoreFocus = false) {
     this.approval.set(null);
     this.recoveryConfirmed.set(false);
+    if (restoreFocus) this.focusAfterRender('#readiness-title', this.reviewOpener);
+  }
+
+  reviewRecovery(opener: EventTarget | null) {
+    this.recoveryOpener = opener instanceof HTMLElement ? opener : undefined;
+    this.reviewingRecovery.set(true);
+    this.focusAfterRender('#release-recovery-prompt');
+  }
+
+  cancelRecovery() {
+    this.reviewingRecovery.set(false);
+    this.focusAfterRender('#verify-restored-host', this.recoveryOpener);
   }
 
   async startUpgrade() {
@@ -160,6 +185,7 @@ export class UpgradeReadiness implements OnInit {
         hostId: result.hostId, hostRevision: result.hostRevision, current: result.current,
         target: result.target, recoveryConfirmed: true,
       }));
+      this.focusAfterRender('#release-job-title');
     } catch (error) {
       this.upgradeError.set(String(error));
       await this.loadUpgrade();
@@ -197,6 +223,7 @@ export class UpgradeReadiness implements OnInit {
     try {
       this.upgrade.set(await invoke<ReleaseUpgrade>('recover_release_upgrade', { runId: job.id }));
       this.reviewingRecovery.set(false);
+      this.focusAfterRender('#release-job-title');
     } catch (error) {
       this.upgradeError.set(String(error));
     } finally {

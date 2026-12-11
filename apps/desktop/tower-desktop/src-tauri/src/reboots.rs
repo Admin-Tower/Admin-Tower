@@ -33,6 +33,10 @@ pub struct Plan {
     pub os: String,
     pub created_at: u64,
     pub failed_services: Vec<String>,
+    #[serde(default)]
+    pub kernel: Option<String>,
+    #[serde(default)]
+    pub uptime_seconds: Option<u64>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +45,8 @@ pub struct HostResult {
     pub state: String,
     pub message: String,
     pub plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_boot: Option<Plan>,
     pub boot_id: String,
     pub reboot_required: bool,
     #[serde(default)]
@@ -221,6 +227,7 @@ impl Reboots {
                     state: "waiting".into(),
                     message: String::new(),
                     plan: None,
+                    observed_boot: None,
                     boot_id: String::new(),
                     reboot_required: false,
                     logs: String::new(),
@@ -460,6 +467,11 @@ fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> R
                 let boot_id = &host.plan.as_ref().unwrap().boot_id;
                 inventory::validate_id(boot_id)?;
                 host.boot_id = boot_id.clone();
+            } else if let Some(plan) = value.get("plan") {
+                host.observed_boot = Some(
+                    serde_json::from_value(plan.clone())
+                        .map_err(|_| "Invalid post-reboot observation.")?,
+                );
             }
             host.state = state.into();
         }
@@ -653,8 +665,11 @@ mod tests {
                     boot_id: "11111111-1111-4111-8111-111111111111".into(),
                     reboot_required: false,
                     logs: String::new(),
+                    observed_boot: None,
                     plan: Some(Plan {
                         application_baseline: None,
+                        kernel: None,
+                        uptime_seconds: None,
                         boot_id: "11111111-1111-4111-8111-111111111111".into(),
                         requested_by: vec![],
                         ssh_startup: String::new(),
@@ -853,5 +868,27 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
+    }
+    #[test]
+    fn completed_reboot_retains_before_and_after_observations() {
+        let mut run = fixture();
+        let host = &mut run.results[0];
+        let original = host.plan.clone().unwrap();
+        let mut after = original.clone();
+        after.boot_id = uuid::Uuid::new_v4().to_string();
+        after.kernel = Some("7.0.0-test".into());
+        after.uptime_seconds = Some(6);
+        after.failed_services = vec!["example.service".into()];
+        update_result(
+            host,
+            &Ok(json!({"state": "successful", "plan": after})),
+            "apply",
+        )
+        .unwrap();
+        assert_eq!(host.plan.as_ref().unwrap().boot_id, original.boot_id);
+        let observed = host.observed_boot.as_ref().unwrap();
+        assert_eq!(observed.boot_id, after.boot_id);
+        assert_eq!(observed.uptime_seconds, Some(6));
+        assert_eq!(observed.failed_services, ["example.service"]);
     }
 }

@@ -39,6 +39,21 @@
                   @if (plan.requestedBy.length) { <p class="break-words text-sm text-[var(--tower-muted)]">Requested by: {{ plan.requestedBy.join(', ') }}</p> }
                 } @else if (result.state === 'successful' && result.rebootRequired) { <p class="text-sm text-amber-800">A new boot was verified, but Ubuntu still reports a pending reboot. Inspect the host before another reboot.</p> }
                 @if (plan.failedServices.length) { <p class="text-xs text-amber-800">Already failed before reboot: {{ plan.failedServices.join(', ') }}</p> }
+                @if (result.observedBoot; as after) {
+                  <details class="mt-2">
+                    <summary>Compare before and after reboot</summary>
+                    <table class="w-full text-left text-xs">
+                      <thead><tr><th scope="col">Observation</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+                      <tbody>
+                        <tr><th scope="row">Boot ID</th><td class="break-all">{{ plan.bootId }}</td><td class="break-all">{{ after.bootId }}</td></tr>
+                        <tr><th scope="row">Kernel</th><td>{{ plan.kernel ?? 'Unknown' }}</td><td>{{ after.kernel ?? 'Unknown' }}</td></tr>
+                        <tr><th scope="row">Uptime (seconds)</th><td>{{ plan.uptimeSeconds ?? 'Unknown' }}</td><td>{{ after.uptimeSeconds ?? 'Unknown' }}</td></tr>
+                        <tr><th scope="row">SSH startup</th><td>{{ plan.sshStartup || 'Unknown' }}</td><td>{{ after.sshStartup || 'Unknown' }}</td></tr>
+                        <tr><th scope="row">Failed services</th><td>{{ plan.failedServices.join(', ') || 'None' }}</td><td>{{ after.failedServices.join(', ') || 'None' }}</td></tr>
+                      </tbody>
+                    </table>
+                  </details>
+                }
               }
               @if (result.host.settings.maintenanceCheck; as check) {
                 <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}@if (result.plan?.applicationBaseline === 'passed') { <span> · Passed before maintenance</span> }</p>

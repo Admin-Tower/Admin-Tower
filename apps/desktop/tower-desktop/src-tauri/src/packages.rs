@@ -39,6 +39,8 @@ pub struct Plan {
     pub deferred: Vec<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub deferred_reasons: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub package_origins: std::collections::BTreeMap<String, String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -782,6 +784,7 @@ mod tests {
                         failed_services: vec![],
                         deferred: vec![],
                         deferred_reasons: Default::default(),
+                        package_origins: Default::default(),
                     }),
                 })
                 .collect(),

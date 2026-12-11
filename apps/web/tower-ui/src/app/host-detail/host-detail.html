@@ -29,7 +29,7 @@
     </div>
     @for (id of tab() === 'system' ? [selected.id] : []; track id) {
       <details class="section-details" (toggle)="$any($event.target).open && loadMaintenance(id)">
-        <summary>Maintenance history</summary>
+        <summary>Host operations timeline</summary>
         @if (maintenanceLoading()) {
           <p role="status">Loading maintenance history…</p>
         } @else if (maintenanceError()) {
@@ -40,7 +40,12 @@
           <ul class="grid gap-2 pl-4">
             @for (entry of maintenance(); track entry.action + entry.id) {
               <li>
-                <strong>{{ maintenanceActions[entry.action] }}</strong> · {{ maintenanceStates[entry.state] ?? entry.state }}
+                @if (maintenanceRoutes[entry.action]; as route) {
+                  <a [routerLink]="route" [queryParams]="{host: id}">{{ maintenanceActions[entry.action] }}</a>
+                } @else {
+                  <strong>{{ maintenanceActions[entry.action] }}</strong>
+                }
+                · {{ maintenanceStates[entry.state] ?? entry.state }}
                 @if (entry.archivedAt !== null) { · {{ entry.archivedAt * 1000 | date:'medium' }} }
                 <div class="break-all text-xs">Run {{ entry.id }}</div>
               </li>
@@ -95,13 +100,70 @@
         <button matButton="tonal" [disabled]="!canChange() || !unit || !terminal">Review service change</button></form></details>
     }
     @if (tab() === 'processes' && host()) { <tower-live-htop [host]="host()!" [disabled]="locked()" /> <h2>Process snapshot</h2><p>The table below reflects the last host refresh.</p> }
+    @if (tab() === 'logs') {
+      <form class="notice flex flex-wrap items-end gap-3" (ngSubmit)="loadServiceJournal(journalFilter().unit, true)">
+        <label>Time range <select name="minutes" [ngModel]="journalFilter().minutes" (ngModelChange)="updateJournalFilter({ minutes: $event })">
+          <option [ngValue]="15">15 minutes</option><option [ngValue]="60">1 hour</option>
+          <option [ngValue]="1440">1 day</option><option [ngValue]="10080">7 days</option>
+        </select></label>
+        <label>Service unit <input name="unit" placeholder="All units" maxlength="200" [ngModel]="journalFilter().unit" (ngModelChange)="updateJournalFilter({ unit: $event })"></label>
+        <label>Severity <select name="priority" [ngModel]="journalFilter().priority" (ngModelChange)="updateJournalFilter({ priority: $event })">
+          <option [ngValue]="null">Any severity</option><option [ngValue]="3">Error and above</option>
+          <option [ngValue]="4">Warning and above</option><option [ngValue]="6">Informational and above</option>
+        </select></label>
+        <label>Message contains <input name="text" maxlength="200" [ngModel]="journalFilter().text" (ngModelChange)="updateJournalFilter({ text: $event })"></label>
+        <button matButton type="submit" [disabled]="!!journal()?.loading">Search journal</button>
+      </form>
+      @if (journal(); as recent) {
+        <section class="notice" aria-label="Filtered journal results">
+          @if (recent.loading) { <p role="status">Reading journal…</p> }
+          @else if (recent.error) { <p role="alert">{{ recent.error }}</p> }
+          @else if (recent.data; as data) {
+            <p>Up to 75 matching entries and 24 KiB of output.</p>
+            <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-words">{{ data.output || 'No matching entries.' }}</pre>
+          }
+        </section>
+      }
+    }
     @if (visited().has('accounts')) { <tower-accounts [hidden]="tab() !== 'accounts'" [sections]="accountSections()" [canManage]="canChange()" [loginUser]="host()?.settings?.username ?? ''" (review)="prepare($event)" /> } @if (visited().has('firewall')) { <tower-firewall [hidden]="tab() !== 'firewall'" [sections]="firewallSections()" [busy]="locked()" [canInspect]="!!terminal" (inspect)="prepare({kind: 'inspect', elevated: true})" /> }
     <div class="sections">@for (item of tableSections(); track item.id) {
       <div [hidden]="sectionTab(item.id) !== tab()">
       @if (item.id === 'system' || item.id === 'cpu') {
         <details class="section-details"><summary>{{ labels[item.id] }} details</summary><tower-inspection-table [section]="item" [title]="labels[item.id]" /></details>
       } @else {
-        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChange() || !terminal" (selected)="selectRow(item.id, $event)" />
+        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChange() || !terminal" (selected)="selectRow(item.id, $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
+        @if (item.id === 'storage') {
+          @if (diskUsage(); as usage) {
+            <section class="notice" aria-label="Disk usage details">
+              <h3>Disk usage on {{ usage.mount }}</h3>
+              @if (usage.requestId) {
+                <p role="status">Reading disk usage…</p>
+                <button matButton (click)="cancelDiskUsage()">Cancel disk query</button>
+              } @else if (usage.error) {
+                <p role="status">{{ usage.error }}</p>
+              } @else if (usage.result; as result) {
+                @if (result.partial) { <p>Partial results · {{ result.skipped }} paths could not be read.</p> }
+                <ul>
+                  @for (entry of result.entries; track entry.name) { <li>{{ entry.name }} · {{ entry.bytes }} bytes</li> }
+                  @empty { <li>No accessible entries reported disk usage.</li> }
+                </ul>
+              }
+            </section>
+          }
+        }
+        @if (item.id === 'failedServices') {
+          @if (journal(); as recent) {
+            <section class="notice" aria-label="Recent service journal">
+              <h3>{{ recent.unit }} journal</h3>
+              @if (recent.loading) { <p role="status">Reading recent entries…</p> }
+              @else if (recent.error) { <p role="alert">{{ recent.error }}</p> }
+              @else if (recent.data; as data) {
+                @if (data.truncated) { <p>Showing the most recent 24 KiB.</p> }
+                <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-words">{{ data.output || 'No recent entries for this unit.' }}</pre>
+              }
+            </section>
+          }
+        }
       }
       </div>
     }</div>

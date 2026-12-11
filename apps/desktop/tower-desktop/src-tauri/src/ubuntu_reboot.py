@@ -90,6 +90,7 @@ def snapshot():
     failed = command(['/usr/bin/systemctl', '--failed', '--plain', '--no-legend', '--no-pager'])
     requested = Path('/var/run/reboot-required.pkgs')
     return {'sshStartup': startup, 'bootId': boot, 'createdAt': int(time.time()), 'os': release.get('PRETTY_NAME', 'Ubuntu').strip('"'),
+            'kernel': os.uname().release, 'uptimeSeconds': int(float(Path('/proc/uptime').read_text().split()[0])),
             'requestedBy': requested.read_text()[:8000].splitlines() if requested.exists() else [],
             'failedServices': sorted(line.split()[0] for line in failed.splitlines() if line.strip())}
 

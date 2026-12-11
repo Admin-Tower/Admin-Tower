@@ -84,13 +84,19 @@ test('release upgrade requires recovery approval and restores progress after rel
   });
   await page.goto('/automation/upgrade-readiness?host=alpha');
   await page.getByRole('button', { name: 'Check upgrade readiness' }).click();
-  await page.getByRole('button', { name: 'Review release upgrade' }).click();
+  const review = page.getByRole('button', { name: 'Review release upgrade' });
+  await review.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Approve a single-host release upgrade' })).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+  await expect(review).toBeFocused();
+  await page.keyboard.press('Enter');
   const start = page.getByRole('button', { name: 'Start upgrade to 26.04.1 LTS' });
   await expect(start).toBeDisabled();
   expect(await page.evaluate(() => sessionStorage.getItem('pilot-approval'))).toBeNull();
-  await page.getByRole('checkbox', { name: /recovery snapshot/ }).check();
-  await start.click();
+  await page.getByRole('checkbox', { name: /recovery snapshot/ }).press('Space');
+  await start.press('Enter');
   await expect(page.getByRole('heading', { name: 'Alpha · Upgrading' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alpha · Upgrading' })).toBeFocused();
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('pilot-approval') ?? '{}'))).toEqual({
     hostId: 'alpha', hostRevision: 'reviewed-host', current: 'Ubuntu 24.04.5 LTS',
     target: '26.04.1 LTS', recoveryConfirmed: true,
@@ -130,10 +136,16 @@ test('an interrupted upgrade retains its last step and requires explicit recover
   await expect(page.getByRole('heading', { name: 'Alpha · Host response unavailable' })).toBeVisible();
   await expect(page.getByText('Reboot requested', { exact: true })).toBeVisible();
   await expect(page.getByText('Last host response', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Verify restored host' }).click();
+  const recover = page.getByRole('button', { name: 'Verify restored host' });
+  await recover.press('Enter');
+  await expect(page.locator('#release-recovery-prompt')).toBeFocused();
   expect(await page.evaluate(() => sessionStorage.getItem('pilot-recovery'))).toBeNull();
-  await page.getByRole('button', { name: 'Verify and close upgrade' }).click();
+  await page.getByRole('button', { name: 'Cancel recovery review' }).press('Enter');
+  await expect(recover).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Verify and close upgrade' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Alpha · Recovery verified' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Alpha · Recovery verified' })).toBeFocused();
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('pilot-recovery') ?? '{}')))
     .toEqual({ runId: 'pilot' });
 });

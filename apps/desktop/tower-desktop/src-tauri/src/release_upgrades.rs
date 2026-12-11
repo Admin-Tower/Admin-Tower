@@ -127,7 +127,7 @@ impl Run {
             id: self.id.clone(),
             action: "release-upgrade",
             state: self.state.clone(),
-            archived_at: None,
+            archived_at: Some(self.last_response_at.unwrap_or(self.approved_at)),
         })
     }
 

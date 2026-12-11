@@ -182,6 +182,8 @@ test.describe('inventory with mocked native IPC', () => {
     await expect(page.getByRole('button', { name: 'Review reboot', exact: true })).toBeEnabled();
     expect(await page.evaluate(() => sessionStorage.getItem('test-reboot-dispatch'))).toBeNull();
     await page.goBack();
+    await expect(page.getByText('1 hidden by filters', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Needs attention (1)' }).press('Enter');
     await expect(page.getByRole('checkbox', { name: /^Select Staging/ })).toBeChecked();
   });
 

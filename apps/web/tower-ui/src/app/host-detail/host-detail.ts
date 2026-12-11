@@ -9,15 +9,20 @@ import { LiveHtop } from './live-htop/live-htop';
 import { Accounts } from './accounts/accounts';
 import { Firewall } from './firewall/firewall';
 import { InspectionTable } from './inspection-table/inspection-table';
-import { ActionReview, connectionKey, Host, HostAction, HostOperation, HostOverview, HostsService, Terminal } from '../hosts/hosts.service';
+import { ActionReview, connectionKey, Host, HostAction, HostOperation, HostOverview, HostSection, HostsService, Terminal } from '../hosts/hosts.service';
 import { AutomationRunner } from '../automation/automation-runner.service';
 import { QuickReboot } from '../automation/reboot/quick-reboot.service';
 
 interface MaintenanceEntry {
   id: string;
-  action: 'packages' | 'reboot' | 'release-upgrade';
+  action: 'packages' | 'reboot' | 'release-upgrade' | 'ping' | 'hostname';
   state: string;
   archivedAt: number | null;
+}
+interface DiskUsage {
+  entries: { name: string; bytes: number }[];
+  partial: boolean;
+  skipped: number;
 }
 
 @Component({
@@ -59,11 +64,17 @@ export class HostDetail {
   readonly maintenance = signal<MaintenanceEntry[]>([]);
   readonly maintenanceError = signal('');
   readonly maintenanceLoading = signal(false);
-  readonly maintenanceActions = { packages: 'Package updates', reboot: 'Reboot', 'release-upgrade': 'Release upgrade' };
+  readonly journal = signal<{ unit: string; loading: boolean; data?: HostSection; error?: string } | null>(null);
+  readonly journalFilter = signal({ unit: '', minutes: 60, priority: null as number | null, text: '' });
+  readonly diskUsage = signal<{ mount: string; requestId?: string; result?: DiskUsage; error?: string } | null>(null);
+  readonly maintenanceActions = { packages: 'Package updates', reboot: 'Reboot', 'release-upgrade': 'Release upgrade', ping: 'Ping', hostname: 'Hostname change' };
+  readonly maintenanceRoutes = { packages: '/automation/packages', reboot: '/automation/reboot',
+    'release-upgrade': '/automation/upgrade-readiness', ping: '/automation/ping', hostname: null };
   readonly maintenanceStates: Record<string, string> = {
     waiting: 'Waiting', ready: 'Reviewed', launching: 'Starting', running: 'Running',
     upgrading: 'Upgrading', rebooting: 'Rebooting', unknown: 'Outcome unconfirmed',
-    successful: 'Successful', restored: 'Recovery verified', failed: 'Needs attention', skipped: 'Skipped',
+    successful: 'Successful', succeeded: 'Verified', restored: 'Recovery verified', failed: 'Needs attention', skipped: 'Skipped',
+    unreachable: 'Unreachable', 'timed-out': 'Timed out', cancelled: 'Cancelled',
   };
   readonly overview = signal<HostOverview | null>(null);
   readonly terminals = signal<Terminal[]>([]);
@@ -126,7 +137,7 @@ export class HostDetail {
   readonly units = computed(() => [...new Set((this.overview()?.sections.filter(s => ['services', 'serviceFiles', 'failedServices'].includes(s.id) && s.status === 'ok') ?? []).flatMap(s => s.output.split('\n').map(l => l.trim().replace(/^[●×]\s*/, '').split(/\s+/)[0]).filter(u => u.endsWith('.service'))))].sort());
 
   constructor() {
-    this.destroyRef.onDestroy(() => { ++this.generation; clearTimeout(this.timer); clearTimeout(this.refreshTimer); });
+    this.destroyRef.onDestroy(() => { ++this.generation; clearTimeout(this.timer); clearTimeout(this.refreshTimer); this.cancelDiskUsage(); });
     effect(() => { const tab = this.tab(); this.visited.update(tabs => tabs.has(tab) ? tabs : new Set([...tabs, tab])); });
     this.route.queryParamMap?.pipe(takeUntilDestroyed()).subscribe(params => {
       const tab = params.get('tab');
@@ -137,6 +148,9 @@ export class HostDetail {
       clearTimeout(this.timer); clearTimeout(this.refreshTimer); ++this.refreshRevision; this.refreshing.set(false);
       this.visited.set(new Set([this.tab()]));
       this.host.set(null); this.overview.set(null); this.review.set(null); this.operation.set(null); this.error.set(''); this.connectionStatus.set('');
+      this.journal.set(null);
+      this.cancelDiskUsage();
+      this.diskUsage.set(null);
       this.accountActions.set(false); this.serviceActions.set(false);
       this.username = this.group = this.member = this.membershipGroup = this.unit = '';
       if (this.service.desktop) void this.load(params.get('id') ?? '', generation);
@@ -184,6 +198,40 @@ export class HostDetail {
     } finally {
       if (this.host()?.id === hostId) this.maintenanceLoading.set(false);
     }
+  }
+  async loadServiceJournal(unit: string, useFilters = false) {
+    const host = this.host();
+    if (!host) return;
+    const request = { unit, loading: true };
+    this.journal.set(request);
+    try {
+      const filters = useFilters ? this.journalFilter() : { minutes: 1440, priority: null, text: '' };
+      const data = await invoke<HostSection>('service_journal', { id: host.id, filter: { ...filters, unit: unit.trim() || null } });
+      if (this.journal() === request) this.journal.set({ unit, loading: false, data });
+    } catch (error) {
+      if (this.journal() === request) this.journal.set({ unit, loading: false, error: String(error) });
+    }
+  }
+  updateJournalFilter(change: Partial<{ unit: string; minutes: number; priority: number | null; text: string }>) {
+    this.journalFilter.update(filter => ({ ...filter, ...change }));
+  }
+  async loadDiskUsage(mount: string) {
+    const host = this.host();
+    if (!host || this.diskUsage()?.requestId) return;
+    const requestId = crypto.randomUUID();
+    this.diskUsage.set({ mount, requestId });
+    try {
+      const result = await invoke<DiskUsage>('disk_usage', { id: host.id, mount, requestId });
+      if (this.diskUsage()?.requestId === requestId) this.diskUsage.set({ mount, result });
+    } catch (error) {
+      if (this.diskUsage()?.requestId === requestId) this.diskUsage.set({ mount, error: String(error) });
+    }
+  }
+  cancelDiskUsage() {
+    const query = this.diskUsage();
+    if (!query?.requestId) return;
+    this.diskUsage.set({ mount: query.mount, error: 'Disk usage query cancelled.' });
+    void invoke('cancel_disk_usage', { requestId: query.requestId }).catch(() => undefined);
   }
   cancelReview() {
     (this.document.getElementById('action-review') as HTMLDialogElement | null)?.close();

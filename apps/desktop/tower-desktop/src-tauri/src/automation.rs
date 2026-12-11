@@ -150,6 +150,7 @@ impl Automation {
         let shared = Arc::new(Mutex::new(run.clone()));
         let cancel = Arc::new(AtomicBool::new(false));
         let (state, stop, env) = (shared.clone(), cancel.clone(), environment.clone());
+        let history = store.directory.clone();
         let worker = thread::Builder::new()
             .name("ansible-ping".into())
             .spawn(move || {
@@ -174,6 +175,20 @@ impl Automation {
                 finish_pending(&mut run, outcome, &message);
                 run.active = false;
                 run.elapsed_ms = started.elapsed().as_millis() as u64;
+                let id = run.id.clone();
+                let outcomes: Vec<_> = run
+                    .results
+                    .iter()
+                    .map(|result| (result.host.id.clone(), result.outcome.clone()))
+                    .collect();
+                drop(run);
+                for (host_id, outcome) in outcomes {
+                    if let Err(error) = crate::maintenance_history::archive(
+                        &history, &host_id, "ping", &id, &outcome,
+                    ) {
+                        log::warn!("Could not record Ping history: {error}");
+                    }
+                }
             })
             .map_err(|_| "Cannot start automation worker.")?;
         *slot = Some(Job {
