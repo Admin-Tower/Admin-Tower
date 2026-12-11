@@ -1,6 +1,6 @@
 # Admin-Tower
 
-[Release promotion and rollback procedure](docs/releasing.md)
+[Release promotion and rollback procedure](docs/releasing.md) · [Verified Linux toolchain](docs/supported-toolchain.md)
 Control Tower for System Administration.
 
 ## UI styling
