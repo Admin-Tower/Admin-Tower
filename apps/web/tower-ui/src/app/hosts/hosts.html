@@ -57,6 +57,26 @@
     @if (editing()) {
       <form [formGroup]="form" (ngSubmit)="save()" class="editor" aria-labelledby="editor-heading">
         <h2 id="editor-heading">{{ editId() ? 'Edit host' : 'Add host' }}</h2>
+        <label class="block py-2"><input type="checkbox" [checked]="jumpEnabled()" (change)="jumpEnabled.set($any($event.target).checked)" /> Connect through an SSH jump host</label>
+        @if (jumpEnabled()) {
+          <fieldset class="mb-3 grid gap-2 rounded-md border p-3" [disabled]="busy()">
+            <legend>SSH jump host</legend>
+            <label>Address <input [value]="jumpAddress()" (input)="jumpAddress.set($any($event.target).value)" /></label>
+            <label>Username <input [value]="jumpUsername()" (input)="jumpUsername.set($any($event.target).value)" /></label>
+            <label>Port <input type="number" min="1" max="65535" [value]="jumpPort()" (input)="jumpPort.set($any($event.target).valueAsNumber)" /></label>
+            <label>Authentication <select [value]="jumpKind()" (change)="jumpKind.set($any($event.target).value); jumpIdentity.set('')">
+              <option value="agent">SSH agent</option><option value="keyFile">Key file</option>
+            </select></label>
+            <label>Identity <select [value]="jumpIdentity()" (change)="jumpIdentity.set($any($event.target).value)">
+              <option value="">Select an identity</option>
+              @if (jumpKind() === 'agent') {
+                @for (key of identities().agentIdentities; track key.fingerprint) { <option [value]="key.fingerprint">{{ key.fingerprint }}</option> }
+              } @else {
+                @for (key of identities().keyFiles; track key) { <option [value]="key">{{ key }}</option> }
+              }
+            </select></label>
+          </fieldset>
+        }
         <fieldset [disabled]="busy()">
           <div class="form-grid">
             <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic"><mat-label>Name</mat-label><input matInput aria-label="Name" formControlName="name" maxlength="120" autocomplete="off"><mat-error>Enter a name.</mat-error></mat-form-field>

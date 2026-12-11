@@ -31,9 +31,33 @@ pub struct HostInput {
     pub port: u16,
     pub authentication: Authentication,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump_host: Option<JumpHost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance_check: Option<crate::maintenance_health::Check>,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct JumpHost {
+    pub address: String,
+    pub username: String,
+    pub port: u16,
+    pub authentication: Authentication,
+}
+
+impl JumpHost {
+    pub(crate) fn settings(&self) -> HostInput {
+        HostInput {
+            name: "SSH jump host".into(),
+            address: self.address.clone(),
+            username: self.username.clone(),
+            port: self.port,
+            authentication: self.authentication.clone(),
+            jump_host: None,
+            maintenance_check: None,
+        }
+    }
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Host {
@@ -47,17 +71,15 @@ impl Host {
             if self.settings.port != target.settings.port {
                 return false;
             }
-            match (
-                self.settings.address.parse::<IpAddr>(),
-                target.settings.address.parse::<IpAddr>(),
-            ) {
-                (Ok(left), Ok(right)) => left.to_canonical() == right.to_canonical(),
-                _ => self
-                    .settings
-                    .address
-                    .eq_ignore_ascii_case(&target.settings.address),
-            }
+            same_address(&self.settings.address, &target.settings.address)
         })
+    }
+}
+
+fn same_address(left: &str, right: &str) -> bool {
+    match (left.parse::<IpAddr>(), right.parse::<IpAddr>()) {
+        (Ok(left), Ok(right)) => left.to_canonical() == right.to_canonical(),
+        _ => left.eq_ignore_ascii_case(right),
     }
 }
 
@@ -202,6 +224,12 @@ pub fn validate_host(host: &HostInput) -> Result<()> {
             {
                 return Err("Invalid agent fingerprint.".into());
             }
+        }
+    }
+    if let Some(jump) = &host.jump_host {
+        validate_host(&jump.settings()).map_err(|error| format!("Jump host: {error}"))?;
+        if host.port == jump.port && same_address(&host.address, &jump.address) {
+            return Err("The jump host and target must use different SSH endpoints.".into());
         }
     }
     Ok(())

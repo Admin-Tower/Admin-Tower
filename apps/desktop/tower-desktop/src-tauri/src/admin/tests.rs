@@ -15,6 +15,7 @@ pub(super) fn fixture() -> (tempfile::TempDir, Store, Host) {
                 address: "example.com".into(),
                 username: "admin".into(),
                 port: 22,
+                jump_host: None,
                 maintenance_check: None,
                 authentication: Authentication::KeyFile {
                     filename: "id_ed25519".into(),

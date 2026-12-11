@@ -134,12 +134,7 @@ export class Hosts implements OnInit {
     return new Map(this.hosts().map(host => {
       const result = results.get(host.id);
       // A rename does not invalidate an SSH/Python reachability result.
-      const connection = ({ settings }: Host) => {
-        const auth = settings.authentication;
-        return JSON.stringify([settings.address, settings.port, settings.username, auth.kind,
-          auth.kind === 'agent' ? auth.fingerprint : auth.filename]);
-      };
-      const changed = result && connection(result.host) !== connection(host);
+      const changed = result && connectionKey(result.host) !== connectionKey(host);
       const error = this.pingError() && (!this.pingRun() || this.pingRun()?.results.some(r => r.host.id === host.id)) ? this.pingError() : '';
       const outcome = error ? 'unavailable' : changed ? 'changed' : result?.outcome ?? (this.pingLoaded() ? 'unchecked' : 'loading');
       const labels: Record<string, string> = {
@@ -440,6 +435,12 @@ export class Hosts implements OnInit {
   }
   readonly checkKind = signal<'' | 'service' | 'http'>('');
   readonly checkTarget = signal('');
+  readonly jumpEnabled = signal(false);
+  readonly jumpAddress = signal('');
+  readonly jumpUsername = signal('');
+  readonly jumpPort = signal(22);
+  readonly jumpKind = signal<'agent' | 'keyFile'>('agent');
+  readonly jumpIdentity = signal('');
   readonly form = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(120)]],
     address: ['', Validators.required],
@@ -622,6 +623,13 @@ export class Hosts implements OnInit {
     const auth = host?.settings.authentication;
     this.checkKind.set(host?.settings.maintenanceCheck?.kind ?? '');
     this.checkTarget.set(host?.settings.maintenanceCheck?.target ?? '');
+    const jump = host?.settings.jumpHost;
+    this.jumpEnabled.set(!!jump);
+    this.jumpAddress.set(jump?.address ?? '');
+    this.jumpUsername.set(jump?.username ?? '');
+    this.jumpPort.set(jump?.port ?? 22);
+    this.jumpKind.set(jump?.authentication.kind ?? 'agent');
+    this.jumpIdentity.set(jump?.authentication.kind === 'agent' ? jump.authentication.fingerprint : jump?.authentication.filename ?? '');
     this.form.reset({
       name: host?.settings.name ?? '', address: host?.settings.address ?? '',
       username: host?.settings.username ?? '', port: host?.settings.port ?? 22,
@@ -649,10 +657,21 @@ export class Hosts implements OnInit {
     const checkKind = this.checkKind();
     const target = this.checkTarget().trim();
     if (checkKind && !target) { this.error.set('Enter an application health check target.'); return; }
+    const jumpKind = this.jumpKind();
+    const jumpIdentity = this.jumpIdentity();
+    const jumpHost = this.jumpEnabled() ? {
+      address: this.jumpAddress().trim(), username: this.jumpUsername().trim(), port: this.jumpPort(),
+      authentication: jumpKind === 'agent' ? { kind: jumpKind, fingerprint: jumpIdentity } : { kind: jumpKind, filename: jumpIdentity },
+    } as const : undefined;
+    if (jumpHost && (!jumpHost.address || !jumpHost.username || !jumpIdentity ||
+      !Number.isInteger(jumpHost.port) || jumpHost.port < 1 || jumpHost.port > 65535)) {
+      this.error.set('Enter the jump host address, username, port and SSH identity.'); return;
+    }
     await this.perform(async () => {
       const host = await this.service.save(this.editId(), {
         name: name.trim(), address: address.trim(), username: username.trim(), port,
         authentication: kind === 'agent' ? { kind, fingerprint: identity } : { kind, filename: identity },
+        ...(jumpHost ? { jumpHost } : {}),
         ...(checkKind ? { maintenanceCheck: { kind: checkKind, target } } : {}),
       });
       this.hosts.update(hosts => this.editId() ? hosts.map(h => h.id === host.id ? host : h) : [...hosts, host]);

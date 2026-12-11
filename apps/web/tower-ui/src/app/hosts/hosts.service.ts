@@ -6,6 +6,7 @@ export type Authentication =
   | { kind: 'keyFile'; filename: string };
 
 export type MaintenanceCheck = { kind: 'http' | 'service'; target: string };
+export interface JumpHost { address: string; username: string; port: number; authentication: Authentication }
 
 export interface HostInput {
   name: string;
@@ -13,6 +14,7 @@ export interface HostInput {
   username: string;
   port: number;
   authentication: Authentication;
+  jumpHost?: JumpHost;
   maintenanceCheck?: MaintenanceCheck;
 }
 export interface Host { id: string; settings: HostInput }
@@ -52,9 +54,9 @@ export interface FleetHealth {
 type InventorySystemResponse = Pick<HostOverview, 'target' | 'collectedAt' | 'sections'> & { health?: FleetHealth };
 
 export function connectionKey({ settings }: Host) {
-  const { address, port, username, authentication } = settings;
+  const { address, port, username, authentication, jumpHost } = settings;
   return JSON.stringify([address, port, username, authentication.kind,
-    authentication.kind === 'agent' ? authentication.fingerprint : authentication.filename]);
+    authentication.kind === 'agent' ? authentication.fingerprint : authentication.filename, jumpHost]);
 }
 
 export interface HostSystemInfo {

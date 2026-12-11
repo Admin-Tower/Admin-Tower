@@ -186,6 +186,7 @@ mod tests {
                 authentication: crate::inventory::Authentication::KeyFile {
                     filename: "pilot".into(),
                 },
+                jump_host: None,
                 maintenance_check: None,
             },
         };

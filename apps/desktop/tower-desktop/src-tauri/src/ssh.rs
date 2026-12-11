@@ -262,6 +262,7 @@ pub struct Prepared {
     pub arguments: Vec<OsString>,
     // Keep the public identity file alive for the complete SSH process lifetime.
     _public_identity: Option<tempfile::NamedTempFile>,
+    _jump_identity: Option<Box<Prepared>>,
 }
 
 pub(crate) fn trust_guidance(message: &str) -> Option<&'static str> {
@@ -308,9 +309,42 @@ pub fn prepare(host: &Host, environment: &Environment, directory: &Path) -> Resu
             )
         }
     };
+    let mut arguments = ssh_arguments(host, &identity, &known_hosts, &agent)?;
+    let jump_identity = if let Some(jump) = &host.settings.jump_host {
+        let jump_host = Host {
+            id: host.id.clone(),
+            settings: jump.settings(),
+        };
+        let prepared = prepare(&jump_host, environment, directory)
+            .map_err(|error| format!("Jump host: {error}"))?;
+        let jump_args = &prepared.arguments;
+        let mut proxy = String::from("ProxyCommand=/usr/bin/ssh -o BatchMode=yes -W ");
+        let destination = if host.settings.address.contains(':') {
+            format!("[{}]:{}", host.settings.address, host.settings.port)
+        } else {
+            format!("{}:{}", host.settings.address, host.settings.port)
+        };
+        for arg in std::iter::once(std::ffi::OsStr::new(&destination))
+            .chain(jump_args.iter().map(OsString::as_os_str))
+        {
+            proxy.push_str(&format!(
+                " '{}'",
+                arg.to_string_lossy().replace('\'', "'\"'\"'")
+            ));
+        }
+        let index = arguments
+            .iter()
+            .position(|arg| arg == "ProxyCommand=none")
+            .ok_or("Missing SSH proxy option.")?;
+        arguments[index] = proxy.into();
+        Some(Box::new(prepared))
+    } else {
+        None
+    };
     Ok(Prepared {
-        arguments: ssh_arguments(host, &identity, &known_hosts, &agent)?,
+        arguments,
         _public_identity: public,
+        _jump_identity: jump_identity,
     })
 }
 

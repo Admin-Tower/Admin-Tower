@@ -33,3 +33,7 @@ Host names, addresses, and usernames may be private. Share the file with the sam
 **Inventory backup → Download backup** saves version 2 of the local inventory, including host and group settings and SSH identity references. The backup contains neither private key material nor run logs. Keep it private and retain the referenced keys separately.
 
 Select a backup and use **Preview restore** to review additions and conflicts. The restore keeps existing entries, merges missing entries, and can link a new group to an existing host with the same endpoint. A conflicting host ID with a different endpoint prevents its group from being restored. Restore checks the reviewed revision again before writing. A metadata export is intended for sharing and has a different schema.
+
+## SSH jump hosts
+
+Enable **Connect through an SSH jump host** in the host editor. Choose the bastion’s address, username, port, and its own saved key file or agent identity. Both the bastion and target require verified entries in the controller’s `known_hosts`. The bastion must allow SSH TCP forwarding to the target’s address and port. Use an agent for a passphrase-protected bastion key. The bastion and target use separate identity references, and the connection does not forward the SSH agent.

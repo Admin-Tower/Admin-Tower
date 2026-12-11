@@ -29,6 +29,7 @@ class Server(paramiko.ServerInterface):
         self.master = None
         self.command = b""
         self.username = ""
+        self.forward = None
 
     def get_allowed_auths(self, username):
         return "publickey"
@@ -43,6 +44,13 @@ class Server(paramiko.ServerInterface):
 
     def check_channel_request(self, kind, channel_id):
         return paramiko.OPEN_SUCCEEDED if kind == "session" else paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+
+    def check_channel_direct_tcpip_request(self, channel_id, origin, destination):
+        target = directory / "forward-port"
+        if target.is_file() and destination == ("127.0.0.1", int(target.read_text())):
+            self.forward = destination
+            return paramiko.OPEN_SUCCEEDED
+        return paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
     def check_channel_pty_request(self, channel, term, width, height, pixelwidth, pixelheight, modes):
         self.size = (height, width)
@@ -184,6 +192,21 @@ def handle(client):
         server = Server()
         transport.start_server(server=server)
         channel = transport.accept(5)
+        if channel is not None and server.forward:
+            with socket.create_connection(server.forward, timeout=5) as target:
+                deadline = time.monotonic() + 10
+                streams = [channel, target]
+                while streams and time.monotonic() < deadline:
+                    readable, _, _ = select.select(streams, [], [], 0.1)
+                    for source in readable:
+                        chunk = source.recv(65536)
+                        destination = target if source is channel else channel
+                        if not chunk:
+                            streams.remove(source)
+                            destination.shutdown(socket.SHUT_WR)
+                        else:
+                            destination.sendall(chunk)
+            return
         if channel is not None and server.executed.wait(5):
             if (directory / "reboot-mode").exists():
                 stream_reboot(channel, server)

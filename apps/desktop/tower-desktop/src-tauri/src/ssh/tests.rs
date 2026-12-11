@@ -41,6 +41,7 @@ fn settings() -> HostInput {
         address: "server.example.com".into(),
         username: "admin".into(),
         port: 22,
+        jump_host: None,
         maintenance_check: None,
         authentication: Authentication::KeyFile {
             filename: "id_ed25519".into(),
@@ -503,6 +504,96 @@ fn generate_key(path: &Path, passphrase: &str) {
         .status()
         .unwrap();
     assert!(status.success());
+}
+
+#[test]
+#[ignore = "requires loopback sockets, OpenSSH and Python Paramiko; run the test-ssh Nx target"]
+fn live_ssh_jump_host_checks_both_keys_and_uses_separate_identities() {
+    let (root, env, store) = fixture();
+    let key = env.home.join(".ssh/id_ed25519");
+    fs::remove_file(&key).unwrap();
+    generate_key(&key, "");
+    let jump_key = env.home.join(".ssh/jump_key");
+    generate_key(&jump_key, "");
+    let start = |name, key: &Path| {
+        let directory = root.path().join(name);
+        fs::create_dir(&directory).unwrap();
+        fs::copy(key.with_extension("pub"), directory.join("client.pub")).unwrap();
+        let mut server = ChildGuard(
+            Command::new("python3")
+                .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/ssh_server.py"))
+                .arg(&directory)
+                .spawn()
+                .unwrap(),
+        );
+        wait_for(&directory.join("ready.json"), &mut server);
+        let ready: serde_json::Value =
+            serde_json::from_slice(&fs::read(directory.join("ready.json")).unwrap()).unwrap();
+        (
+            directory,
+            server,
+            ready["port"].as_u64().unwrap() as u16,
+            ready["knownHost"].as_str().unwrap().to_owned(),
+        )
+    };
+    let (target, _target, target_port, target_trust) = start("target", &key);
+    let (bastion, _jump, jump_port, jump_trust) = start("bastion", &jump_key);
+    fs::write(bastion.join("forward-port"), target_port.to_string()).unwrap();
+    let endpoint = Host {
+        id: uuid::Uuid::new_v4().to_string(),
+        settings: HostInput {
+            address: "127.0.0.1".into(),
+            username: "fixture".into(),
+            port: target_port,
+            jump_host: Some(inventory::JumpHost {
+                address: "127.0.0.1".into(),
+                username: "fixture".into(),
+                port: jump_port,
+                authentication: Authentication::KeyFile {
+                    filename: "jump_key".into(),
+                },
+            }),
+            ..settings()
+        },
+    };
+    let known_hosts = env.home.join(".ssh/known_hosts");
+    let run = |trusted: &[u8]| {
+        write_private(&known_hosts, trusted);
+        let prepared = prepare(&endpoint, &env, &store.directory).unwrap();
+        Command::new("/usr/bin/ssh")
+            .args(&prepared.arguments)
+            .arg("/bin/true")
+            .output()
+            .unwrap()
+    };
+    let result = run(format!("{target_trust}{jump_trust}").as_bytes());
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    for incomplete in [&target_trust, &jump_trust] {
+        let rejected = run(incomplete.as_bytes());
+        assert!(!rejected.status.success());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("Host key verification failed"));
+    }
+    write_private(
+        &known_hosts,
+        format!("{target_trust}{jump_trust}").as_bytes(),
+    );
+    fs::write(target.join("ansible-mode"), "").unwrap();
+    let ansible_root = crate::automation::private_root().unwrap();
+    let prepared = prepare(&endpoint, &env, ansible_root.path()).unwrap();
+    let ping = crate::ansible::invoke(
+        ansible_root.path(),
+        crate::automation::host_variables(&endpoint, &prepared),
+        "ansible.builtin.ping",
+        serde_json::json!({"data": "pong"}),
+        Duration::from_secs(30),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(ping["ping"], "pong");
 }
 
 #[test]

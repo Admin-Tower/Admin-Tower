@@ -26,6 +26,10 @@
             <div><dt class="font-medium">Destination</dt><dd>{{ selected.settings.address }}</dd></div>
             <div><dt class="font-medium">SSH user</dt><dd>{{ selected.settings.username }}</dd></div>
             <div><dt class="font-medium">Port</dt><dd>{{ selected.settings.port }}</dd></div>
+            @if (selected.settings.jumpHost; as jump) {
+              <div><dt class="font-medium">SSH jump host</dt><dd>{{ jump.username }}&#64;{{ jump.address }}:{{ jump.port }}</dd></div>
+              <div><dt class="font-medium">Jump identity</dt><dd>{{ jump.authentication.kind === 'agent' ? jump.authentication.fingerprint : '~/.ssh/' + jump.authentication.filename }}</dd></div>
+            }
             @if (selected.settings.authentication; as identity) {
               <div><dt class="font-medium">Authentication</dt><dd>{{ identity.kind === 'agent' ? 'SSH agent' : 'Key file' }}</dd></div>
               <div><dt class="font-medium">{{ identity.kind === 'agent' ? 'Fingerprint' : 'Key reference' }}</dt>
