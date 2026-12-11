@@ -12,6 +12,12 @@
           <button matButton="filled" (click)="connect()" [disabled]="locked() || !terminal">Open terminal</button></div>
       </header>
       @if (quickPingStatus(); as ping) { <p class="notice" role="status">Ping · {{ ping }}</p> }
+      @if (selected.settings.maintenanceNote || selected.settings.consoleUrl) {
+        <details class="notice"><summary>Maintenance notes and recovery</summary>
+          @if (selected.settings.maintenanceNote) { <p class="whitespace-pre-wrap break-words">{{ selected.settings.maintenanceNote }}</p> }
+          @if (selected.settings.consoleUrl; as url) { <a [href]="url" target="_blank" rel="noopener noreferrer">Open recovery console</a> }
+        </details>
+      }
       @if (quickRebootStatus(); as reboot) {
         <p class="notice" role="status">{{ reboot.label }} @if (reboot.detail) { · {{ reboot.detail }} }</p>
         @if (quickReboots.rowReboot()?.results?.[0]?.state === 'unknown' && !quickReboots.rowReboot()?.active) {

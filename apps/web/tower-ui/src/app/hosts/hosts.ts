@@ -222,9 +222,17 @@ export class Hosts implements OnInit {
   readonly groupEditing = signal(false);
   readonly groupEditId = signal<string | null>(null);
   readonly groupName = signal('');
+  readonly selectionName = signal('');
+  saveTargetSelection() {
+    try { this.selection.saveSelection(this.selectionName()); this.selectionName.set(''); }
+    catch { this.error.set('Could not save this selection locally.'); }
+  }
+  readonly groupTag = signal('');
   readonly selectedHostIds = this.selection.hostIds;
   readonly groupMembers = signal<string[]>([]);
-  readonly rowIds = computed(() => this.groupEditing() ? this.groupMembers() : this.selectedHostIds());
+  readonly rowIds = computed(() => this.groupEditing() ? (this.groupTag().trim()
+    ? this.hosts().filter(host => host.settings.tags?.includes(this.groupTag().trim())).map(host => host.id)
+    : this.groupMembers()) : this.selectedHostIds());
   readonly selectedIds = computed(() => new Set(this.rowIds()));
   readonly allVisibleSelected = computed(() => this.filtered().length > 0 && this.filtered().every(host => this.selectedIds().has(host.id)));
   readonly someVisibleSelected = computed(() => this.filtered().some(host => this.selectedIds().has(host.id)));
@@ -240,6 +248,7 @@ export class Hosts implements OnInit {
   editGroup(group?: HostGroup) {
     this.groupEditId.set(group?.id ?? null);
     this.groupName.set(group?.name ?? '');
+    this.groupTag.set(group?.matchingTag ?? '');
     this.groupMembers.set([...(group?.memberIds ?? this.selectedHostIds())]);
     if (group) {
       this.chooseGroup('');
@@ -253,14 +262,16 @@ export class Hosts implements OnInit {
     }, { injector: this.injector });
   }
   toggleHostSelection(id: string, checked: boolean) {
-    if (this.busy()) return;
+    if (this.busy() || (this.groupEditing() && this.groupTag().trim())) return;
     if (this.groupEditing()) this.groupMembers.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(member => member !== id));
     else this.selection.select([id], checked);
   }
   async saveGroup() {
     if (!this.groupName().trim()) return;
     await this.perform(async () => {
-      const group = await this.automation.save(this.groupEditId(), this.groupName().trim(), this.groupMembers());
+      const tag = this.groupTag().trim();
+      const group = await (tag ? this.automation.save(this.groupEditId(), this.groupName().trim(), [], tag)
+        : this.automation.save(this.groupEditId(), this.groupName().trim(), this.groupMembers()));
       this.groups.update(groups => [...groups.filter(g => g.id !== group.id), group]);
       this.chooseGroup(group.id);
       this.groupEditing.set(false);
@@ -435,6 +446,9 @@ export class Hosts implements OnInit {
   }
   readonly checkKind = signal<'' | 'service' | 'http'>('');
   readonly checkTarget = signal('');
+  readonly hostTags = signal('');
+  readonly maintenanceNote = signal('');
+  readonly consoleUrl = signal('');
   readonly jumpEnabled = signal(false);
   readonly jumpAddress = signal('');
   readonly jumpUsername = signal('');
@@ -623,6 +637,9 @@ export class Hosts implements OnInit {
     const auth = host?.settings.authentication;
     this.checkKind.set(host?.settings.maintenanceCheck?.kind ?? '');
     this.checkTarget.set(host?.settings.maintenanceCheck?.target ?? '');
+    this.hostTags.set(host?.settings.tags?.join(', ') ?? '');
+    this.maintenanceNote.set(host?.settings.maintenanceNote ?? '');
+    this.consoleUrl.set(host?.settings.consoleUrl ?? '');
     const jump = host?.settings.jumpHost;
     this.jumpEnabled.set(!!jump);
     this.jumpAddress.set(jump?.address ?? '');
@@ -656,6 +673,7 @@ export class Hosts implements OnInit {
     const { name, address, username, port, kind, identity } = this.form.getRawValue();
     const checkKind = this.checkKind();
     const target = this.checkTarget().trim();
+    const tags = [...new Set(this.hostTags().split(',').map(tag => tag.trim()).filter(Boolean))];
     if (checkKind && !target) { this.error.set('Enter an application health check target.'); return; }
     const jumpKind = this.jumpKind();
     const jumpIdentity = this.jumpIdentity();
@@ -671,10 +689,19 @@ export class Hosts implements OnInit {
       const host = await this.service.save(this.editId(), {
         name: name.trim(), address: address.trim(), username: username.trim(), port,
         authentication: kind === 'agent' ? { kind, fingerprint: identity } : { kind, filename: identity },
+        ...(tags.length ? { tags } : {}),
+        ...(this.maintenanceNote().trim() ? { maintenanceNote: this.maintenanceNote().trim() } : {}),
+        ...(this.consoleUrl().trim() ? { consoleUrl: this.consoleUrl().trim() } : {}),
         ...(jumpHost ? { jumpHost } : {}),
         ...(checkKind ? { maintenanceCheck: { kind: checkKind, target } } : {}),
       });
       this.hosts.update(hosts => this.editId() ? hosts.map(h => h.id === host.id ? host : h) : [...hosts, host]);
+      this.groups.update(groups => groups.map(group => {
+        const tag = group.matchingTag;
+        return tag
+          ? { ...group, memberIds: this.hosts().filter(entry => entry.settings.tags?.includes(tag)).map(entry => entry.id) }
+          : group;
+      }));
       this.cancelObsoleteSystemProbes();
       this.editing.set(false);
       this.status.set('Host saved.');

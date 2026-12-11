@@ -30,6 +30,12 @@ pub struct HostInput {
     pub username: String,
     pub port: u16,
     pub authentication: Authentication,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jump_host: Option<JumpHost>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,6 +59,9 @@ impl JumpHost {
             username: self.username.clone(),
             port: self.port,
             authentication: self.authentication.clone(),
+            tags: vec![],
+            maintenance_note: None,
+            console_url: None,
             jump_host: None,
             maintenance_check: None,
         }
@@ -89,8 +98,35 @@ pub struct Group {
     pub id: String,
     pub name: String,
     pub member_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matching_tag: Option<String>,
 }
 
+impl Group {
+    fn resolved(&self, hosts: &[Host]) -> Self {
+        let mut group = self.clone();
+        if let Some(tag) = &self.matching_tag {
+            group.member_ids = hosts
+                .iter()
+                .filter(|host| host.settings.tags.contains(tag))
+                .map(|host| host.id.clone())
+                .collect();
+        }
+        group
+    }
+}
+
+fn validate_tag(tag: &str) -> Result<()> {
+    if tag.is_empty()
+        || tag.len() > 32
+        || !tag
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_".contains(&byte))
+    {
+        return Err("Tags use 1–32 lowercase letters, digits, hyphens or underscores.".into());
+    }
+    Ok(())
+}
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AutomationTargets {
@@ -136,6 +172,9 @@ impl Inventory {
         for group in &self.groups {
             validate_id(&group.id)?;
             validate_group(&group.name, &group.member_ids, &self.hosts)?;
+            if let Some(tag) = &group.matching_tag {
+                validate_tag(tag)?;
+            }
             if !group_ids.insert(&group.id) {
                 return Err("Duplicate group IDs in self.".into());
             }
@@ -173,6 +212,36 @@ pub fn validate_filename(name: &str) -> Result<()> {
 }
 
 pub fn validate_host(host: &HostInput) -> Result<()> {
+    if host.maintenance_note.as_ref().is_some_and(|note| {
+        note.len() > 2000
+            || note
+                .chars()
+                .any(|character| character.is_control() && character != '\n')
+    }) {
+        return Err("Maintenance notes allow up to 2,000 bytes of plain text.".into());
+    }
+    if let Some(value) = &host.console_url {
+        let url = tauri::Url::parse(value).map_err(|_| "Enter a valid HTTPS console link.")?;
+        if value.len() > 512
+            || url.scheme() != "https"
+            || url.host().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(
+                "Use an HTTPS console link without credentials, query parameters, or a fragment."
+                    .into(),
+            );
+        }
+    }
+    if host.tags.len() > 20 || host.tags.iter().collect::<HashSet<_>>().len() != host.tags.len() {
+        return Err("Choose up to 20 unique host tags.".into());
+    }
+    for tag in &host.tags {
+        validate_tag(tag)?;
+    }
     let dns = host.address.len() <= 253
         && host.address.split('.').all(|label| {
             !label.is_empty()
@@ -430,7 +499,11 @@ impl Store {
                 })
             })
             .collect();
-        Ok(serde_json::json!({ "schemaVersion": 1, "hosts": hosts, "groups": inventory.groups }))
+        let groups: Vec<_> = inventory.groups.iter().map(|group| {
+            let resolved = group.resolved(&inventory.hosts);
+            serde_json::json!({"id": resolved.id, "name": resolved.name, "memberIds": resolved.member_ids})
+        }).collect();
+        Ok(serde_json::json!({ "schemaVersion": 1, "hosts": hosts, "groups": groups }))
     }
 
     pub(crate) fn import_hosts(
@@ -613,7 +686,12 @@ impl Store {
 
     pub fn groups(&self) -> Result<Vec<Group>> {
         let _lock = self.lock()?;
-        Ok(self.read()?.groups)
+        let inventory = self.read()?;
+        Ok(inventory
+            .groups
+            .iter()
+            .map(|group| group.resolved(&inventory.hosts))
+            .collect())
     }
 
     pub fn save_group(
@@ -622,9 +700,25 @@ impl Store {
         name: String,
         member_ids: Vec<String>,
     ) -> Result<Group> {
+        self.save_group_rule(id, name, member_ids, None)
+    }
+
+    pub(crate) fn save_group_rule(
+        &self,
+        id: Option<String>,
+        name: String,
+        member_ids: Vec<String>,
+        matching_tag: Option<String>,
+    ) -> Result<Group> {
         let _lock = self.lock()?;
         let mut inventory = self.read()?;
         let name = name.trim().to_owned();
+        let member_ids = if let Some(tag) = &matching_tag {
+            validate_tag(tag)?;
+            Vec::new()
+        } else {
+            member_ids
+        };
         validate_group(&name, &member_ids, &inventory.hosts)?;
         let group = Group {
             id: id
@@ -632,6 +726,7 @@ impl Store {
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             name,
             member_ids,
+            matching_tag,
         };
         if let Some(id) = id {
             validate_id(&id)?;
@@ -644,7 +739,7 @@ impl Store {
             inventory.groups.push(group.clone());
         }
         self.write(&inventory)?;
-        Ok(group)
+        Ok(group.resolved(&inventory.hosts))
     }
 
     pub fn delete_group(&self, id: &str) -> Result<()> {
@@ -678,7 +773,7 @@ impl Store {
                 .ok_or("A selected group no longer exists. Refresh targets.")?;
             if group_ids.insert(id) {
                 names.push(group.name.clone());
-                host_ids.extend(group.member_ids.iter().cloned());
+                host_ids.extend(group.resolved(&inventory.hosts).member_ids);
             }
         }
         for id in &targets.host_ids {

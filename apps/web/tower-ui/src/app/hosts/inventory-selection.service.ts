@@ -5,6 +5,28 @@ import { AutomationTargets, HostGroup, PingRun } from '../automation/automation.
 /** Explicit host and group choices survive navigation until successfully submitted. */
 @Injectable({ providedIn: 'root' })
 export class InventorySelection {
+  readonly savedSelections = signal(this.loadSavedSelections());
+  private loadSavedSelections(): { name: string; targets: AutomationTargets }[] {
+    try {
+      const saved = JSON.parse(localStorage.getItem('admin-tower.saved-targets.v1') ?? '[]');
+      return Array.isArray(saved) ? saved.filter(item => typeof item?.name === 'string' &&
+        Array.isArray(item?.targets?.hostIds) && Array.isArray(item?.targets?.groupIds) &&
+        [...item.targets.hostIds, ...item.targets.groupIds].every(id => typeof id === 'string')).slice(0, 20) : [];
+    } catch { return []; }
+  }
+  saveSelection(name: string) {
+    const label = name.trim().slice(0, 80);
+    if (!label || !this.hasSelection()) return;
+    const entries = [{ name: label, targets: this.snapshot() }, ...this.savedSelections().filter(entry => entry.name !== label)].slice(0, 20);
+    localStorage.setItem('admin-tower.saved-targets.v1', JSON.stringify(entries));
+    this.savedSelections.set(entries);
+  }
+  restoreSelection(name: string) {
+    const saved = this.savedSelections().find(entry => entry.name === name);
+    if (!saved) return;
+    this.hostIds.set([...saved.targets.hostIds]);
+    this.groupIds.set([...saved.targets.groupIds]);
+  }
   readonly pingResults = signal<Map<string, PingRun['results'][number]>>(new Map());
   readonly quickOverrides = new Set<string>();
   rememberPing(run: PingRun | null, quick = false) {

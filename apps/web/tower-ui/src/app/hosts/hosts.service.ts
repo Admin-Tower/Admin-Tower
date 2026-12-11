@@ -14,6 +14,9 @@ export interface HostInput {
   username: string;
   port: number;
   authentication: Authentication;
+  tags?: string[];
+  maintenanceNote?: string;
+  consoleUrl?: string;
   jumpHost?: JumpHost;
   maintenanceCheck?: MaintenanceCheck;
 }

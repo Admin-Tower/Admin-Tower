@@ -617,6 +617,9 @@ mod tests {
                         address: address.into(),
                         username: "fixture".into(),
                         port: 2222,
+                        tags: Vec::new(),
+                        maintenance_note: None,
+                        console_url: None,
                         jump_host: None,
                         maintenance_check: None,
                         authentication: crate::inventory::Authentication::KeyFile {
@@ -670,6 +673,9 @@ mod tests {
                 address: "2001:db8::1".into(),
                 username: "fixture".into(),
                 port: 2222,
+                tags: Vec::new(),
+                maintenance_note: None,
+                console_url: None,
                 jump_host: None,
                 maintenance_check: None,
                 authentication: crate::inventory::Authentication::KeyFile {
@@ -722,6 +728,9 @@ mod tests {
                 address: "::1".into(),
                 username: "fixture".into(),
                 port: 2222,
+                tags: Vec::new(),
+                maintenance_note: None,
+                console_url: None,
                 jump_host: None,
                 maintenance_check: None,
                 authentication: crate::inventory::Authentication::KeyFile {

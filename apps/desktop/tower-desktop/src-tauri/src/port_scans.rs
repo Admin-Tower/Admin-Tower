@@ -304,6 +304,9 @@ mod tests {
                 address: "127.0.0.1".into(),
                 username: "unused".into(),
                 port: listener.local_addr().unwrap().port(),
+                tags: Vec::new(),
+                maintenance_note: None,
+                console_url: None,
                 jump_host: None,
                 maintenance_check: None,
                 authentication: crate::inventory::Authentication::KeyFile {
@@ -361,6 +364,9 @@ mod tests {
                     address: "192.0.2.1".into(),
                     username: "unused".into(),
                     port: 22,
+                    tags: Vec::new(),
+                    maintenance_note: None,
+                    console_url: None,
                     jump_host: None,
                     maintenance_check: None,
                     authentication: crate::inventory::Authentication::KeyFile {

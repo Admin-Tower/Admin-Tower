@@ -15,6 +15,9 @@ pub(super) fn fixture() -> (tempfile::TempDir, Store, Host) {
                 address: "example.com".into(),
                 username: "admin".into(),
                 port: 22,
+                tags: Vec::new(),
+                maintenance_note: None,
+                console_url: None,
                 jump_host: None,
                 maintenance_check: None,
                 authentication: Authentication::KeyFile {

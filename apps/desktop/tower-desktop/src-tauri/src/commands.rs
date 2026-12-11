@@ -530,9 +530,14 @@ pub async fn save_host_group(
     id: Option<String>,
     name: String,
     member_ids: Vec<String>,
+    matching_tag: Option<String>,
 ) -> Result<crate::inventory::Group> {
     blocking(state.inner().clone(), move |b| {
-        b.store.save_group(id, name, member_ids)
+        if matching_tag.is_some() {
+            b.store.save_group_rule(id, name, member_ids, matching_tag)
+        } else {
+            b.store.save_group(id, name, member_ids)
+        }
     })
     .await
 }
@@ -801,6 +806,9 @@ mod maintenance_tests {
                             address: "192.0.2.1".into(),
                             username: "root".into(),
                             port: 22,
+                            tags: Vec::new(),
+                            maintenance_note: None,
+                            console_url: None,
                             jump_host: None,
                             maintenance_check: None,
                             authentication: crate::inventory::Authentication::KeyFile {

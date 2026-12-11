@@ -41,6 +41,9 @@ fn settings() -> HostInput {
         address: "server.example.com".into(),
         username: "admin".into(),
         port: 22,
+        tags: Vec::new(),
+        maintenance_note: None,
+        console_url: None,
         jump_host: None,
         maintenance_check: None,
         authentication: Authentication::KeyFile {
@@ -125,6 +128,53 @@ fn inventory_restore_merges_groups_with_reviewed_revision_and_export_omits_authe
     target.restore(&backup, Some(approval)).unwrap();
     assert_eq!(target.groups().unwrap()[0].member_ids, [collision.id]);
     assert!(target.restore(&backup, Some(approval)).is_err());
+}
+
+#[test]
+fn tag_rule_is_resolved_against_current_hosts() {
+    let (_root, _, store) = fixture();
+    let mut entry = settings();
+    entry.tags = vec!["production".into()];
+    let host = store.save(None, entry).unwrap();
+    let group = store
+        .save_group_rule(None, "Production".into(), vec![], Some("production".into()))
+        .unwrap();
+    assert_eq!(group.member_ids, std::slice::from_ref(&host.id));
+    let selection = inventory::AutomationTargets {
+        host_ids: vec![],
+        group_ids: vec![group.id],
+    };
+    assert_eq!(store.automation_snapshot(&selection).unwrap().1.len(), 1);
+    let mut changed = host.settings;
+    changed.tags.clear();
+    store.save(Some(host.id), changed).unwrap();
+    assert!(store.groups().unwrap()[0].member_ids.is_empty());
+    assert!(store.automation_snapshot(&selection).is_err());
+}
+
+#[test]
+fn operator_notes_and_console_links_are_stored_but_not_exported() {
+    let (_root, _, store) = fixture();
+    let mut entry = settings();
+    entry.maintenance_note = Some("Check the recovery console first.\nCall the operator.".into());
+    entry.console_url = Some("https://console.example.net/servers/fixture".into());
+    let saved = store.save(None, entry.clone()).unwrap();
+    let stored = store.list().unwrap().remove(0);
+    assert_eq!(stored.id, saved.id);
+    assert_eq!(stored.settings.maintenance_note, entry.maintenance_note);
+    assert_eq!(stored.settings.console_url, entry.console_url);
+    let export = store.export_metadata().unwrap().to_string();
+    assert!(!export.contains("recovery console"));
+    assert!(!export.contains("console.example.net"));
+    for bad_link in [
+        "http://console.example.net",
+        "https://operator@console.example.net",
+        "https://console.example.net?token=fixture",
+        "javascript:alert(1)",
+    ] {
+        entry.console_url = Some(bad_link.into());
+        assert!(inventory::validate_host(&entry).is_err());
+    }
 }
 
 #[test]

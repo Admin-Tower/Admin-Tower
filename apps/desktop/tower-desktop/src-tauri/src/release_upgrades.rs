@@ -506,6 +506,9 @@ mod tests {
                     authentication: Authentication::KeyFile {
                         filename: "pilot".into(),
                     },
+                    tags: Vec::new(),
+                    maintenance_note: None,
+                    console_url: None,
                     jump_host: None,
                     maintenance_check: Some(crate::maintenance_health::Check::Service {
                         target: "systemd-networkd.service".into(),

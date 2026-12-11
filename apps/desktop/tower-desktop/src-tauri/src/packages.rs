@@ -1139,6 +1139,9 @@ mod tests {
                             address: format!("192.0.2.{i}"),
                             username: "root".into(),
                             port: 22,
+                            tags: Vec::new(),
+                            maintenance_note: None,
+                            console_url: None,
                             jump_host: None,
                             maintenance_check: None,
                             authentication: inventory::Authentication::KeyFile {
