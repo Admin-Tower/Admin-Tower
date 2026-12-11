@@ -39,3 +39,25 @@ For an already distributed installer, verify that the previous installer can
 read the user's current data, or restore a compatible app data backup before
 reinstalling it. Use the host's own snapshot or backup procedures for any remote
 OS recovery.
+
+## Run a disposable server rehearsal
+
+On an amd64 Linux machine with KVM, install QEMU, genisoimage, OpenSSH and
+util-linux. Download the Ubuntu Server cloud image and verify its checksum
+against Canonical's signed manifest. Keep the image on a filesystem with
+space for the guest overlay.
+
+```bash
+bash apps/desktop/tower-desktop/tests/with-ubuntu-vm.sh /path/to/verified.img -- bash -c '
+  ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes \
+    -o "UserKnownHostsFile=$ADMIN_TOWER_VM_KNOWN_HOSTS" \
+    -i "$ADMIN_TOWER_VM_KEY" -p "$ADMIN_TOWER_VM_SSH_PORT" ubuntu@127.0.0.1 lsb_release -ds
+'
+```
+
+The helper starts a new loopback-only guest with isolated SSH keys and
+removes the guest overlay and keys on exit. It prints the evidence directory
+containing the guest console and test output. Set `ADMIN_TOWER_VM_SSH_PORT`
+to a free loopback port if the default of 42229 is occupied. Set
+`ADMIN_TOWER_VM_WORK_ROOT` and `ADMIN_TOWER_VM_EVIDENCE_ROOT` to existing
+directories to choose the locations for the overlay and evidence.
