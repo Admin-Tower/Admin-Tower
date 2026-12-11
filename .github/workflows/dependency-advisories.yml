@@ -1,0 +1,45 @@
+name: Dependency advisories
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  schedule:
+    - cron: '24 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Install audit clients
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          cargo install cargo-audit --version 0.22.1 --locked
+      - name: Audit dependency lockfiles
+        run: |
+          mkdir advisory-results
+          npm_status=0
+          rust_status=0
+          pnpm audit --json > advisory-results/pnpm.json || npm_status=$?
+          cargo audit --file apps/desktop/tower-desktop/src-tauri/Cargo.lock --json > advisory-results/cargo.json || rust_status=$?
+          printf 'pnpm: %s\nCargo: %s\n' "$npm_status" "$rust_status" | tee advisory-results/exit-status.txt
+          test "$npm_status" -eq 0 && test "$rust_status" -eq 0
+      - name: Upload advisory results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-advisory-results
+          path: advisory-results/
