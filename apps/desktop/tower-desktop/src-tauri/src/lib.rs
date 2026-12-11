@@ -15,6 +15,8 @@ mod reboots;
 #[cfg(target_os = "linux")]
 mod ansible;
 #[cfg(target_os = "linux")]
+mod port_scans;
+#[cfg(target_os = "linux")]
 mod ssh;
 
 /// Return before initializing the webview when launched by a terminal adapter.
@@ -44,6 +46,9 @@ pub fn run() {
         commands::save_host_group,
         commands::delete_host_group,
         commands::ansible_availability,
+        commands::list_port_scans,
+        commands::start_port_scan,
+        commands::latest_port_scan,
         commands::start_quick_ping,
         commands::latest_quick_ping,
         commands::start_ping,
@@ -91,7 +96,11 @@ pub fn run() {
                     automation: Default::default(),
                     packages: Default::default(),
                     reboots: Default::default(),
+                    port_scans: Default::default(),
                 });
+                if let Err(error) = backend.port_scans.startup(backend.store.directory.clone()) {
+                    log::warn!("Automatic port scans could not start: {error}");
+                }
                 // The runner spawns its worker immediately; SSH never blocks app setup.
                 if let Err(error) = backend
                     .automation
@@ -116,6 +125,9 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             if matches!(event, tauri::RunEvent::Exit) {
                 use tauri::Manager;
+                app.state::<std::sync::Arc<commands::Backend>>()
+                    .port_scans
+                    .shutdown();
                 app.state::<std::sync::Arc<commands::Backend>>()
                     .reboots
                     .shutdown();

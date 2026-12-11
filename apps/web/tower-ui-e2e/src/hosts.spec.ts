@@ -13,9 +13,31 @@ test.describe('inventory with mocked native IPC', () => {
       Object.assign(window, {
         isTauri: true,
         __TAURI_INTERNALS__: {
-          invoke: async (command: string, args: { id?: string; settings?: Host['settings']; terminal?: string; action?: { hostname: string } } = {}) => {
+          invoke: async (command: string, args: { id?: string; settings?: Host['settings']; terminal?: string; action?: { hostname: string }; hostId?: string; scope?: string } = {}) => {
             const hosts: Host[] = JSON.parse(localStorage.getItem('test-hosts') ?? '[]');
+            const makeRun = (host: Host, scope: string) => {
+                const run = { id: crypto.randomUUID(), startedAt: Date.now(), hostId: host.id, address: host.settings.address, sshPort: host.settings.port, active: false, scope: scope, error: '', logs: 'Ansible local scan complete', snapshot: {
+                  filteredPorts: ['80–82'], ports: [{ port: 22, service: 'ssh' }, { port: 443, service: 'https' }], counts: { open: 2, closed: 30, filtered: 3 }, total: 35,
+                  truncated: false, address: '192.0.2.10', origin: 'my-desktop', sourceAddress: '192.0.2.20', scope: scope, selection: '22,80,443', scannedAt: Date.now(),
+                } };
+              return run;
+            };
             switch (command) {
+              case 'list_port_scans': return hosts.map(host => {
+                const cached = JSON.parse(localStorage.getItem('test-port-run-' + host.id) ?? 'null');
+                const run = cached?.address === host.settings.address && cached?.sshPort === host.settings.port ? cached : makeRun(host, 'common');
+                localStorage.setItem('test-port-run-' + host.id, JSON.stringify(run));
+                return run;
+              });
+              case 'start_port_scan': {
+                const previous = Number(localStorage.getItem('test-port-starts') ?? '0');
+                localStorage.setItem('test-port-starts', String(previous + 1));
+                if (localStorage.getItem('test-port-error')) throw new Error('Install nmap on the Admin-Tower machine');
+                const host = hosts.find(host => host.id === args.hostId);
+                const run = makeRun(host!, args.scope ?? 'common');
+                localStorage.setItem('test-port-run-' + args.hostId, JSON.stringify(run));
+                return run;
+              }
               case 'review_host_action':
                 localStorage.setItem('test-hostname', args.action?.hostname ?? '');
                 return { id: 'rename', host: hosts.find(host => host.id === args.id) };
@@ -91,6 +113,33 @@ test.describe('inventory with mocked native IPC', () => {
     await expect(page.getByRole('heading', { name: 'No hosts yet' })).toBeVisible();
   });
 
+  test('shows automatic port results without expansion and retains cached results on failure', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('test-hosts', JSON.stringify([
+      { id: 'production', settings: { name: 'Production', address: '192.0.2.10', username: 'admin', port: 22, authentication: { kind: 'keyFile', filename: 'id_ed25519' } } },
+    ])));
+    await page.reload();
+    const ports = page.locator('[aria-label="Reachable ports for Production"]');
+    expect(await page.evaluate(() => localStorage.getItem('test-port-starts'))).toBeNull();
+    await expect(ports).toContainText('2 open · 3 filtered');
+    await expect(page).toHaveURL(/\/hosts$/);
+    await expect(ports.getByRole('list', { name: 'Open ports', exact: true })).toBeVisible();
+    await expect(ports.getByRole('list', { name: 'Filtered ports', exact: true })).toBeVisible();
+    await expect(ports.getByRole('list', { name: 'Open ports', exact: true })).toContainText('443 · https');
+    await expect(ports.getByRole('list', { name: 'Filtered ports', exact: true })).toHaveText('80–82');
+    await expect(ports).not.toContainText('Closed:');
+    await expect(ports).not.toContainText('Ansible logs');
+    await expect(ports.locator('pre')).toHaveCount(0);
+    await ports.getByRole('button', { name: 'Scan all TCP ports (up to 10 min)', exact: true }).click();
+    await expect(ports).toContainText('Full TCP');
+    await page.evaluate(() => localStorage.setItem('test-port-error', 'yes'));
+    await page.getByRole('button', { name: 'Scan ports for Production', exact: true }).click();
+    await expect(ports).toContainText('Last successful scan');
+    await expect(ports).toContainText('2 open · 3 filtered');
+    await expect(ports.getByRole('alert')).toContainText('Install Nmap on this computer');
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
   test('changes the hostname inline with keyboard save and cancel', async ({ page }) => {
     await page.evaluate(() => localStorage.setItem('test-hosts', JSON.stringify([
       { id: 'production', settings: { name: 'Production', address: '192.0.2.10', username: 'admin', port: 22, authentication: { kind: 'keyFile', filename: 'id_ed25519' } } },
@@ -122,8 +171,8 @@ test.describe('inventory with mocked native IPC', () => {
     const inventory = page.getByRole('list', { name: 'Saved hosts' });
     await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Cards', exact: true }).click();
-    await expect(inventory.getByRole('listitem')).toHaveCount(3);
-    const production = inventory.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Production', exact: true }) });
+    await expect(inventory.locator(':scope > li')).toHaveCount(3);
+    const production = inventory.locator(':scope > li').filter({ has: page.getByRole('heading', { name: 'Production', exact: true }) });
     await expect(production.locator('.os-summary')).toContainText('Ubuntu 24.04.1 LTS');
     await page.evaluate(() => localStorage.setItem('test-os-error', 'yes'));
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -142,11 +191,16 @@ test.describe('inventory with mocked native IPC', () => {
       await page.keyboard.press('Enter');
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('2222');
     }
-    await expect(inventory.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Staging', exact: true }) }).locator('.os-summary')).toContainText('OS not yet detected');
+    await expect(inventory.locator(':scope > li').filter({ has: page.getByRole('heading', { name: 'Staging', exact: true }) }).locator('.os-summary')).toContainText('OS not yet detected');
     const infoToggle = production.getByRole('button', { name: 'Quick info for Production', exact: true });
-    const collapsedPosition = await infoToggle.boundingBox();
+    const positionInHost = () => infoToggle.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const row = element.closest('li')!.getBoundingClientRect();
+      return { x: rect.left - row.left, y: rect.top - row.top };
+    });
+    const collapsedPosition = await positionInHost();
     await infoToggle.click();
-    const expandedPosition = await infoToggle.boundingBox();
+    const expandedPosition = await positionInHost();
     expect(expandedPosition?.x).toBe(collapsedPosition?.x);
     expect(expandedPosition?.y).toBe(collapsedPosition?.y);
     await expect(production.getByText('Linux 6.8.0 x86_64 GNU/Linux', { exact: true })).toBeVisible();

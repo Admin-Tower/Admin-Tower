@@ -42,6 +42,20 @@ export interface HostSystemInfo {
   settings: string; updatedAt: number;
 }
 
+export interface PortSnapshot {
+  ports: { port: number; service: string }[];
+  filteredPorts: string[];
+  counts: Record<string, number>; total: number; truncated: boolean;
+  address: string; origin: string; sourceAddress: string;
+  scope: 'common' | 'full'; selection: string; scannedAt: number;
+}
+export interface PortScanRun {
+  id: string; hostId: string; address: string; sshPort: number;
+  active: boolean; scope: 'common' | 'full'; error: string; logs: string;
+  snapshot: PortSnapshot | null;
+  startedAt?: number; completedAt?: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class HostsService {
   readonly desktop = isTauri();
@@ -72,6 +86,9 @@ export class HostsService {
   review(id: string, action: HostAction) { return this.call<ActionReview>('review_host_action', { id, action }); }
   start(reviewId: string, terminal: string) { return this.call<HostOperation>('start_host_action', { reviewId, terminal }); }
   operation(id: string, operationId: string) { return this.call<HostOperation>('get_host_operation', { id, operationId }); }
+  portScans() { return this.call<PortScanRun[]>('list_port_scans'); }
+  startPortScan(hostId: string, scope: 'common' | 'full') { return this.call<PortScanRun>('start_port_scan', { hostId, scope }); }
+  latestPortScan(hostId: string) { return this.call<PortScanRun | null>('latest_port_scan', { hostId }); }
   list() { return this.call<Host[]>('list_hosts'); }
   identities() { return this.call<IdentityOptions>('list_identities'); }
   terminals() { return this.call<Terminal[]>('list_terminals'); }

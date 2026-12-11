@@ -3,7 +3,8 @@ import { AutomationRunner } from '../automation/automation-runner.service';
 import { InventorySelection } from './inventory-selection.service';
 import { AutomationService, HostGroup, PingRun } from '../automation/automation.service';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { NgTemplateOutlet } from '@angular/common';
+import { PortScans } from './port-scans.service';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -18,7 +19,7 @@ import { Host, HostsService, IdentityOptions, Terminal } from './hosts.service';
 @Component({
   selector: 'tower-hosts',
   providers: [{ provide: MAT_TOOLTIP_DEFAULT_OPTIONS, useFactory: () => ({ ...inject(MAT_TOOLTIP_DEFAULT_OPTIONS, { skipSelf: true }), disableTooltipInteractivity: true }) }],
-  imports: [ RouterLink, NgTemplateOutlet, ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatTooltipModule],
+  imports: [ RouterLink, DatePipe, NgTemplateOutlet, ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatTooltipModule],
   templateUrl: './hosts.html',
   styleUrl: './hosts.scss'
 })
@@ -327,6 +328,7 @@ export class Hosts implements OnInit {
     { tab: 'accounts', label: 'Accounts', path: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 8 M22 21v-2a4 4 0 0 0-3-3.87' },
   ];
   readonly service = inject(HostsService);
+  readonly portScans = inject(PortScans);
   private readonly fb = inject(FormBuilder);
   readonly hosts = this.selection.hosts;
   readonly identities = signal<IdentityOptions>({ agentIdentities: [], keyFiles: [], agentError: null, keyError: null });

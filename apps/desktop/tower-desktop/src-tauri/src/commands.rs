@@ -13,6 +13,7 @@ pub struct Backend {
     pub automation: crate::automation::Automation,
     pub packages: crate::packages::Packages,
     pub reboots: crate::reboots::Reboots,
+    pub port_scans: crate::port_scans::Scans,
 }
 
 async fn blocking<T: Send + 'static>(
@@ -104,6 +105,7 @@ mod tests {
                 automation: Default::default(),
                 packages: Default::default(),
                 reboots: Default::default(),
+                port_scans: Default::default(),
             }))
             .invoke_handler(tauri::generate_handler![
                 list_hosts,
@@ -111,7 +113,9 @@ mod tests {
                 list_host_groups,
                 latest_ping,
                 latest_packages,
-                latest_reboots
+                latest_reboots,
+                latest_port_scan,
+                list_port_scans
             ])
             .build(tauri::generate_context!())
             .unwrap();
@@ -126,7 +130,9 @@ mod tests {
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
             url: url.parse().unwrap(),
-            body: tauri::ipc::InvokeBody::Json(serde_json::json!({ "sessionId": "missing" })),
+            body: tauri::ipc::InvokeBody::Json(
+                serde_json::json!({ "sessionId": "missing", "hostId": "missing" }),
+            ),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.into(),
         };
@@ -142,6 +148,8 @@ mod tests {
             "latest_ping",
             "latest_packages",
             "latest_reboots",
+            "latest_port_scan",
+            "list_port_scans",
         ] {
             assert!(get_ipc_response(&main, request(local, cmd)).is_ok());
             assert!(get_ipc_response(&other, request(local, cmd)).is_err());
@@ -466,6 +474,7 @@ mod maintenance_tests {
                     automation: Default::default(),
                     packages: Default::default(),
                     reboots: Default::default(),
+                    port_scans: Default::default(),
                 };
                 let error = if journal == "package-updates.json" {
                     backend.ensure_packages_idle()
@@ -477,4 +486,28 @@ mod maintenance_tests {
             }
         }
     }
+}
+
+#[tauri::command]
+pub async fn start_port_scan(
+    state: State<'_, Arc<Backend>>,
+    host_id: String,
+    scope: crate::port_scans::Scope,
+) -> Result<crate::port_scans::Run> {
+    blocking(state.inner().clone(), move |b| {
+        b.port_scans.start(&b.store, &host_id, scope)
+    })
+    .await
+}
+#[tauri::command]
+pub fn latest_port_scan(
+    state: State<'_, Arc<Backend>>,
+    host_id: String,
+) -> Result<Option<crate::port_scans::Run>> {
+    state.port_scans.latest(&host_id)
+}
+
+#[tauri::command]
+pub fn list_port_scans(state: State<'_, Arc<Backend>>) -> Result<Vec<crate::port_scans::Run>> {
+    state.port_scans.all()
 }

@@ -142,6 +142,29 @@ While the inventory is visible, failed queries retry every 15 seconds and known
 metadata refreshes after 60 seconds. Successful Ping and reboot results trigger
 an OS refresh too. Changed connection settings invalidate cached metadata.
 
+Each inventory row automatically shows **Reachable ports**, with open and filtered
+ports visible without expansion and a manual **Scan ports** action.
+Install `/usr/bin/nmap` and `/usr/bin/ansible` on the Admin-Tower Linux desktop.
+Ansible runs Nmap locally with TCP connect scans, no sudo, version probes or NSE
+scripts. No SSH connection to the target is required. Common scans cover 35 TCP
+ports plus the saved SSH port; manual full scans cover all 65,535 TCP ports.
+The native app scans all saved hosts in the background, up to eight concurrently.
+New hosts and address changes are picked up by a one-second scheduler; completed
+scans become eligible for refresh after 60 seconds, including failed attempts.
+Common scans have a 20-second host timeout and a 1,000-probe-per-second cap.
+Full scans have a 10-minute timeout and a 150-probe-per-second cap.
+
+The inventory shows open and filtered ports, with consecutive filtered ports grouped
+into ranges, plus scope and timestamp. Closed ports and terminal logs are hidden.
+The scanner records the exact single resolved target IP and local origin. Other DNS answers and UDP are not scanned. Service
+names are port-number hints, not detected application identities. Filtered ports
+are inconclusive, and results reflect the desktop's routing/VPN/allowlists rather
+than proving public Internet exposure. The local source address is not necessarily
+the public NAT address. Cached results survive navigation for the current session
+and stay visible during refreshes or failures. Address/SSH-port changes invalidate
+the displayed cache; names and Ping status are independent. Navigation does not
+restart scans, and app shutdown cancels active scanners.
+
 Use the pencil beside **Hostname** on an inventory row to edit the remote system
 hostname. **Save hostname** runs `ansible.builtin.hostname` and verifies the result
 through Ansible before updating the displayed value. This currently supports Ubuntu,

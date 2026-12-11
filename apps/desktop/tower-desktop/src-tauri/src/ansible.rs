@@ -20,6 +20,21 @@ pub(crate) fn invoke(
     limit: Duration,
     logs: &mut dyn FnMut(String),
 ) -> Result<Value> {
+    invoke_cancellable(root, variables, module, args, limit, logs, &|| false)
+}
+
+pub(crate) fn invoke_cancellable(
+    root: &Path,
+    variables: Value,
+    module: &str,
+    args: Value,
+    limit: Duration,
+    logs: &mut dyn FnMut(String),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Value> {
+    if cancelled() {
+        return Err("Scan cancelled.".into());
+    }
     fs::write(
         root.join("inventory.json"),
         serde_json::to_vec(&json!({"all":{"hosts":{"target":variables}}})).unwrap(),
@@ -54,6 +69,9 @@ pub(crate) fn invoke(
     );
     let started = Instant::now();
     let status = loop {
+        if cancelled() {
+            return Err("Scan cancelled.".into());
+        }
         if output.metadata().map_err(|e| e.to_string())?.len() > 8 * 1024 * 1024 {
             return Err(
                 "Ansible output exceeded the limit. Refresh the host before retrying.".into(),
@@ -88,10 +106,13 @@ pub(crate) fn invoke(
         || value["unreachable"] == true
         || value["rc"].as_i64().is_some_and(|rc| rc != 0)
     {
-        return Err(value["msg"]
+        let message = value["msg"]
             .as_str()
             .or(value["stdout"].as_str())
-            .unwrap_or("Ansible operation could not be verified. Refresh the host.")
+            .unwrap_or("Ansible operation could not be verified. Refresh the host.");
+        let stderr = value["stderr"].as_str().unwrap_or_default();
+        return Err(format!("{message}\n{stderr}")
+            .trim()
             .chars()
             .take(8000)
             .collect());

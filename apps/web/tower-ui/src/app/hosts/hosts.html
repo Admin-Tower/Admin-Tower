@@ -163,6 +163,49 @@
                   <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M16 3l5 5 M3 21l5-1L21 7a2 2 0 0 0-4-4L4 16z'}" />
                 </button>
               </div>
+              <div class="my-1 min-w-0 text-xs" [attr.aria-label]="'Reachable ports for ' + host.settings.name">
+                <div class="flex min-w-0 items-center gap-1">
+                  <div class="min-w-0 flex-1">
+                    <p class="break-words"><span class="text-[var(--tower-muted)]" matTooltip="TCP ports seen from this computer; your VPN or network can affect the results.">Reachable ports:</span> {{ portScans.summary(host) }}</p>
+                    <div class="my-2 space-y-2 break-words">
+                      @if (portScans.current(host)?.snapshot; as snapshot) {
+                        <div>
+                          <p class="font-medium text-emerald-700">Open · {{ snapshot.counts['open'] ?? 0 }}</p>
+                          <div role="list" class="flex flex-wrap gap-1" aria-label="Open ports">
+                            @for (port of snapshot.ports; track port.port) {
+                              <span role="listitem" class="rounded-md bg-emerald-50 px-2 py-1 text-emerald-800">{{ port.port }}@if (port.service) { · {{ port.service }} }</span>
+                            } @empty { <span class="text-[var(--tower-muted)]">None found</span> }
+                          </div>
+                          @if (snapshot.truncated) { <p>Showing the first 256 open ports.</p> }
+                        </div>
+                        <div>
+                          <p class="font-medium text-amber-700" matTooltip="No clear response. A firewall may be blocking these ports.">Filtered · {{ snapshot.counts['filtered'] ?? 0 }}</p>
+                          <div role="list" class="flex max-h-40 flex-wrap gap-1 overflow-auto" aria-label="Filtered ports">
+                            @for (ports of snapshot.filteredPorts; track ports) { <span role="listitem" class="rounded-md bg-amber-50 px-2 py-1 text-amber-800">{{ ports }}</span> }
+                            @empty { <span class="text-[var(--tower-muted)]">None found</span> }
+                          </div>
+                        </div>
+                      }
+                      @if (portScans.runs()[host.id] && !portScans.current(host)) { <p>Connection changed. Waiting for updated results.</p> }
+                      @if (portScans.pending().has(host.id)) { <p role="status">Scanning… Previous results remain visible.</p> }
+                      @if (portScans.errorMessage(host); as error) {
+                        <p role="alert" class="error">{{ error }} @if (portScans.current(host)?.snapshot) { Previous scan retained. }</p>
+                        <button matButton (click)="portScans.refresh(host.id)">Check scan status</button>
+                      }
+                      <div class="flex flex-wrap gap-1">
+                        <button matButton (click)="portScans.start(host)" [disabled]="portScans.pending().has(host.id)">Scan common ports</button>
+                        <button matButton (click)="portScans.start(host, 'full')" [disabled]="portScans.pending().has(host.id)">Scan all TCP ports (up to 10 min)</button>
+                      </div>
+                    </div>
+                  </div>
+                  <button mat-icon-button (click)="portScans.start(host)" [disabled]="portScans.pending().has(host.id)" matTooltip="Scan common TCP ports from this machine" [attr.aria-label]="'Scan ports for ' + host.settings.name">
+                    @if (portScans.pending().has(host.id)) { <span class="inline-block size-4 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true"></span> }
+                    @else { <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M12 3v6 M5 15v6 M19 15v6 M5 15h14 M12 9v6 M9 3h6 M2 21h6 M16 21h6'}" /> }
+                  </button>
+                </div>
+                @if (portScans.current(host)?.snapshot; as snapshot) { <span class="text-[var(--tower-muted)]">{{ snapshot.scannedAt | date:'short' }} · {{ snapshot.scope === 'full' ? 'Full TCP' : 'Common TCP' }}@if (portScans.pending().has(host.id)) { · Refreshing… }@if (portScans.current(host)?.error || portScans.errors()[host.id]) { · Last successful scan }</span> }
+                @else if (portScans.current(host)?.error || portScans.errors()[host.id]) { <span role="status" class="text-amber-700">Scan failed</span> }
+              </div>
               <div class="quick-info">
                 <button type="button" class="info-toggle" matTooltip="Quick info" (click)="toggleInfo(host.id)" [attr.aria-expanded]="expandedInfo().has(host.id)" [attr.aria-controls]="'quick-info-' + host.id" [attr.aria-label]="'Quick info for ' + host.settings.name"><ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M12 8h.01 M12 11v6 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'}" /></button>
                 <dl [id]="'quick-info-' + host.id" [hidden]="!expandedInfo().has(host.id)">
