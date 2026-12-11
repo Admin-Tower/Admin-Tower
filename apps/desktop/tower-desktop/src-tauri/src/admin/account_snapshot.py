@@ -12,12 +12,14 @@ def snapshot(names=()):
     local_groups = {p[0]: int(p[2]) for line in Path("/etc/group").read_text().splitlines() if len(p := line.split(":")) == 4}
     # Only a lock flag leaves the remote process; hashes are never returned or logged.
     locked = {}
+    unlockable = {}
     try:
         with Path("/etc/shadow").open() as source:
             for line in source:
                 parts = line.split(":", 2)
                 if len(parts) >= 2:
                     locked[parts[0]] = parts[1].startswith(("!", "*"))
+                    unlockable[parts[0]] = parts[1].lstrip("!").startswith("$")
     except PermissionError:
         pass
     shells = {line.strip() for line in Path("/etc/shells").read_text().splitlines() if line.startswith("/")}
@@ -39,7 +41,8 @@ def snapshot(names=()):
     return {
         "users": [{"name": u.pw_name, "uid": u.pw_uid, "gid": u.pw_gid, "description": u.pw_gecos,
                    "home": u.pw_dir, "shell": u.pw_shell, "local": local_users.get(u.pw_name) == (u.pw_uid, u.pw_gid),
-                   "home_exists": os.path.isdir(u.pw_dir), "password_locked": locked.get(u.pw_name)}
+                   "home_exists": os.path.isdir(u.pw_dir), "password_locked": locked.get(u.pw_name),
+                   "password_unlockable": unlockable.get(u.pw_name)}
                   for u in users.values()],
         "groups": [{"name": g.gr_name, "gid": g.gr_gid, "members": g.gr_mem, "local": local_groups.get(g.gr_name) == g.gr_gid}
                    for g in groups.values()],

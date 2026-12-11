@@ -35,13 +35,16 @@ export type HostAction =
   | { kind: 'createGroup'; group: string }
   | { kind: 'updateUser'; username: string; uid: number; description: string; shell: string; group: string }
   | { kind: 'deleteUser'; username: string; uid: number }
+  | { kind: 'setPasswordLock'; username: string; uid: number; locked: boolean }
+  | { kind: 'authorizedKey'; username: string; uid: number; key: string; add: boolean }
   | { kind: 'deleteGroup'; group: string; gid: number }
   | { kind: 'membership'; username: string; group: string; add: boolean }
   | { kind: 'service'; unit: string; verb: 'start' | 'stop' | 'restart' | 'reload' | 'enable' | 'disable' }
   | { kind: 'inspect'; elevated: boolean };
 export interface HostSection { id: string; status: string; output: string; truncated: boolean }
 export interface HostOverview { target?: Host | null; collectedAt: number; elevated: boolean; supported: boolean; sections: HostSection[] }
-export interface ActionReview { id: string; host: Host; summary: string; command: string; warning: string; expiresAt: number }
+export interface HostEvidence { label: string; available: boolean; text: string }
+export interface ActionReview { id: string; host: Host; summary: string; command: string; warning: string; expiresAt: number; changes?: { field: string; before: string | null; after: string | null }[]; serviceImpact?: HostEvidence[] }
 export interface HostOperation { id: string; hostId: string; state: string; message: string; overview: HostOverview | null; logs?: string }
 
 export interface FleetHealth {
@@ -81,6 +84,9 @@ export interface PortScanRun {
 
 @Injectable({ providedIn: 'root' })
 export class HostsService {
+  evidence(id: string, kind: 'sudo' | 'service' | 'storage', unit?: string) {
+    return this.call<HostEvidence[]>('host_evidence', { id, kind, unit });
+  }
   exportMetadata() { return invoke<unknown>('export_inventory_metadata'); }
   backupInventory() { return invoke<unknown>('backup_inventory'); }
   restoreInventory(source: string, approvedRevision?: string) {

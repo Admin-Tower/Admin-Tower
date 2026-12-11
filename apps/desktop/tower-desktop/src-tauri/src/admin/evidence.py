@@ -1,0 +1,45 @@
+"""Bounded read-only evidence for reviewed administration."""
+import json
+import subprocess
+import sys
+import tempfile
+
+
+def probe(label, argv):
+    with tempfile.TemporaryFile() as output:
+        try:
+            status = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=output,
+                                    stderr=subprocess.STDOUT, timeout=5).returncode
+        except (OSError, subprocess.TimeoutExpired):
+            return {"label": label, "available": False, "text": "Command unavailable or timed out."}
+        output.seek(0)
+        content = output.read(16001)
+    text = content[:16000].decode(errors="replace").strip()
+    if len(content) > 16000:
+        text += "\nOutput truncated."
+    return {"label": label, "available": status == 0, "text": text}
+
+
+def evidence(kind, unit):
+    if kind == "sudo":
+        return [probe("Effective sudo policy", ["/usr/bin/sudo", "-n", "-l"])]
+    if kind == "service":
+        settings = probe("Effective settings and sources", ["/usr/bin/systemctl", "show", "--no-pager",
+                     "--property=LoadState,ActiveState,SubState,UnitFileState,FragmentPath,DropInPaths,Type,Restart,TimeoutStartUSec,User,Group", "--", unit])
+        if not settings["available"] or "LoadState=loaded" not in settings["text"].splitlines():
+            return [dict(settings, available=False)]
+        return [settings,
+                probe("Direct dependencies", ["/usr/bin/systemctl", "show", "--no-pager",
+                     "--property=Requires,Wants,BindsTo,PartOf,After,Before", "--", unit]),
+                probe("Direct dependents", ["/usr/bin/systemctl", "show", "--no-pager",
+                     "--property=RequiredBy,WantedBy,BoundBy,ConsistsOf", "--", unit])]
+    if kind == "storage":
+        return [probe("Runtime mounts", ["/usr/bin/findmnt", "--kernel", "--list", "--output", "TARGET,SOURCE,FSTYPE"]),
+                probe("Persistent mount definitions", ["/usr/bin/findmnt", "--fstab", "--output", "TARGET,SOURCE,FSTYPE"]),
+                probe("Failed mount units", ["/usr/bin/systemctl", "--failed", "--type=mount", "--no-pager", "--plain"]),
+                probe("Filesystem checks and mount warnings", ["/usr/bin/journalctl", "--boot", "--priority=warning", "--lines=60", "--no-pager", "--unit=*.mount", "--unit=systemd-fsck*"])]
+    raise ValueError("Invalid inspection request")
+
+
+if __name__ == "__main__":
+    print(json.dumps(evidence(*sys.argv[1:])))

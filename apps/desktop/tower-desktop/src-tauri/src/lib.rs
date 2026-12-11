@@ -101,6 +101,7 @@ pub fn run() {
         commands::host_system_info,
         commands::inspect_host,
         commands::service_journal,
+        commands::host_evidence,
         commands::disk_usage,
         commands::cancel_disk_usage,
         commands::review_host_action,

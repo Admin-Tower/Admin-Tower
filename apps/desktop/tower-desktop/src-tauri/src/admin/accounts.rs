@@ -17,6 +17,8 @@ struct User {
     home_exists: bool,
     #[serde(default)]
     password_locked: Option<bool>,
+    #[serde(default)]
+    password_unlockable: Option<bool>,
 }
 #[derive(Clone, Deserialize)]
 struct Group {
@@ -39,6 +41,8 @@ pub(super) fn handles(action: &Action) -> bool {
             | Action::CreateGroup { .. }
             | Action::UpdateUser { .. }
             | Action::DeleteUser { .. }
+            | Action::SetPasswordLock { .. }
+            | Action::AuthorizedKey { .. }
             | Action::DeleteGroup { .. }
             | Action::Membership { .. }
     )
@@ -88,6 +92,23 @@ pub(super) fn details(action: &Action) -> Result<(String, String, String)> {
             name(username)?;
             (format!("Delete user {username}"), "ansible.builtin.user", json!({"name": username, "state": "absent", "remove": false, "force": false}),
              "Deletes the local account and its supplementary memberships. Home directory and files are retained with their numeric owner ID. The OS may remove an unused private group. Running processes can prevent deletion. This cannot be undone automatically.")
+        }
+        Action::SetPasswordLock {
+            username, locked, ..
+        } => {
+            name(username)?;
+            (format!("{} password for {username}", if *locked { "Lock" } else { "Unlock" }),
+             "ansible.builtin.user", json!({"name": username, "password_lock": locked, "create_home": false}),
+             "Changes password authentication. Existing sessions and SSH key authentication may continue.")
+        }
+        Action::AuthorizedKey {
+            username, key, add, ..
+        } => {
+            name(username)?;
+            let (_, fingerprint) = crate::ssh::reviewed_public_key(key)?;
+            (format!("{} SSH key {fingerprint} for {username}", if *add { "Add" } else { "Remove" }),
+             "ansible.builtin.command", json!({"fingerprint": fingerprint}),
+             "Changes the account’s standard .ssh/authorized_keys file. Existing sessions and additional SSH key sources are unaffected.")
         }
         Action::DeleteGroup { group, .. } => {
             name(group)?;
@@ -168,6 +189,111 @@ impl State {
         }
         Ok(user)
     }
+    fn changes(&self, action: &Action) -> Result<Vec<Change>> {
+        let mut changes = Vec::new();
+        let mut field = |name: &str, before: Option<String>, after: Option<String>| {
+            changes.push(Change {
+                field: name.into(),
+                before,
+                after,
+            });
+        };
+        let membership = |names: Vec<String>| {
+            let mut names = names;
+            names.sort();
+            names.dedup();
+            if names.is_empty() {
+                "None".into()
+            } else {
+                names.join(", ")
+            }
+        };
+        match action {
+            Action::CreateUser { username } => {
+                field("Account", None, Some(username.clone()));
+                field("Primary group", None, Some(username.clone()));
+                field("Login shell", None, Some("/bin/bash".into()));
+            }
+            Action::CreateGroup { group } => field("Group", None, Some(group.clone())),
+            Action::UpdateUser {
+                username,
+                description,
+                shell,
+                group,
+                ..
+            } => {
+                let old = self.user(username)?;
+                let old_group = self
+                    .groups
+                    .iter()
+                    .find(|group| group.gid == old.gid)
+                    .map(|group| group.name.clone())
+                    .unwrap_or_else(|| old.gid.to_string());
+                field(
+                    "Description",
+                    Some(old.description.clone()),
+                    Some(description.clone()),
+                );
+                field("Login shell", Some(old.shell.clone()), Some(shell.clone()));
+                field("Primary group", Some(old_group), Some(group.clone()));
+            }
+            Action::DeleteUser { username, .. } => {
+                field("Account", Some(username.clone()), None);
+                field(
+                    "Supplementary groups",
+                    Some(membership(self.supplementary(username))),
+                    None,
+                );
+            }
+            Action::SetPasswordLock {
+                username, locked, ..
+            } => {
+                let before = self
+                    .user(username)?
+                    .password_locked
+                    .ok_or("Cannot read the account password lock flag.")?;
+                let label = |value| {
+                    if value {
+                        "Locked".into()
+                    } else {
+                        "Unlocked".into()
+                    }
+                };
+                field(
+                    "Password authentication",
+                    Some(label(before)),
+                    Some(label(*locked)),
+                );
+            }
+            Action::DeleteGroup { group, .. } => {
+                field("Group", Some(group.clone()), None);
+                field(
+                    "Group members",
+                    Some(membership(self.group(group)?.members.clone())),
+                    None,
+                );
+            }
+            Action::Membership {
+                username,
+                group,
+                add,
+            } => {
+                let before = self.supplementary(username);
+                let mut after = before.clone();
+                after.retain(|name| name != group);
+                if *add {
+                    after.push(group.clone());
+                }
+                field(
+                    "Supplementary groups",
+                    Some(membership(before)),
+                    Some(membership(after)),
+                );
+            }
+            _ => return Err("Not an account action.".into()),
+        }
+        Ok(changes)
+    }
     fn plan(&self, host: &Host, action: &Action) -> Result<Vec<(&'static str, Value)>> {
         details(action)?;
         let plan = match action {
@@ -221,6 +347,23 @@ impl State {
                     json!({"name": username, "state": "absent", "remove": false, "force": false}),
                 )]
             }
+            Action::SetPasswordLock {
+                username,
+                uid,
+                locked,
+            } => {
+                let user = self.editable(username, *uid, host)?;
+                if user.password_locked.is_none() {
+                    return Err("Cannot read the account password lock flag.".into());
+                }
+                if !locked && user.password_unlockable != Some(true) {
+                    return Err("This account has no existing password hash to unlock.".into());
+                }
+                vec![(
+                    "ansible.builtin.user",
+                    json!({"name": username, "password_lock": locked, "create_home": false}),
+                )]
+            }
             Action::DeleteGroup { group, gid } => {
                 let target = self.local_group(group)?;
                 if target.gid != *gid {
@@ -247,10 +390,8 @@ impl State {
                             .into(),
                     );
                 }
-                if !add && (user.uid == 0 || username == &host.settings.username) {
-                    return Err(
-                        "Cannot remove memberships from root or the current SSH account.".into(),
-                    );
+                if !add {
+                    self.editable(username, user.uid, host)?;
                 }
                 if *add {
                     return Ok(vec![(
@@ -290,6 +431,19 @@ impl State {
                     && self.supplementary(username).is_empty()
             }
             Action::DeleteGroup { group, .. } => !self.groups.iter().any(|g| &g.name == group),
+            Action::SetPasswordLock {
+                username,
+                uid,
+                locked,
+            } => self.user(username).is_ok_and(|user| {
+                user.local
+                    && user.uid == *uid
+                    && user.password_locked == Some(*locked)
+                    && before.user(username).is_ok_and(|old| {
+                        user.gid == old.gid && user.home == old.home && user.shell == old.shell
+                    })
+                    && self.supplementary(username) == before.supplementary(username)
+            }),
             Action::UpdateUser {
                 username,
                 uid,
@@ -302,7 +456,9 @@ impl State {
                     && &u.description == description
                     && &u.shell == shell
                     && self.group(group).is_ok_and(|g| g.gid == u.gid)
-                    && before.user(username).is_ok_and(|old| old.home == u.home)
+                    && before.user(username).is_ok_and(|old| {
+                        old.home == u.home && old.password_locked == u.password_locked
+                    })
                     && {
                         let mut current = self.supplementary(username);
                         let mut old = before.supplementary(username);
@@ -326,9 +482,15 @@ impl State {
                 actual.sort();
                 actual == expected
                     && self.user(username).is_ok_and(|u| {
-                        before
-                            .user(username)
-                            .is_ok_and(|old| u.uid == old.uid && u.gid == old.gid)
+                        before.user(username).is_ok_and(|old| {
+                            u.uid == old.uid
+                                && u.gid == old.gid
+                                && u.local == old.local
+                                && u.shell == old.shell
+                                && u.home == old.home
+                                && u.description == old.description
+                                && u.password_locked == old.password_locked
+                        })
                     })
             }
             _ => false,
@@ -373,28 +535,37 @@ impl State {
     }
 }
 
-pub(super) fn execute(
+#[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq)]
+pub struct Change {
+    field: String,
+    before: Option<String>,
+    after: Option<String>,
+}
+
+fn read_state(
     host: &Host,
     action: &Action,
-    dispatched: &mut bool,
-    invoke: &mut impl FnMut(&str, Value) -> Result<Value>,
-) -> Result<Overview> {
-    details(action)?;
-    let facts = invoke(
-        "ansible.builtin.setup",
-        json!({"gather_subset": ["!all", "!min", "distribution"], "filter": "ansible_distribution"}),
-    )?;
-    if !matches!(
-        facts["ansible_facts"]["ansible_distribution"].as_str(),
-        Some("Ubuntu" | "Debian")
-    ) {
-        return Err("Account management currently supports Ubuntu and Debian.".into());
+    invoke: &mut dyn FnMut(&str, Value) -> Result<Value>,
+    check_platform: bool,
+) -> Result<State> {
+    if check_platform {
+        let facts = invoke(
+            "ansible.builtin.setup",
+            json!({"gather_subset": ["!all", "!min", "distribution"], "filter": "ansible_distribution"}),
+        )?;
+        if !matches!(
+            facts["ansible_facts"]["ansible_distribution"].as_str(),
+            Some("Ubuntu" | "Debian")
+        ) {
+            return Err("Account management currently supports Ubuntu and Debian.".into());
+        }
     }
     let mut names = vec![host.settings.username.clone()];
     match action {
-        Action::CreateUser { username } | Action::DeleteUser { username, .. } => {
-            names.push(username.clone())
-        }
+        Action::CreateUser { username }
+        | Action::DeleteUser { username, .. }
+        | Action::SetPasswordLock { username, .. }
+        | Action::AuthorizedKey { username, .. } => names.push(username.clone()),
         Action::CreateGroup { group } | Action::DeleteGroup { group, .. } => {
             names.push(group.clone())
         }
@@ -415,26 +586,138 @@ pub(super) fn execute(
         SNAPSHOT.to_owned(),
     ];
     argv.extend(names);
-    let read = |invoke: &mut dyn FnMut(&str, Value) -> Result<Value>| -> Result<State> {
-        let value = invoke("ansible.builtin.command", json!({"argv": argv}))?;
-        serde_json::from_str(
-            value["stdout"]
-                .as_str()
-                .ok_or("Missing account snapshot.")?,
-        )
-        .map_err(|_| "Invalid account snapshot.".into())
-    };
-    let before = read(invoke)?;
+    let value = invoke("ansible.builtin.command", json!({"argv": argv}))?;
+    serde_json::from_str(
+        value["stdout"]
+            .as_str()
+            .ok_or("Missing account snapshot.")?,
+    )
+    .map_err(|_| "Invalid account snapshot.".into())
+}
+
+pub(super) fn preview(
+    host: &Host,
+    action: &Action,
+    invoke: &mut dyn FnMut(&str, Value) -> Result<Value>,
+) -> Result<Vec<Change>> {
+    let state = read_state(host, action, invoke, true)?;
+    if matches!(action, Action::AuthorizedKey { .. }) {
+        return key_changes(host, action, &state, invoke);
+    }
+    state.plan(host, action)?;
+    state.changes(action)
+}
+
+pub(super) fn execute_reviewed(
+    host: &Host,
+    action: &Action,
+    reviewed: &[Change],
+    dispatched: &mut bool,
+    invoke: &mut impl FnMut(&str, Value) -> Result<Value>,
+) -> Result<Overview> {
+    execute(host, action, Some(reviewed), dispatched, invoke)
+}
+
+fn execute(
+    host: &Host,
+    action: &Action,
+    reviewed: Option<&[Change]>,
+    dispatched: &mut bool,
+    invoke: &mut impl FnMut(&str, Value) -> Result<Value>,
+) -> Result<Overview> {
+    details(action)?;
+    let before = read_state(host, action, invoke, true)?;
+    if let Action::AuthorizedKey {
+        username,
+        uid,
+        key,
+        add,
+    } = action
+    {
+        let changes = key_changes(host, action, &before, invoke)?;
+        if reviewed.is_some_and(|reviewed| reviewed != changes) {
+            return Err("SSH key state changed after review. Review the action again.".into());
+        }
+        *dispatched = true;
+        if key_present(
+            username,
+            *uid,
+            key,
+            if *add { "add" } else { "remove" },
+            invoke,
+        )? != *add
+        {
+            return Err("Could not verify the authorized-key change.".into());
+        }
+        return Ok(before.overview(host));
+    }
     let plan = before.plan(host, action)?;
+    if let Some(reviewed) = reviewed {
+        if before.changes(action)? != reviewed {
+            return Err("Account state changed after review. Review the action again.".into());
+        }
+    }
     for (module, args) in plan {
         *dispatched = true;
         invoke(module, args)?;
     }
-    let after = read(invoke)?;
+    let after = read_state(host, action, invoke, false)?;
     if !after.verifies(&before, action) {
-        return Err("Account change could not be verified.".into());
+        return Err("Account change may be partial. Observed account or membership settings differ from the reviewed outcome.".into());
     }
     Ok(after.overview(host))
+}
+
+fn key_changes(
+    host: &Host,
+    action: &Action,
+    state: &State,
+    invoke: &mut dyn FnMut(&str, Value) -> Result<Value>,
+) -> Result<Vec<Change>> {
+    let Action::AuthorizedKey {
+        username,
+        uid,
+        key,
+        add,
+    } = action
+    else {
+        return Err("Invalid SSH key review.".into());
+    };
+    state.editable(username, *uid, host)?;
+    let (_, fingerprint) = crate::ssh::reviewed_public_key(key)?;
+    let before = key_present(username, *uid, key, "inspect", invoke)?;
+    let label = |present| {
+        Some(if present {
+            "Present".into()
+        } else {
+            "Absent".into()
+        })
+    };
+    Ok(vec![Change {
+        field: fingerprint,
+        before: label(before),
+        after: label(*add),
+    }])
+}
+
+fn key_present(
+    username: &str,
+    uid: u32,
+    key: &str,
+    mode: &str,
+    invoke: &mut dyn FnMut(&str, Value) -> Result<Value>,
+) -> Result<bool> {
+    let (key, _) = crate::ssh::reviewed_public_key(key)?;
+    let result = invoke(
+        "ansible.builtin.command",
+        json!({"argv": ["/usr/bin/python3", "-c", include_str!("authorized_keys.py"), mode, username, &uid.to_string(), &key], "expand_argument_vars": false}),
+    )?;
+    let result: Value =
+        serde_json::from_str(result["stdout"].as_str().ok_or("Missing SSH key result.")?)
+            .map_err(|_| "Invalid SSH key result.")?;
+    result["present"]
+        .as_bool()
+        .ok_or_else(|| "Missing SSH key verification.".into())
 }
 
 #[cfg(test)]
@@ -531,6 +814,11 @@ mod tests {
             group: "ops".into(),
         };
         let plan = before.plan(&host, &action).unwrap();
+        let changes = before.changes(&action).unwrap();
+        assert_eq!(changes[0].before.as_deref(), Some("Alice"));
+        assert_eq!(changes[0].after.as_deref(), Some("Ops"));
+        assert_eq!(changes[1].before.as_deref(), Some("/bin/bash"));
+        assert_eq!(changes[1].after.as_deref(), Some("/bin/sh"));
         assert_eq!(plan[0].1["create_home"], false);
         assert!(plan[0].1.get("password").is_none());
         assert!(plan[0].1.get("groups").is_none());
@@ -554,6 +842,52 @@ mod tests {
         }
     }
     #[test]
+    fn password_lock_checks_protected_accounts_and_the_observed_authentication_state() {
+        let (_, _, host) = super::super::tests::fixture();
+        let mut before = state();
+        before.users[2].password_locked = Some(false);
+        before.users[2].password_unlockable = Some(true);
+        let lock = Action::SetPasswordLock {
+            username: "alice".into(),
+            uid: 1001,
+            locked: true,
+        };
+        assert_eq!(
+            before.plan(&host, &lock).unwrap()[0].1["password_lock"],
+            true
+        );
+        assert_eq!(
+            before.changes(&lock).unwrap()[0].before.as_deref(),
+            Some("Unlocked")
+        );
+        assert!(!before.verifies(&before, &lock));
+        let mut after = before.clone();
+        after.users[2].password_locked = Some(true);
+        assert!(after.verifies(&before, &lock));
+        assert!(after
+            .plan(
+                &host,
+                &Action::SetPasswordLock {
+                    username: "root".into(),
+                    uid: 0,
+                    locked: true
+                }
+            )
+            .is_err());
+        after.users[2].password_unlockable = Some(false);
+        assert!(after
+            .plan(
+                &host,
+                &Action::SetPasswordLock {
+                    username: "alice".into(),
+                    uid: 1001,
+                    locked: false
+                }
+            )
+            .is_err());
+    }
+
+    #[test]
     fn complete_dispatch_checks_os_and_verifies_state_without_retrying() {
         let (_, _, host) = super::super::tests::fixture();
         let action = Action::DeleteGroup {
@@ -564,29 +898,37 @@ mod tests {
         let after = json!({"users": [], "groups": [], "shells": []});
         let mut calls = Vec::new();
         let mut dispatched = false;
-        let result = execute(&host, &action, &mut dispatched, &mut |module, args| {
-            calls.push((module.to_owned(), args));
-            Ok(match calls.len() {
-                1 => json!({"ansible_facts":{"ansible_distribution":"Ubuntu"}}),
-                2 => json!({"stdout":before.to_string()}),
-                3 => json!({"changed":true}),
-                4 => json!({"stdout":after.to_string()}),
-                _ => panic!("unexpected call"),
-            })
-        })
+        let result = execute(
+            &host,
+            &action,
+            None,
+            &mut dispatched,
+            &mut |module, args| {
+                calls.push((module.to_owned(), args));
+                Ok(match calls.len() {
+                    1 => json!({"ansible_facts":{"ansible_distribution":"Ubuntu"}}),
+                    2 => json!({"stdout":before.to_string()}),
+                    3 => json!({"changed":true}),
+                    4 => json!({"stdout":after.to_string()}),
+                    _ => panic!("unexpected call"),
+                })
+            },
+        )
         .unwrap();
         assert!(dispatched);
         assert_eq!(result.sections.len(), 2);
         assert_eq!(calls[2].0, "ansible.builtin.group");
         assert_eq!(calls[2].1, json!({"name":"ops","state":"absent"}));
         let mut dispatched = false;
-        assert!(execute(&host, &action, &mut dispatched, &mut |_, _| Ok(
-            json!({"ansible_facts":{"ansible_distribution":"Other"}})
-        ))
-        .is_err());
+        assert!(
+            execute(&host, &action, None, &mut dispatched, &mut |_, _| Ok(
+                json!({"ansible_facts":{"ansible_distribution":"Other"}})
+            ))
+            .is_err()
+        );
         assert!(!dispatched);
         let mut count = 0;
-        assert!(execute(&host, &action, &mut dispatched, &mut |_, _| {
+        assert!(execute(&host, &action, None, &mut dispatched, &mut |_, _| {
             count += 1;
             match count {
                 1 => Ok(json!({"ansible_facts":{"ansible_distribution":"Ubuntu"}})),
@@ -622,6 +964,7 @@ mod tests {
             local: true,
             home_exists: false,
             password_locked: Some(true),
+            password_unlockable: Some(false),
         });
         after.groups.push(Group {
             name: "newuser".into(),

@@ -383,6 +383,17 @@ pub async fn inspect_host(
     .map_err(|_| "Inspection did not complete.".to_owned())?
 }
 #[tauri::command]
+pub async fn host_evidence(
+    state: State<'_, Arc<Backend>>,
+    id: String,
+    kind: String,
+    unit: Option<String>,
+) -> Result<serde_json::Value> {
+    blocking(state.inner().clone(), move |b| {
+        crate::admin::host_evidence(&b.store, &b.environment, &id, &kind, unit.as_deref())
+    }).await
+}
+#[tauri::command]
 pub async fn service_journal(
     state: State<'_, Arc<Backend>>,
     id: String,
@@ -445,7 +456,7 @@ pub async fn review_host_action(
     action: crate::admin::Action,
 ) -> Result<crate::admin::Review> {
     blocking(state.inner().clone(), move |b| {
-        crate::admin::review(&b.store, &id, action)
+        crate::admin::review(&b.store, &b.environment, &id, action)
     })
     .await
 }

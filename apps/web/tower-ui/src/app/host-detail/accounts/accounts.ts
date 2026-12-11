@@ -19,7 +19,26 @@ export class Accounts {
   description = '';
   shell = '';
   primaryGroup = '';
-  protectedUser(user: AccountUser) { return Number(user.uid) === 0 || user.name === this.loginUser(); }
+  protectedReason(user: AccountUser) {
+    if (Number(user.uid) === 0) return 'This account has UID 0. Editing, deletion and membership removal are blocked.';
+    const login = this.users().find(account => account.name === this.loginUser());
+    if (user.name === this.loginUser() || login?.uid === user.uid) {
+      return 'This account uses the active SSH login UID. Editing, deletion and membership removal are blocked.';
+    }
+    return '';
+  }
+  protectedUser(user: AccountUser) { return !!this.protectedReason(user); }
+  authorizedKey(user: AccountUser, key: string, add: boolean) {
+    if (this.canManage() && !this.protectedUser(user) && key.trim()) {
+      this.review.emit({ kind: 'authorizedKey', username: user.name, uid: Number(user.uid), key: key.trim(), add });
+    }
+  }
+  setPasswordLock(user: AccountUser, locked: boolean) {
+    if (this.canManage() && !this.protectedUser(user)) {
+      this.review.emit({ kind: 'setPasswordLock', username: user.name, uid: Number(user.uid), locked });
+    }
+  }
+  protectedMember(name: string) { const user = this.users().find(account => account.name === name); return user ? this.protectedReason(user) : ''; }
   editUser(user: AccountUser) {
     if (!this.canManage() || this.protectedUser(user)) return;
     this.description = user.description; this.shell = user.shell;

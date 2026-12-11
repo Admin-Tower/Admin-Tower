@@ -163,6 +163,29 @@ fn parse_agent_keys(output: &str) -> Result<Vec<AgentIdentity>> {
     }
     Ok(identities)
 }
+pub(crate) fn reviewed_public_key(input: &str) -> Result<(String, String)> {
+    if input.len() > 8192 || input.chars().any(|c| c.is_control()) {
+        return Err("Paste one OpenSSH public key on a single line.".into());
+    }
+    let mut fields = input.split_whitespace();
+    let algorithm = fields.next().ok_or("Missing public key algorithm.")?;
+    if !matches!(
+        algorithm,
+        "ssh-ed25519"
+            | "ssh-rsa"
+            | "ecdsa-sha2-nistp256"
+            | "ecdsa-sha2-nistp384"
+            | "ecdsa-sha2-nistp521"
+            | "sk-ssh-ed25519@openssh.com"
+            | "sk-ecdsa-sha2-nistp256@openssh.com"
+    ) {
+        return Err("Select a supported OpenSSH public key algorithm.".into());
+    }
+    let encoded = fields.next().ok_or("Missing public key data.")?;
+    let key = format!("{algorithm} {encoded}");
+    let identity = parse_agent_keys(&key)?.pop().ok_or("Invalid public key.")?;
+    Ok((key, identity.fingerprint))
+}
 
 fn agent_identities(environment: &Environment) -> Result<Vec<AgentIdentity>> {
     let socket = environment.socket()?;

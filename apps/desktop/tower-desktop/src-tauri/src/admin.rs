@@ -55,6 +55,17 @@ pub enum Action {
         username: String,
         uid: u32,
     },
+    SetPasswordLock {
+        username: String,
+        uid: u32,
+        locked: bool,
+    },
+    AuthorizedKey {
+        username: String,
+        uid: u32,
+        key: String,
+        add: bool,
+    },
     DeleteGroup {
         group: String,
         gid: u32,
@@ -123,6 +134,8 @@ struct Request {
     host: Host,
     action: Action,
     created_at: u64,
+    #[serde(default)]
+    changes: Vec<accounts::Change>,
 }
 
 #[derive(Serialize)]
@@ -134,6 +147,9 @@ pub struct Review {
     pub command: String,
     pub warning: String,
     pub expires_at: u64,
+    pub changes: Vec<accounts::Change>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_impact: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -489,6 +505,32 @@ pub fn inspect(store: &Store, environment: &Environment, id: &str) -> Result<Ove
     Ok(overview)
 }
 
+pub fn host_evidence(
+    store: &Store,
+    environment: &Environment,
+    id: &str,
+    kind: &str,
+    unit: Option<&str>,
+) -> Result<serde_json::Value> {
+    let host = store.get(id)?;
+    let root = crate::automation::private_root()?;
+    let prepared = ssh::prepare(&host, environment, root.path())?;
+    read_evidence(root.path(), crate::automation::host_variables(&host, &prepared), kind, unit)
+}
+
+fn read_evidence(root: &Path, variables: serde_json::Value, kind: &str, unit: Option<&str>) -> Result<serde_json::Value> {
+    match (kind, unit) {
+        ("sudo" | "storage", None) => {}
+        ("service", Some(unit)) => unit_name(unit)?,
+        _ => return Err("Invalid host evidence request.".into()),
+    }
+    let response = crate::ansible::invoke(root, variables, "ansible.builtin.command",
+        serde_json::json!({"argv": ["/usr/bin/python3", "-c", include_str!("admin/evidence.py"), kind, unit.unwrap_or_default()], "expand_argument_vars": false}),
+        Duration::from_secs(30), &mut |_| {})?;
+    serde_json::from_str(response["stdout"].as_str().ok_or("Missing inspection response.")?)
+        .map_err(|_| "Invalid inspection response.".into())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct JournalFilter {
@@ -672,9 +714,31 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-pub fn review(store: &Store, host_id: &str, action: Action) -> Result<Review> {
+pub fn review(store: &Store, environment: &Environment, host_id: &str, action: Action) -> Result<Review> {
     let host = store.get(host_id)?;
     let (summary, command, warning) = action_details(&action)?;
+    let service_impact = if let Action::Service { unit, .. } = &action {
+        Some(host_evidence(store, environment, host_id, "service", Some(unit)).unwrap_or_else(|_| {
+            serde_json::json!([{"label":"Service dependency evidence","available":false,"text":"The host did not provide service dependency evidence."}])
+        }))
+    } else {
+        None
+    };
+    let changes = if accounts::handles(&action) {
+        let root = crate::automation::private_root()?;
+        let prepared = ssh::prepare(&host, environment, root.path())?;
+        let variables = crate::automation::host_variables(&host, &prepared);
+        accounts::preview(&host, &action, &mut |module, args| {
+            let mut variables = variables.clone();
+            if matches!(action, Action::SetPasswordLock { .. } | Action::AuthorizedKey { .. }) && host.settings.username != "root" {
+                variables["ansible_become"] = serde_json::json!(true);
+                variables["ansible_become_flags"] = serde_json::json!("-H -S -n");
+            }
+            crate::ansible::invoke(root.path(), variables, module, args, Duration::from_secs(30), &mut |_| {})
+        })?
+    } else {
+        Vec::new()
+    };
     let id = uuid::Uuid::new_v4().to_string();
     let created_at = now();
     let request = Request {
@@ -682,6 +746,7 @@ pub fn review(store: &Store, host_id: &str, action: Action) -> Result<Review> {
         host: host.clone(),
         action,
         created_at,
+        changes: changes.clone(),
     };
     write_json(&jobs_dir(store)?.join(format!("{id}.request")), &request)?;
     Ok(Review {
@@ -691,6 +756,8 @@ pub fn review(store: &Store, host_id: &str, action: Action) -> Result<Review> {
         command,
         warning,
         expires_at: created_at + REVIEW_TTL,
+        changes,
+        service_impact,
     })
 }
 
@@ -844,7 +911,7 @@ fn start_ansible(store: &Store, environment: &Environment, request: Request) -> 
             if let Action::SetHostname { hostname } = &request.action {
                 execute_hostname(&request.host, hostname, &mut dispatched, &mut invoke)
             } else {
-                accounts::execute(&request.host, &request.action, &mut dispatched, &mut invoke)
+                accounts::execute_reviewed(&request.host, &request.action, &request.changes, &mut dispatched, &mut invoke)
             }
         };
         match result {

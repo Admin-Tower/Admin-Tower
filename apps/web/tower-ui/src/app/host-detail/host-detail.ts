@@ -9,7 +9,8 @@ import { LiveHtop } from './live-htop/live-htop';
 import { Accounts } from './accounts/accounts';
 import { Firewall } from './firewall/firewall';
 import { InspectionTable } from './inspection-table/inspection-table';
-import { ActionReview, connectionKey, Host, HostAction, HostOperation, HostOverview, HostSection, HostsService, Terminal } from '../hosts/hosts.service';
+import { ActionReview, connectionKey, Host, HostAction, HostEvidence, HostOperation, HostOverview, HostSection, HostsService, Terminal } from '../hosts/hosts.service';
+import { listenerEvidence } from './firewall/firewall-data';
 import { AutomationRunner } from '../automation/automation-runner.service';
 import { QuickReboot } from '../automation/reboot/quick-reboot.service';
 
@@ -86,6 +87,19 @@ export class HostDetail {
   readonly tab = signal('system');
   readonly accountActions = signal(false);
   readonly serviceActions = signal(false);
+  readonly evidence = signal<{ hostId: string; kind: 'sudo' | 'service' | 'storage'; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
+  async loadEvidence(kind: 'sudo' | 'service' | 'storage', unit?: string) {
+    const host = this.host();
+    if (!host) return;
+    const pending = { hostId: host.id, kind, loading: true };
+    this.evidence.set(pending);
+    try {
+      const rows = await this.service.evidence(host.id, kind, unit);
+      if (this.host()?.id === host.id && this.evidence() === pending) this.evidence.set({ ...pending, loading: false, rows });
+    } catch (error) {
+      if (this.host()?.id === host.id && this.evidence() === pending) this.evidence.set({ ...pending, loading: false, error: String(error) });
+    }
+  }
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   terminal = '';
@@ -167,6 +181,7 @@ export class HostDetail {
   readonly tableSections = computed(() => this.overview()?.sections.filter(s => this.visited().has(this.sectionTab(s.id) ?? '') && !['accounts', 'firewall'].includes(this.sectionTab(s.id) ?? '')) ?? []);
   readonly accountSections = computed(() => this.overview()?.sections.filter(s => ['users', 'groups'].includes(s.id)) ?? [], { equal: (a, b) => a.length === b.length && a.every((s, i) => s === b[i]) });
   readonly firewallSections = computed(() => this.overview()?.sections.filter(s => this.sectionTab(s.id) === 'firewall') ?? [], { equal: (a, b) => a.length === b.length && a.every((s, i) => s === b[i]) });
+  readonly firewallListeners = computed(() => listenerEvidence(this.overview()?.sections.find(section => section.id === 'ports'), this.firewallSections()));
   @HostListener('document:keydown', ['$event'])
   shortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || this.review() || event.ctrlKey || event.metaKey || event.shiftKey) return;

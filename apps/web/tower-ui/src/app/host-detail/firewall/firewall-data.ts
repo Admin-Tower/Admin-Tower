@@ -20,6 +20,23 @@ export interface FirewallData {
   properties: [string, string][]; objects: { name: string; type: string; context: string; raw: string }[];
   diagnostics: string[]; problem: string;
 }
+export function listenerEvidence(ports: HostSection | undefined, sections: HostSection[]) {
+  const firewalls = sections.filter(section => section.status === 'ok').map(firewallData);
+  if (!ports || ports.status !== 'ok') return [];
+  return inspectionData(ports).rows.flatMap(([protocol, , , , address]) => {
+    const port = Number(address.match(/:(\d+)$/)?.[1]);
+    if (!port) return [];
+    const matches = firewalls.flatMap(model => model.rules.flatMap(rule => {
+      if (rule.protocol.toLowerCase() !== protocol.replace(/6$/, '')) return [];
+      const destination = rule.destinationPorts || rule.ports.match(/^(\d+)\/(?:tcp|udp)$/)?.[1];
+      if (!destination || !/^[\d\s,{}]+$/.test(destination) ||
+        !destination.split(/[,\s{}]+/).some(value => Number(value) === port)) return [];
+      return [{ source: model.label, chain: rule.chain, order: rule.order, verdict: rule.action }];
+    }));
+    return [{ protocol, address, matches, uncertain: !matches.length || ports.truncated ||
+      sections.some(section => section.status !== 'ok' || section.truncated) }];
+  });
+}
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const string = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 const json = (value: unknown) => JSON.stringify(value, null, 2) ?? '';
@@ -91,6 +108,7 @@ function nft(data: FirewallData) {
         if (field === 'daddr') row.destination = [row.destination, right].filter(Boolean).join(' AND ');
         if (['sport', 'dport'].includes(field)) {
           row.ports = [row.ports, `${field === 'sport' ? 'Source' : 'Destination'} ${right}`].filter(Boolean).join('; ');
+          if (field === 'dport' && op === '==' && row.destinationPorts === undefined) row.destinationPorts = right;
           row.protocol = string(payload['protocol']);
         }
         if (record(left['meta'])['key'] === 'l4proto') row.protocol = right;

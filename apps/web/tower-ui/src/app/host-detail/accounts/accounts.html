@@ -13,9 +13,20 @@
       <dl><div><dt>Description</dt><dd>{{ user.description || 'Not reported' }}</dd></div><div><dt>Home directory</dt><dd>{{ user.home || 'Not reported' }}</dd></div><div><dt>Shell</dt><dd>{{ user.shell || 'Not reported' }}</dd></div></dl>
       <div class="flex flex-wrap gap-2">
         <button matButton="tonal" (click)="editUser(user)" [disabled]="!canManage() || protectedUser(user)">Edit user</button>
+        <button matButton (click)="setPasswordLock(user, true)" [disabled]="!canManage() || protectedUser(user)">Review password lock</button>
+        <button matButton (click)="setPasswordLock(user, false)" [disabled]="!canManage() || protectedUser(user)">Review password unlock</button>
         <button matButton (click)="deleteUser(user)" [disabled]="!canManage() || protectedUser(user)">Delete user</button>
       </div>
-      @if (protectedUser(user)) { <p class="hint">Root and the current SSH account are protected from editing, deletion and membership removal.</p> }
+      @if (protectedReason(user); as reason) { <p class="hint">{{ reason }}</p> }
+      @if (canManage() && !protectedUser(user)) {
+        <details><summary>Manage an SSH public key</summary>
+          <label>OpenSSH public key <textarea #key rows="2" maxlength="8192"></textarea></label>
+          <div class="actions">
+            <button type="button" matButton (click)="authorizedKey(user, key.value, true)">Review key addition</button>
+            <button type="button" matButton (click)="authorizedKey(user, key.value, false)">Review key removal</button>
+          </div>
+        </details>
+      }
       @if (editing()) {
         <form #editForm="ngForm" (ngSubmit)="editForm.valid && saveUser(user)" aria-label="Edit user">
           <label>Description<input name="description" [(ngModel)]="description" maxlength="256" pattern="[^:\r\n]*"></label>
@@ -46,7 +57,8 @@
       <div class="members">@for (name of group.members; track name) { <div>
         @if (knownUser(name)) { <button matButton (click)="select('users', name)">{{ name }}</button> } @else { <span>{{ name }} · account not captured</span> }
         @if (isPrimary(name, group)) { <span class="badge">Also primary member</span> } @else {
-          <button matButton [disabled]="!canManage() || !knownUser(name)" (click)="membership(name, group.name, false)" [attr.aria-label]="'Review removing ' + name + ' from ' + group.name">Review removal</button>
+          <button matButton [disabled]="!canManage() || !knownUser(name) || !!protectedMember(name)" (click)="membership(name, group.name, false)" [attr.aria-label]="'Review removing ' + name + ' from ' + group.name">Review removal</button>
+          @if (protectedMember(name); as reason) { <p class="hint">{{ reason }}</p> }
         }
       </div> } @empty { <p>No supplementary members captured.</p> }</div>
       <form (ngSubmit)="membership(addName, group.name, true)"><label>Add supplementary member<select name="addUser" [(ngModel)]="addName" required><option value="">Choose a user</option>@for (user of addUsers(); track user.name) { <option [value]="user.name">{{ user.name }} · UID {{ user.uid }}</option> }</select></label><button matButton="tonal" [disabled]="!canManage() || !addName">Review addition</button></form>

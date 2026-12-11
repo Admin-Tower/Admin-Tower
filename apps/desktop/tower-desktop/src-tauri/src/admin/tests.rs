@@ -157,13 +157,16 @@ fn shell_quoting_round_trips_without_execution() {
 }
 #[test]
 fn reviews_expire_and_are_bound_to_host_settings() {
-    let (_dir, store, host) = fixture();
+    let (dir, store, host) = fixture();
+    let environment = Environment {
+        home: dir.path().to_owned(),
+        agent_socket: None,
+    };
     let review = review(
         &store,
+        &environment,
         &host.id,
-        Action::CreateGroup {
-            group: "ops".into(),
-        },
+        Action::Inspect { elevated: false },
     )
     .unwrap();
     let mut request = request(&store, &review.id).unwrap();
@@ -342,7 +345,10 @@ fn hostname_preflight_dispatch_and_verification() {
 #[test]
 fn journal_filters_combine_as_literal_arguments() {
     let mut filter = super::JournalFilter {
-        unit: Some("example.service".into()), minutes: 15, priority: Some(3), text: "literal [a]+".into(),
+        unit: Some("example.service".into()),
+        minutes: 15,
+        priority: Some(3),
+        text: "literal [a]+".into(),
     };
     let args = super::journal_args(&filter).unwrap();
     assert!(args.contains(&"--since=-15min".into()));

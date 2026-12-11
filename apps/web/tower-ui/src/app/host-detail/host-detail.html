@@ -82,6 +82,25 @@
       <h2 id="review-heading" tabindex="-1">Review: {{ pending.summary }}</h2>
       <p><strong>{{ pending.host.settings.name }}</strong> · {{ pending.host.settings.username }}&#64;{{ pending.host.settings.address }}:{{ pending.host.settings.port }}</p>
       <p>{{ pending.warning }}</p>
+      @if (pending.changes?.length) {
+        <table class="w-full text-left text-sm">
+          <caption class="sr-only">Reviewed account changes</caption>
+          <thead><tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+          <tbody>
+            @for (change of pending.changes; track change.field) {
+              <tr><th scope="row">{{ change.field }}</th><td>{{ change.before ?? '—' }}</td><td>{{ change.after ?? '—' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      }
+      @if (pending.serviceImpact?.length) {
+        <details open><summary>Service dependencies and restart impact</summary>
+          @for (probe of pending.serviceImpact; track probe.label) {
+            <h3>{{ probe.label }}</h3>
+            <pre class="max-h-44 overflow-auto whitespace-pre-wrap break-all">{{ probe.text || (probe.available ? 'No entries returned.' : 'Evidence unavailable.') }}</pre>
+          }
+        </details>
+      }
       @if (ansibleReview()) {
         <p>Ansible verifies the change and refreshes the affected information. Requires root or passwordless sudo; SSH keys stay on this computer.</p>
         <details><summary>Automation details</summary><pre>{{ pending.command }}</pre></details>
@@ -100,6 +119,7 @@
     @if (tab() === 'system') { <dl class="facts">@for (fact of facts(); track fact.label) { <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div> }</dl> }
     @if (tab() === 'accounts') {
       <div class="section-actions"><span>Accounts & access</span><button matButton="tonal" (click)="openAccount('username')" [disabled]="!canChange()">New user</button><button matButton (click)="openAccount('group')" [disabled]="!canChange()">New group</button></div>
+      <button matButton (click)="loadEvidence('sudo')">Inspect effective sudo policy</button>
       <details id="account-editor" class="action-editor" [open]="accountActions()" (toggle)="accountActions.set($any($event.target).open)"><summary>Account actions <span>Create users or groups</span></summary>
       <div class="forms">
         <form #newUserForm="ngForm" (ngSubmit)="newUserForm.valid && prepare({kind: 'createUser', username})"><h2>Create user</h2><label>New username <input name="username" [(ngModel)]="username" required pattern="[a-z_][a-z0-9_-]{0,31}" maxlength="32"></label><p>Home directory, private group, locked password.</p><button matButton="tonal" [disabled]="!canChange() || !newUserForm.valid">Review user creation</button></form>
@@ -111,8 +131,36 @@
       <details id="service-editor" class="action-editor" [open]="serviceActions()" (toggle)="serviceActions.set($any($event.target).open)"><summary>Service actions <span>Start, stop, restart or change startup behavior</span></summary>
       <form class="service-form" (ngSubmit)="prepare({kind: 'service', unit, verb})"><h2>Manage a service</h2>
         <label>Service <select name="unit" [(ngModel)]="unit" required><option value="">Select installed service</option>@for (name of units(); track name) { <option [value]="name">{{ name }}</option> }</select></label>
+        <button type="button" matButton (click)="loadEvidence('service', unit)" [disabled]="!unit">Inspect unit settings</button>
         <label>Action <select name="verb" [(ngModel)]="verb"><option value="start">Start</option><option value="stop">Stop</option><option value="restart">Restart</option><option value="reload">Reload</option><option value="enable">Enable at boot</option><option value="disable">Disable at boot</option></select></label>
         <button matButton="tonal" [disabled]="!canChange() || !unit || !terminal">Review service change</button></form></details>
+    }
+    @if (tab() === 'storage') { <button matButton (click)="loadEvidence('storage')">Inspect persistent mounts and boot warnings</button> }
+    @if (tab() === 'firewall') {
+      <details class="notice">
+        <summary>Listening sockets and firewall evidence</summary>
+        <p>Snapshot {{ snapshot.collectedAt * 1000 | date:'medium' }}. A matching destination port is a clue. Reachability depends on rule order, interfaces, addresses and upstream filtering.</p>
+        <ul class="max-h-80 overflow-auto pl-5 text-sm">
+          @for (listener of firewallListeners(); track $index) {
+            <li><strong>{{ listener.protocol }} {{ listener.address }}</strong>
+              @if (listener.uncertain) { · Evidence incomplete }
+              @for (match of listener.matches; track $index) { <div>{{ match.source }} · {{ match.chain }} · rule {{ match.order }} · {{ match.verdict }}</div> }
+            </li>
+          } @empty { <li>No listener evidence is available in this snapshot.</li> }
+        </ul>
+      </details>
+    }
+    @if (evidence(); as current) {
+      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || (current.kind === 'service' && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage'))) {
+        <section class="notice" aria-label="Host inspection evidence">
+          @if (current.loading) { <p role="status">Reading host evidence…</p> }
+          @if (current.error) { <p role="alert">{{ current.error }}</p> }
+          @for (probe of current.rows ?? []; track probe.label) {
+            <h3>{{ probe.label }} @if (!probe.available) { · Unavailable }</h3>
+            <pre class="max-h-48 overflow-auto whitespace-pre-wrap break-all">{{ probe.text || 'No entries returned.' }}</pre>
+          }
+        </section>
+      }
     }
     @if (tab() === 'processes' && host()) { <tower-live-htop [host]="host()!" [disabled]="locked()" /> <h2>Process snapshot</h2><p>The table below reflects the last host refresh.</p> }
     @if (tab() === 'logs') {

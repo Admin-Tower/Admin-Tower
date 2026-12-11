@@ -1,9 +1,15 @@
-import { firewallData } from './firewall-data';
+import { firewallData, listenerEvidence } from './firewall-data';
 import { HostSection } from '../../hosts/hosts.service';
 const section = (id: string, output: string): HostSection => ({ id, output, status: 'ok', truncated: false });
 import { nftFixture } from './firewall.fixture';
 
 describe('firewall models', () => {
+  it('correlates exact destination evidence and marks unavailable inputs', () => {
+    const listeners = section('ports', 'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nudp UNCONN 0 0 0.0.0.0:53 0.0.0.0:*');
+    const evidence = listenerEvidence(listeners, [section('nftables', nftFixture), { ...section('iptables', ''), status: 'denied' }]);
+    expect(evidence[0]).toMatchObject({ address: '0.0.0.0:22', uncertain: true, matches: [{ source: 'nftables', verdict: 'ACCEPT' }] });
+    expect(evidence[1]).toMatchObject({ address: '0.0.0.0:53', uncertain: true, matches: [] });
+  });
   it('models nft rules, policies, hooks, counters and objects without merging families', () => {
     const data = firewallData(section('nftables', nftFixture));
     expect(data.scopes).toHaveLength(2); expect(data.rules).toHaveLength(3);
