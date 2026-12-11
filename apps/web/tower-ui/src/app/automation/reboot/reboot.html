@@ -7,13 +7,13 @@
     <div class="rounded-xl border border-[var(--tower-border)] bg-white p-6"><h2 class="mt-0 text-lg font-semibold">Open Admin-Tower for Linux</h2><p class="mb-0">Use saved hosts and SSH identities to review and confirm a reboot.</p></div>
   } @else {
     <section aria-label="Next selection" class="mb-6 rounded-xl border border-[var(--tower-border)] bg-white p-5">
-      <div class="flex flex-wrap items-center justify-between gap-4"><div><h2 class="m-0 text-base font-semibold">Next selection</h2><p class="mb-0 mt-2 text-sm">{{ selection.selectedHosts().length }} hosts selected · <a routerLink="/hosts">Hosts</a> · <a routerLink="/groups">Groups</a></p></div>
+      <div class="flex flex-wrap items-center justify-between gap-4"><div><h2 class="m-0 text-base font-semibold">Next selection</h2><p class="mb-0 mt-2 text-sm">{{ reviewHosts().length }} hosts selected @if (reviewHostId() !== null) { for this review } · <a routerLink="/hosts">Hosts</a> · <a routerLink="/groups">Groups</a></p></div>
         <button matButton="filled" (click)="preview()" [disabled]="!canPreview()">Review reboot</button>
       </div>
-      @if (selection.selectedHosts().length) { <ul class="mb-0 flex flex-wrap gap-x-5 gap-y-1 pl-4 text-sm text-[var(--tower-muted)]" aria-label="Selected hosts">@for (host of selection.selectedHosts(); track host.id) { <li>{{ host.settings.name }}</li> }</ul> }
+      @if (reviewHosts().length) { <ul class="mb-0 flex flex-wrap gap-x-5 gap-y-1 pl-4 text-sm text-[var(--tower-muted)]" aria-label="Selected hosts">@for (host of reviewHosts(); track host.id) { <li>{{ host.settings.name }}</li> }</ul> }
       @if (loading()) { <p role="status">Loading hosts…</p> }
       @if (targetsError()) { <p role="alert" class="text-red-700">{{ targetsError() }}</p><button matButton (click)="refreshTargets()">Retry hosts</button> }
-      @if (selection.missingCount()) { <p role="alert" class="text-red-700">Some selected targets no longer exist. Review your selection.</p> }
+      @if (missingTargets()) { <p role="alert" class="text-red-700">{{ reviewHostId() === null ? 'Some selected targets no longer exist. Review your selection.' : 'This host is unavailable. Return to Hosts.' }}</p> }
       <p class="mb-0 mt-4 text-xs text-[var(--tower-muted)]">Review checks Ubuntu, SSH access and startup configuration, reboot requests and package-manager activity. It does not reboot a host. Requires root or passwordless sudo.</p>
     </section>
     @if (error()) { <p role="alert" class="rounded-lg bg-red-50 p-3 text-red-700">{{ error() }}</p> }
@@ -45,7 +45,7 @@
             </li>
           }
         </ul>
-        @if (latest.phase === 'review') {
+        @if (latest.phase === 'review' && reviewMatchesTarget()) {
           <footer class="border-t border-[var(--tower-border)] bg-amber-50 p-5">
             <h3 class="mt-0 text-base font-semibold">Reboot interrupts every service on these hosts</h3>
             <p class="text-sm">Confirm a suitable maintenance window and that you can recover a host through its provider console if it does not return. A reboot may activate an already installed kernel; it does not install deferred package updates.</p>

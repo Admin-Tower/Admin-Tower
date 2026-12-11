@@ -162,7 +162,7 @@ mod tests {
 pub async fn host_system_info(
     state: State<'_, Arc<Backend>>,
     id: String,
-) -> Result<crate::admin::Overview> {
+) -> Result<crate::admin::SystemInfo> {
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         crate::admin::system_info(&backend.store, &backend.environment, &id)

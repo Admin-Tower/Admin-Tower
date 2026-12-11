@@ -14,7 +14,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { Host, HostsService, IdentityOptions, Terminal } from './hosts.service';
+import { connectionKey, Host, HostsService, IdentityOptions, Terminal } from './hosts.service';
 
 @Component({
   selector: 'tower-hosts',
@@ -342,10 +342,24 @@ export class Hosts implements OnInit {
   readonly editing = signal(false);
   readonly editId = signal<string | null>(null);
   readonly deleting = signal<Host | null>(null);
+  readonly attentionOnly = signal(false);
+  private readonly healthClock = signal(Date.now());
+  readonly healthByHost = computed(() => new Map(this.hosts().map(host => {
+    const info = this.systemInfo()[host.id];
+    const health = info?.settings === connectionKey(host) ? info.health : undefined;
+    const stale = !!health && (!!info.error || this.healthClock() - health.collectedAt * 1000 > 120_000);
+    const attention = !!health && (health.disk.low.length > 0 || (health.failedServices ?? 0) > 0 || health.rebootRequired === true);
+    const unknown = !health || stale || !health.disk.complete || health.failedServices == null || health.rebootRequired == null;
+    return [host.id, { health, stale, attention, unknown }];
+  })));
+  readonly attentionCount = computed(() => [...this.healthByHost().values()].filter(item => item.attention).length);
+  readonly unknownHealthCount = computed(() => [...this.healthByHost().values()].filter(item => item.unknown).length);
+
   readonly filtered = computed(() => {
     const search = this.search().trim().toLowerCase();
     return this.hosts().filter(h => {
-      return (!this.group() || this.group()!.memberIds.includes(h.id))
+      return (!this.attentionOnly() || this.healthByHost().get(h.id)?.attention)
+        && (!this.group() || this.group()!.memberIds.includes(h.id))
         && (!this.overlap() || this.overlap()!.memberIds.includes(h.id));
     }).filter(({ settings: h }) => `${h.name} ${h.address} ${h.username}`.toLowerCase().includes(search)).sort((a, b) => {
       const key = this.sort() as 'name' | 'address' | 'username';
@@ -384,14 +398,14 @@ export class Hosts implements OnInit {
   }
 
   private queueSystemInfo(hosts: Host[]) {
-    hosts = hosts.filter(host => !this.activeSystemRequests.has(JSON.stringify([host.id, host.settings])));
+    hosts = hosts.filter(host => !this.activeSystemRequests.has(JSON.stringify([host.id, connectionKey(host)])));
     this.systemInfo.update(current => ({
       ...current,
       ...Object.fromEntries(hosts.map(host => {
-        const settings = JSON.stringify(host.settings);
+        const settings = connectionKey(host);
         const previous = current[host.id]?.settings === settings ? current[host.id] : undefined;
         return [host.id, { name: previous?.name ?? '', hostname: previous?.hostname ?? '', kernel: previous?.kernel ?? '',
-          updatedAt: previous?.updatedAt ?? 0, settings, pending: true, error: '' }];
+          updatedAt: previous?.updatedAt ?? 0, settings, health: previous?.health, pending: true, error: previous?.error ?? '' }];
       })),
     }));
     const ids = new Set(hosts.map(host => host.id));
@@ -403,20 +417,20 @@ export class Hosts implements OnInit {
     if (this.destroyRef.destroyed) return;
     while (this.activeInspections < 4 && this.systemQueue.length) {
       const host = this.systemQueue.shift()!;
-      if (!this.hosts().includes(host)) continue;
+      if (!this.hosts().some(saved => saved.id === host.id && connectionKey(saved) === connectionKey(host))) continue;
       ++this.activeInspections;
-      this.activeSystemRequests.add(JSON.stringify([host.id, host.settings]));
+      this.activeSystemRequests.add(JSON.stringify([host.id, connectionKey(host)]));
       void this.loadSystemInfo(host);
     }
   }
 
   private async loadSystemInfo(host: Host) {
     const pending = this.systemInfo()[host.id];
-    const current = () => !this.destroyRef.destroyed && this.hosts().some(saved => saved.id === host.id && JSON.stringify(saved.settings) === JSON.stringify(host.settings)) && this.systemInfo()[host.id] === pending;
+    const current = () => !this.destroyRef.destroyed && this.hosts().some(saved => saved.id === host.id && connectionKey(saved) === connectionKey(host)) && this.systemInfo()[host.id] === pending;
     try {
       const overview = await this.service.system(host);
       if (!current()) return;
-      if (overview.target && JSON.stringify(overview.target.settings) !== JSON.stringify(host.settings)) {
+      if (overview.target && (overview.target.id !== host.id || connectionKey(overview.target) !== connectionKey(host))) {
         throw new Error('Host settings changed. Refresh the inventory to retry.');
       }
       const system = overview.sections.find(section => section.id === 'system' && section.status === 'ok');
@@ -424,7 +438,7 @@ export class Hosts implements OnInit {
       const value = (prefix: string) => system.output.split('\n').find(line => line.startsWith(prefix))?.slice(prefix.length).trim().replace(/^["']|["']$/g, '') ?? '';
       const name = value('PRETTY_NAME=') || [value('NAME='), value('VERSION_ID=')].filter(Boolean).join(' ');
       if (!name) throw new Error('The host did not report an OS name. Open Overview for details.');
-      this.systemInfo.update(info => ({ ...info, [host.id]: { ...pending, name, hostname: value('Hostname:'), kernel: value('Kernel:'), updatedAt: Date.now(), pending: false, error: '' } }));
+      this.systemInfo.update(info => ({ ...info, [host.id]: { ...pending, name, hostname: value('Hostname:'), kernel: value('Kernel:'), updatedAt: Date.now(), health: overview.health, pending: false, error: '' } }));
     } catch (error) {
       if (current()) this.systemInfo.update(info => ({ ...info, [host.id]: {
         ...pending, pending: false,
@@ -432,7 +446,7 @@ export class Hosts implements OnInit {
       } }));
     } finally {
       --this.activeInspections;
-      this.activeSystemRequests.delete(JSON.stringify([host.id, host.settings]));
+      this.activeSystemRequests.delete(JSON.stringify([host.id, connectionKey(host)]));
       this.inspectNext();
     }
   }
@@ -442,6 +456,7 @@ export class Hosts implements OnInit {
     await this.refresh();
     if (this.destroyRef.destroyed) return;
     this.systemTimer = setInterval(() => {
+      this.healthClock.set(Date.now());
       if (document.visibilityState === 'hidden') return;
       this.queueSystemInfo(this.hosts().filter(host => {
         const info = this.systemInfo()[host.id];
@@ -469,7 +484,7 @@ export class Hosts implements OnInit {
         this.systemQueue = [];
         this.systemInfo.update(info => Object.fromEntries(hosts.flatMap(host => {
           const cached = info[host.id];
-          return cached?.settings === JSON.stringify(host.settings) ? [[host.id, cached]] : [];
+          return cached?.settings === connectionKey(host) ? [[host.id, cached]] : [];
         })));
         this.queueSystemInfo(hosts);
       });

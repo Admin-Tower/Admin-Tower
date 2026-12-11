@@ -46,14 +46,24 @@ test.describe('inventory with mocked native IPC', () => {
               } };
               case 'list_hosts': return hosts;
               case 'list_host_groups': return [];
-              case 'latest_ping': return null;
+              case 'latest_ping':
+              case 'latest_reboots': return null;
+              case 'preview_reboots':
+              case 'apply_reboots':
+                sessionStorage.setItem('test-reboot-dispatch', command);
+                throw new Error('Unexpected reboot action');
               case 'list_identities': return { agentIdentities: [], keyFiles: ['id_ed25519'], agentError: 'No SSH agent is available.', keyError: null };
               case 'list_terminals': return [{ id: 'xterm', label: 'xterm' }];
               case 'host_system_info':
               case 'inspect_host':
                 if (localStorage.getItem('test-os-error')) throw new Error('Temporary SSH failure');
                 if (args.id === 'staging') throw new Error('SSH authentication required.');
-                return { collectedAt: 1, supported: true, elevated: false, sections: [
+                return { collectedAt: 1, supported: true, elevated: false,
+                  health: localStorage.getItem('test-fleet-health') && args.id === 'production' ? {
+                    collectedAt: Math.floor(Date.now() / 1000), disk: { complete: true, low: [{ mount: '/', percent: 89 }] },
+                    failedServices: 2, rebootRequired: true,
+                  } : undefined,
+                  sections: [
                   { id: 'system', status: 'ok', truncated: false, output: 'PRETTY_NAME="Ubuntu 24.04.1 LTS"\nHostname: ubuntu-server\nKernel: Linux 6.8.0 x86_64 GNU/Linux' },
                 ] };
               case 'save_host': {
@@ -138,6 +148,38 @@ test.describe('inventory with mocked native IPC', () => {
     await expect(ports.getByRole('alert')).toContainText('Install Nmap on this computer');
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test('filters hosts by attention, retains stale findings, and opens targeted review without dispatch', async ({ page }) => {
+    await page.evaluate(() => {
+      localStorage.setItem('test-fleet-health', 'yes');
+      localStorage.setItem('test-hosts', JSON.stringify(['production', 'staging'].map((id, i) => ({
+        id, settings: { name: i ? 'Staging' : 'Production', address: '192.0.2.' + (10 + i),
+          username: 'admin', port: 22, authentication: { kind: 'keyFile', filename: 'id_ed25519' } },
+      }))));
+    });
+    await page.reload();
+    const health = page.locator('[aria-label="Health for Production"]');
+    await expect(health.getByRole('link', { name: 'Disk space low · / 89%' })).toHaveAttribute('href', '/hosts/production?tab=storage');
+    await expect(health.getByRole('link', { name: 'Failed services · 2' })).toHaveAttribute('href', '/hosts/production?tab=services');
+    await expect(page.locator('[aria-label="Health for Staging"]')).toContainText('Health unknown');
+    await page.getByRole('checkbox', { name: /^Select Staging/ }).check();
+    await page.getByRole('button', { name: 'Needs attention (1)' }).click();
+    await expect(page.getByText('1 hidden by filters', { exact: false })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Staging', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cards', exact: true }).click();
+    await expect(health.getByRole('link', { name: 'Reboot required' })).toBeVisible();
+    await page.evaluate(() => localStorage.setItem('test-os-error', 'yes'));
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(health).toContainText('Stale · last checked');
+    await expect(health).toContainText('Disk space low');
+    await health.getByRole('link', { name: 'Reboot required' }).click();
+    await expect(page).toHaveURL(/automation\/reboot\?host=production$/);
+    await expect(page.getByRole('list', { name: 'Selected hosts' })).toHaveText('Production');
+    await expect(page.getByRole('button', { name: 'Review reboot', exact: true })).toBeEnabled();
+    expect(await page.evaluate(() => sessionStorage.getItem('test-reboot-dispatch'))).toBeNull();
+    await page.goBack();
+    await expect(page.getByRole('checkbox', { name: /^Select Staging/ })).toBeChecked();
   });
 
   test('changes the hostname inline with keyboard save and cancel', async ({ page }) => {

@@ -37,9 +37,25 @@ export interface HostOverview { target?: Host | null; collectedAt: number; eleva
 export interface ActionReview { id: string; host: Host; summary: string; command: string; warning: string; expiresAt: number }
 export interface HostOperation { id: string; hostId: string; state: string; message: string; overview: HostOverview | null; logs?: string }
 
+export interface FleetHealth {
+  collectedAt: number;
+  disk: { complete: boolean; low: { mount: string; percent: number }[] };
+  failedServices: number | null;
+  rebootRequired: boolean | null;
+}
+
+type InventorySystemResponse = Pick<HostOverview, 'target' | 'collectedAt' | 'sections'> & { health?: FleetHealth };
+
+export function connectionKey({ settings }: Host) {
+  const { address, port, username, authentication } = settings;
+  return JSON.stringify([address, port, username, authentication.kind,
+    authentication.kind === 'agent' ? authentication.fingerprint : authentication.filename]);
+}
+
 export interface HostSystemInfo {
   name: string; hostname: string; kernel: string; pending: boolean; error: string;
   settings: string; updatedAt: number;
+  health?: FleetHealth;
 }
 
 export interface PortSnapshot {
@@ -60,12 +76,12 @@ export interface PortScanRun {
 export class HostsService {
   readonly desktop = isTauri();
   readonly systemInfo = signal<Record<string, HostSystemInfo>>({});
-  private readonly systemRequests = new Map<string, Promise<HostOverview>>();
+  private readonly systemRequests = new Map<string, Promise<InventorySystemResponse>>();
   system(host: Host) {
-    const key = JSON.stringify([host.id, host.settings]);
+    const key = JSON.stringify([host.id, connectionKey(host)]);
     let request = this.systemRequests.get(key);
     if (!request) {
-      request = this.call<HostOverview>('host_system_info', { id: host.id })
+      request = this.call<InventorySystemResponse>('host_system_info', { id: host.id })
         .finally(() => this.systemRequests.delete(key));
       this.systemRequests.set(key, request);
     }

@@ -41,6 +41,21 @@ describe('Reboot review', () => {
     expect(service.apply).toHaveBeenCalledExactlyOnceWith(review.id);
     expect(component.acknowledged()).toBe(false);
   });
+  it('binds a linked review to one host and preserves the shared selection', async () => {
+    component.reviewHostId.set('host-1');
+    component.selection.hostIds.set(['another-host']);
+    component.selection.groupIds.set(['fleet']);
+    await component.preview();
+    expect(service.preview).toHaveBeenCalledExactlyOnceWith({ hostIds: ['host-1'], groupIds: [] });
+    expect(component.selection.snapshot()).toEqual({ hostIds: ['another-host'], groupIds: ['fleet'] });
+
+    service.latest.mockResolvedValue(review);
+    await component.poll();
+    component.reviewHostId.set('another-host');
+    component.acknowledged.set(true);
+    await component.apply();
+    expect(service.apply).not.toHaveBeenCalled();
+  });
   it('clears acknowledgement when a different review is loaded and blocks stale results', async () => {
     service.latest.mockResolvedValue(review); await component.poll(); component.acknowledged.set(true);
     service.latest.mockResolvedValue({ ...review, id: 'review-2' }); await component.poll();

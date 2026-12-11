@@ -20,6 +20,8 @@ use std::{
 };
 
 mod accounts;
+mod health;
+pub use health::SystemInfo;
 
 const COLLECTOR: &str = include_str!("host-overview.sh");
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
@@ -447,36 +449,24 @@ fn run_remote_command(
     })
 }
 
-/// Inventory metadata must not wait for services, firewall, journal, or disk inspection.
-pub fn system_info(store: &Store, environment: &Environment, id: &str) -> Result<Overview> {
+/// Collect inventory metadata and a bounded health snapshot in one SSH request.
+pub fn system_info(store: &Store, environment: &Environment, id: &str) -> Result<SystemInfo> {
     let host = store.get(id)?;
-    let script = "export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin; cat /etc/os-release || exit; printf '\nHostname: '; hostname; printf 'Kernel: '; uname -srmo";
     let output = run_remote_command(
         &host,
         environment,
         &store.directory,
-        format!("/bin/sh -c {}", quote(script)),
+        format!("/bin/sh -c {}", quote(health::COLLECTOR)),
         false,
         20,
     )?;
     if output.limited || output.code != Some(0) {
         return Err(
-            "Could not refresh OS information over SSH. Last known information was retained."
+            "Could not refresh system information over SSH. Last known information was retained."
                 .into(),
         );
     }
-    Ok(Overview {
-        target: Some(host),
-        collected_at: now(),
-        elevated: false,
-        supported: true,
-        sections: vec![Section {
-            id: "system".into(),
-            status: "ok".into(),
-            output: String::from_utf8_lossy(&output.output).into_owned(),
-            truncated: false,
-        }],
-    })
+    health::parse(&output.output, host, now())
 }
 
 pub fn inspect(store: &Store, environment: &Environment, id: &str) -> Result<Overview> {

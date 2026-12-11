@@ -142,6 +142,16 @@ While the inventory is visible, failed queries retry every 15 seconds and known
 metadata refreshes after 60 seconds. Successful Ping and reboot results trigger
 an OS refresh too. Changed connection settings invalidate cached metadata.
 
+The **Needs attention** filter highlights hosts with low disk space, failed
+systemd services, or a pending Ubuntu reboot. Disk warnings start at 85% on
+`/` and separately mounted `/var` and `/boot`. The badges link to Storage,
+Services, or a reboot review for that host. Inventory selection is preserved.
+
+Health checks share the read-only SSH request used for OS and hostname, and
+refresh about once a minute while the inventory is visible. A failed refresh
+keeps the previous observations marked stale. Results older than two minutes
+are stale, and unavailable checks show as unknown.
+
 Each inventory row automatically shows **Reachable ports**, with open and filtered
 ports visible without expansion and a manual **Scan ports** action.
 Install `/usr/bin/nmap` and `/usr/bin/ansible` on the Admin-Tower Linux desktop.

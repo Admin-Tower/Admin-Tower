@@ -1,7 +1,7 @@
 import { RunLog } from '../run-log/run-log';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { HostsService } from '../../hosts/hosts.service';
@@ -21,6 +21,17 @@ export class Reboot implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   readonly desktop = this.hosts.desktop;
   readonly selection = inject(InventorySelection);
+  readonly reviewHostId = signal<string | null>(null);
+  readonly reviewHosts = computed(() => {
+    const id = this.reviewHostId();
+    return id === null ? this.selection.selectedHosts() : this.selection.hosts().filter(host => host.id === id);
+  });
+  readonly missingTargets = computed(() => this.reviewHostId() === null
+    ? this.selection.missingCount() > 0 : this.reviewHosts().length !== 1);
+  readonly reviewMatchesTarget = computed(() => {
+    const id = this.reviewHostId(), results = this.run()?.results;
+    return id === null || (results?.length === 1 && results[0].host.id === id);
+  });
   readonly run = signal<RebootRun | null>(null);
   readonly loading = signal(true);
   readonly loaded = signal(false);
@@ -31,9 +42,9 @@ export class Reboot implements OnInit {
   readonly unresolved = computed(() => this.run()?.results.some(r => ['launching', 'running', 'unknown'].includes(r.state)) ?? false);
   readonly acknowledged = signal(false);
   readonly canPreview = computed(() => this.desktop && this.loaded() && !this.loading() && !this.pending() && !this.pollError() && !this.targetsError()
-    && !this.run()?.active && !this.unresolved() && this.selection.selectedHosts().length > 0 && !this.selection.missingCount());
+    && !this.run()?.active && !this.unresolved() && this.reviewHosts().length > 0 && !this.missingTargets());
   readonly canApply = computed(() => this.desktop && !this.pending() && !this.pollError() && this.run()?.phase === 'review'
-    && !this.run()?.active && this.run()?.results.length && this.run()?.results.every(r => r.state === 'ready') && this.acknowledged());
+    && !this.run()?.active && this.run()?.results.length && this.run()?.results.every(r => r.state === 'ready') && this.reviewMatchesTarget() && (this.reviewHostId() === null || !this.missingTargets()) && this.acknowledged());
   readonly labels: Record<RebootRun['results'][number]['state'], string> = {
     waiting: 'Inspecting', ready: 'Ready for review', launching: 'Rebooting / verifying', running: 'Rebooting / verifying',
     unknown: 'Outcome unconfirmed', successful: 'Reboot verified', failed: 'Needs attention', skipped: 'Not started',
@@ -41,6 +52,11 @@ export class Reboot implements OnInit {
   private timer?: ReturnType<typeof setTimeout>;
   private revision = 0;
   constructor() {
+    const query = inject(ActivatedRoute, { optional: true })?.queryParamMap.subscribe(params => {
+      this.reviewHostId.set(params.get('host'));
+      this.acknowledged.set(false);
+    });
+    this.destroyRef.onDestroy(() => query?.unsubscribe());
     this.destroyRef.onDestroy(() => { ++this.revision; clearTimeout(this.timer); });
   }
   ngOnInit() { if (this.desktop) { void this.refreshTargets(); void this.poll(); } }
@@ -70,11 +86,12 @@ export class Reboot implements OnInit {
   }
   async preview() {
     if (!this.canPreview()) return;
-    const targets = this.selection.snapshot();
+    const id = this.reviewHostId();
+    const targets = id === null ? this.selection.snapshot() : { hostIds: [id], groupIds: [] };
     this.acknowledged.set(false);
     await this.perform(async () => {
       const run = await this.service.preview(targets);
-      this.selection.consume(targets);
+      if (id === null) this.selection.consume(targets);
       return run;
     });
   }

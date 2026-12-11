@@ -65,6 +65,12 @@
     }
     @if (loaded()) {
       @if (group(); as selected) { <div class="mb-3 flex flex-wrap items-center gap-2 text-sm"><a routerLink="/groups">Groups</a><span aria-hidden="true">/</span><strong>{{ selected.name }}</strong><button matButton (click)="chooseGroup('')">Show all hosts</button></div> }
+      @if (hosts().length) {
+        <div class="mb-3 flex flex-wrap items-center gap-2 text-sm" aria-label="Fleet health">
+          <button matButton="tonal" type="button" [attr.aria-pressed]="attentionOnly()" (click)="attentionOnly.set(!attentionOnly())">Needs attention ({{ attentionCount() }})</button>
+          @if (unknownHealthCount()) { <span class="text-[var(--tower-muted)]">{{ unknownHealthCount() }} hosts with unknown health</span> }
+        </div>
+      }
       <div class="filters">
         <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic"><mat-label>Search hosts</mat-label><input matInput type="search" placeholder="Name, address or SSH user" [value]="search()" (input)="search.set($any($event.target).value)"></mat-form-field>
         <mat-form-field appearance="outline" floatLabel="always" subscriptSizing="dynamic"><mat-label>Terminal</mat-label><mat-select [value]="terminal()" (selectionChange)="terminal.set($event.value)" [disabled]="busy()">
@@ -88,7 +94,7 @@
       <div class="inventory-summary"><span>{{ filtered().length }} of {{ hosts().length }} hosts</span><label>Sort by <select [value]="sort()" (change)="sort.set($any($event.target).value)"><option value="name">Name</option><option value="address">Address</option><option value="username">SSH user</option></select></label>@if (search()) { <button matButton (click)="search.set('')">Clear search</button> }</div>
       @if (!terminals().length) { <p class="hint">Install GNOME Terminal, Konsole, or xterm to open SSH connections.</p> }
       @if (!hosts().length) { <div class="notice"><h2>No hosts yet</h2><p>Add a host and choose its SSH identity to get started.</p></div> }
-      @else if (!filtered().length) { <div class="notice"><h2>No matching hosts</h2><p>Try a different search or group filter.</p><button matButton (click)="search.set(''); chooseGroup('')">Show all hosts</button></div> }
+      @else if (!filtered().length) { <div class="notice"><h2>No matching hosts</h2><p>Try changing the active filters.</p><button matButton (click)="search.set(''); chooseGroup(''); attentionOnly.set(false)">Show all hosts</button></div> }
       @if (runner.error()) { <p role="alert" class="error">{{ runner.error() }}</p> }
       @if (selection.groupIds().length && !groupEditing()) { <p class="text-sm text-[var(--tower-muted)]">{{ selection.groupIds().length }} groups also selected · {{ selection.selectedHosts().length }} unique hosts in total. <a routerLink="/groups">Manage selected groups</a></p> }
       <div class="sticky top-0 z-20 my-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-[var(--tower-border)] bg-[var(--mat-sys-surface)] px-3 py-2">
@@ -163,6 +169,29 @@
                   <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M16 3l5 5 M3 21l5-1L21 7a2 2 0 0 0-4-4L4 16z'}" />
                 </button>
               </div>
+              @if (healthByHost().get(host.id); as status) {
+                <div class="my-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" [attr.aria-label]="'Health for ' + host.settings.name">
+                  @if (status.health; as health) {
+                    @for (disk of health.disk.low; track disk.mount) {
+                      <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" [routerLink]="['/hosts', host.id]" [queryParams]="{tab: 'storage'}">Disk space low · {{ disk.mount }} {{ disk.percent }}%</a>
+                    }
+                    @if (health.failedServices) {
+                      <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" [routerLink]="['/hosts', host.id]" [queryParams]="{tab: 'services'}">Failed services · {{ health.failedServices }}</a>
+                    }
+                    @if (health.rebootRequired) {
+                      <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" routerLink="/automation/reboot" [queryParams]="{host: host.id}">Reboot required</a>
+                    }
+                    <span class="text-[var(--tower-muted)]">{{ status.stale ? 'Stale · last checked' : 'Checked' }} {{ health.collectedAt * 1000 | date:'short' }}</span>
+                    @if (!status.stale) {
+                      @if (!health.disk.complete) { <span>Disk status unknown</span> }
+                      @if (health.failedServices === null) { <span>Service status unknown</span> }
+                      @if (health.rebootRequired === null) { <span>Reboot status unknown</span> }
+                    }
+                  }
+                  @if (status.unknown && (!status.health || status.stale)) { <span>Health unknown</span> }
+                  @if (!status.unknown && !status.attention) { <span>Healthy</span> }
+                </div>
+              }
               <div class="my-1 min-w-0 text-xs" [attr.aria-label]="'Reachable ports for ' + host.settings.name">
                 <div class="flex min-w-0 items-center gap-1">
                   <div class="min-w-0 flex-1">

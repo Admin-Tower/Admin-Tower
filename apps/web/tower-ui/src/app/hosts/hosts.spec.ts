@@ -56,6 +56,25 @@ describe('Hosts', () => {
     await fixture.whenStable();
   });
 
+  it('keeps stale health findings across a rename and invalidates them on connection changes', async () => {
+    service.system.mockResolvedValue({
+      ...overview,
+      health: { collectedAt: Math.floor(Date.now() / 1000) - 121,
+        disk: { complete: true, low: [{ mount: '/', percent: 89 }] },
+        failedServices: null, rebootRequired: false },
+    });
+    await component.refresh();
+    await fixture.whenStable();
+    const before = component.healthByHost().get(saved.id);
+    expect(before).toMatchObject({ stale: true, unknown: true, attention: true });
+
+    const renamed = { ...saved, settings: { ...saved.settings, name: 'Renamed' } };
+    component.hosts.set([renamed]);
+    expect(component.healthByHost().get(saved.id)).toEqual(before);
+    component.hosts.set([{ ...renamed, settings: { ...renamed.settings, port: 2222 } }]);
+    expect(component.healthByHost().get(saved.id)).toMatchObject({ health: undefined, unknown: true, attention: false });
+  });
+
   it('edits the remote hostname inline and displays only the verified result', async () => {
     const other = { ...saved, id: 'other' };
     component.hosts.set([saved, other]);
