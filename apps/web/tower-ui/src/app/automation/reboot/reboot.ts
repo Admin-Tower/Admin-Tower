@@ -1,5 +1,6 @@
 import { RunLog } from '../run-log/run-log';
 import { HealthOutcomeView } from '../health-outcomes';
+import { MaintenanceWindow, MaintenanceWindowReview } from '../maintenance-window';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -12,7 +13,7 @@ import { RebootRun, RebootsService } from './reboots.service';
 
 @Component({
   selector: 'tower-reboot',
-  imports: [RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView],
+  imports: [RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
   templateUrl: './reboot.html',
 })
 export class Reboot implements OnInit {
@@ -37,6 +38,7 @@ export class Reboot implements OnInit {
   readonly loading = signal(true);
   readonly loaded = signal(false);
   readonly pending = signal(false);
+  readonly maintenanceWindow = signal<MaintenanceWindow | null | undefined>(null);
   readonly error = signal('');
   readonly targetsError = signal('');
   readonly pollError = signal('');
@@ -98,9 +100,10 @@ export class Reboot implements OnInit {
   }
   async apply() {
     const run = this.run();
-    if (!run || !this.canApply()) return;
+    const window = this.maintenanceWindow();
+    if (!run || !this.canApply() || window === undefined) return;
     this.acknowledged.set(false);
-    await this.perform(() => this.service.apply(run.id));
+    await this.perform(() => window ? this.service.apply(run.id, window) : this.service.apply(run.id));
   }
   async refresh() {
     const run = this.run();

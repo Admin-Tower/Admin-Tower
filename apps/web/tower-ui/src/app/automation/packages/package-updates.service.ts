@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Host } from '../../hosts/hosts.service';
 import { AutomationTargets } from '../automation.service';
 import { HealthOutcomes } from '../health-outcomes';
+import { MaintenanceWindow } from '../maintenance-window';
 
 export type DeferredReason = 'held' | 'protected' | 'phased' | 'dependencies';
 
@@ -37,7 +38,7 @@ export interface PackageRun {
 export class PackageUpdatesService {
   preview(targets: AutomationTargets) { return invoke<PackageRun>('preview_packages', { targets }); }
   latest() { return invoke<PackageRun | null>('latest_packages'); }
-  apply(runId: string) { return invoke<PackageRun>('apply_packages', { runId }); }
+  apply(runId: string, window?: MaintenanceWindow) { return invoke<PackageRun>('apply_packages', window ? { runId, window } : { runId }); }
   refresh(runId: string) { return invoke<PackageRun>('refresh_packages', { runId }); }
   stop(runId: string) { return invoke<void>('stop_packages', { runId }); }
 }

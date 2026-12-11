@@ -69,7 +69,8 @@
             <h3 class="mt-0 text-base font-semibold">Reboot interrupts every service on these hosts</h3>
             <p class="text-sm">Confirm a suitable maintenance window and that you can recover a host through its provider console if it does not return. A reboot may activate an already installed kernel; it does not install deferred package updates.</p>
             <label class="mb-4 flex items-start gap-3 text-sm"><input class="mt-1" type="checkbox" [checked]="acknowledged()" (change)="acknowledged.set($any($event.target).checked)" [disabled]="pending()"><span>I understand these hosts will temporarily go offline.</span></label>
-            <button matButton="filled" (click)="apply()" [disabled]="!canApply()">Reboot {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }} now</button>
+            <tower-maintenance-window [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
+            <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">Reboot {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }} now</button>
             <p class="mb-0 mt-3 text-xs text-[var(--tower-muted)]">Reviews expire after 15 minutes. The rollout stops if a reboot cannot be verified or additional services fail.</p>
           </footer>
         }

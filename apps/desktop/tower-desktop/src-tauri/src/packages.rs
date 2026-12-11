@@ -61,6 +61,8 @@ pub struct HostResult {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) window: Option<crate::maintenance_window::Window>,
     pub id: String,
     pub target_label: String,
     pub phase: String,
@@ -228,6 +230,7 @@ impl Packages {
             }
         }
         let run = Run {
+            window: None,
             id: uuid::Uuid::new_v4().to_string(),
             target_label,
             phase: "preview".into(),
@@ -258,7 +261,13 @@ impl Packages {
         )?;
         Ok(run)
     }
-    pub fn apply(&self, store: &Store, env: &Environment, id: &str) -> Result<Run> {
+    pub fn apply(
+        &self,
+        store: &Store,
+        env: &Environment,
+        id: &str,
+        window: Option<crate::maintenance_window::Window>,
+    ) -> Result<Run> {
         let mut session = self
             .session
             .lock()
@@ -289,6 +298,10 @@ impl Packages {
                 return Err("Preview expired. Preview again.".into());
             }
         }
+        if let Some(window) = &window {
+            window.require_open()?;
+        }
+        run.window = window;
         run.phase = "apply".into();
         run.active = true;
         run.stop_requested = false;
@@ -436,6 +449,15 @@ where
                 run.results[index].message = "Not started; rollout stopped.".into();
                 save(directory, run)?;
                 continue;
+            }
+            if let Some(window) = &snapshot.window {
+                if let Err(error) = window.check_dispatch(mode == "apply") {
+                    run.results[index].state = "skipped".into();
+                    run.results[index].message = error;
+                    save(directory, run)?;
+                    halt = true;
+                    continue;
+                }
             }
             if mode == "apply" {
                 run.results[index].state = "launching".into();
@@ -759,6 +781,7 @@ mod tests {
     }
     fn fixture() -> Run {
         Run {
+            window: None,
             id: uuid::Uuid::new_v4().to_string(),
             target_label: "Servers".into(),
             phase: "apply".into(),
@@ -956,7 +979,7 @@ mod tests {
             home: directory.path().to_owned(),
             agent_socket: None,
         };
-        assert!(packages.apply(&store, &env, "anything").is_err());
+        assert!(packages.apply(&store, &env, "anything", None).is_err());
         let mut run = fixture();
         run.phase = "review".into();
         run.active = false;
@@ -966,7 +989,7 @@ mod tests {
         let id = run.id.clone();
         packages.session.lock().unwrap().run = Some(run);
         assert!(packages
-            .apply(&store, &env, &id)
+            .apply(&store, &env, &id, None)
             .unwrap_err()
             .contains("expired"));
         assert!(!packages.latest(&store).unwrap().unwrap().active);

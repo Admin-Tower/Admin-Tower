@@ -21,6 +21,8 @@ mod maintenance_health;
 #[cfg(target_os = "linux")]
 mod maintenance_history;
 #[cfg(target_os = "linux")]
+mod maintenance_window;
+#[cfg(target_os = "linux")]
 mod port_scans;
 #[cfg(target_os = "linux")]
 mod upgrade_readiness;

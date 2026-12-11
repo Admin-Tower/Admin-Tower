@@ -115,7 +115,8 @@
           <footer class="border-t border-[var(--tower-border)] bg-slate-50 p-5">
             <p class="mt-0 text-sm">Updates may restart services. Existing configuration files are retained. No package removals, new packages, release upgrades, or automatic reboots. Kernel and common boot packages are deferred.</p>
             <p class="text-xs text-[var(--tower-muted)]">Previews expire after 15 minutes and are checked again before installation. The rollout stops if a host fails or its outcome cannot be confirmed.</p>
-            <button matButton="filled" (click)="apply()" [disabled]="!canApply()">Apply reviewed updates to {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }}</button>
+            <tower-maintenance-window [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
+            <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">Apply reviewed updates to {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }}</button>
           </footer>
         }
         @if (emptyPreview()) {

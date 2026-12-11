@@ -563,6 +563,7 @@ pub async fn latest_packages(
 pub async fn apply_packages(
     state: State<'_, Arc<Backend>>,
     run_id: String,
+    window: Option<crate::maintenance_window::Window>,
 ) -> Result<crate::packages::Run> {
     blocking(state.inner().clone(), move |b| {
         let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
@@ -571,7 +572,7 @@ pub async fn apply_packages(
             b.ensure_release_upgrade_idle(&hosts)?;
             b.ensure_reboots_idle(&hosts)?;
         }
-        b.packages.apply(&b.store, &b.environment, &run_id)
+        b.packages.apply(&b.store, &b.environment, &run_id, window)
     })
     .await
 }
@@ -651,6 +652,7 @@ pub async fn latest_reboots(state: State<'_, Arc<Backend>>) -> Result<Option<cra
 pub async fn apply_reboots(
     state: State<'_, Arc<Backend>>,
     run_id: String,
+    window: Option<crate::maintenance_window::Window>,
 ) -> Result<crate::reboots::Run> {
     blocking(state.inner().clone(), move |b| {
         let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
@@ -659,7 +661,7 @@ pub async fn apply_reboots(
             b.ensure_release_upgrade_idle(&hosts)?;
             b.ensure_packages_idle(&hosts)?;
         }
-        b.reboots.apply(&b.store, &b.environment, &run_id)
+        b.reboots.apply(&b.store, &b.environment, &run_id, window)
     })
     .await
 }
