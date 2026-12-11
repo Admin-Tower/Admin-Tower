@@ -42,6 +42,7 @@
             <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after active hosts' : 'Stop after active hosts' }}</button>
           }
           @if (unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh remote status</button> }
+          @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="packages" [run]="latest" /> }
         </header>
         @if (latest.active) { <mat-progress-bar mode="indeterminate" aria-label="Package update progress" /> }
         @if (unresolved() && !latest.active) {

@@ -19,6 +19,7 @@ export interface RebootRun {
   stopRequested: boolean;
   results: {
     healthOutcomes?: HealthOutcomes;
+    observedAt?: number;
     host: Host;
     state: 'waiting' | 'ready' | 'launching' | 'running' | 'unknown' | 'successful' | 'failed' | 'skipped';
     message: string;

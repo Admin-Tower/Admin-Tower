@@ -44,6 +44,8 @@ pub struct HostResult {
     #[serde(default)]
     pub(crate) health_outcomes: crate::maintenance_health::Outcomes,
     pub host: Host,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_at: Option<u64>,
     pub state: String,
     pub message: String,
     pub plan: Option<Plan>,
@@ -125,6 +127,7 @@ fn save(directory: &Path, run: &Run) -> Result<()> {
     // Live output is session-only; keep the durable reboot journal bounded.
     let mut durable = run.clone();
     for result in &mut durable.results {
+        result.message = crate::diagnostics::durable_message(&result.state, &result.message);
         result.logs.clear();
     }
     let bytes = serde_json::to_vec(&durable).map_err(|e| e.to_string())?;
@@ -253,6 +256,7 @@ impl Reboots {
                 .into_iter()
                 .map(|host| HostResult {
                     health_outcomes: Default::default(),
+                    observed_at: None,
                     host,
                     state: "waiting".into(),
                     message: String::new(),
@@ -542,6 +546,10 @@ where
     Ok(())
 }
 fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> Result<()> {
+    host.observed_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|time| time.as_secs());
     match result {
         Err(error) => {
             host.state = if mode == "preview" {
@@ -772,6 +780,7 @@ mod tests {
             results: (1..=2)
                 .map(|i| HostResult {
                     health_outcomes: Default::default(),
+                    observed_at: None,
                     host: Host {
                         id: uuid::Uuid::new_v4().to_string(),
                         settings: inventory::HostInput {

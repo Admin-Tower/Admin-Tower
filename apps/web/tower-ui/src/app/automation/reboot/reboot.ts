@@ -1,3 +1,4 @@
+import { RolloutSummary } from '../rollout-summary';
 import { RunLog } from '../run-log/run-log';
 import { HealthOutcomeView } from '../health-outcomes';
 import { MaintenanceWindow, MaintenanceWindowReview } from '../maintenance-window';
@@ -13,7 +14,7 @@ import { RebootRun, RebootsService } from './reboots.service';
 
 @Component({
   selector: 'tower-reboot',
-  imports: [RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
+  imports: [RolloutSummary, RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
   templateUrl: './reboot.html',
 })
 export class Reboot implements OnInit {

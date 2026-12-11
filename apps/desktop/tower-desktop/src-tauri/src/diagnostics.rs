@@ -1,5 +1,54 @@
 const RELEASE_LOG_LIMIT: usize = 4096;
 
+/// Persist a fixed description of the failure. Remote text may embed arbitrary credentials.
+pub(crate) fn durable_message(state: &str, message: &str) -> String {
+    if message.is_empty() {
+        return String::new();
+    }
+    let detail = message.to_ascii_lowercase();
+    if detail.contains("apt.releases.hashicorp.com") && detail.contains("could not verify") {
+        return "APT could not verify a repository signature (apt.releases.hashicorp.com). Review the repository signing key and preview again.".into();
+    }
+    let description = if detail.contains("signature") || detail.contains("no_pubkey") {
+        "Repository signature verification failed. Review the repository signing configuration."
+    } else if detail.contains("host key") {
+        "SSH host-key verification failed. Verify the trusted identity before retrying."
+    } else if detail.contains("permission denied") || detail.contains("passwordless sudo") {
+        "SSH authentication or privilege verification failed. Review the saved identity and permissions."
+    } else if detail.contains("timed out") {
+        "A connection or verification check timed out. Refresh the host status."
+    } else if detail.contains("application health check failed") {
+        "The application health check failed. Review the health status."
+    } else if detail.contains("minimum") || detail.contains("healthy peer hosts") {
+        "The required number of healthy peers could not be verified."
+    } else if detail.contains("failure limit") {
+        "The rollout reached the configured failure limit."
+    } else if detail.contains("maintenance window") {
+        "The maintenance window is closed."
+    } else if detail.contains("package database") || detail.contains("dependencies") {
+        "The package database or dependency check needs attention. Preview again after resolving it."
+    } else {
+        match state {
+            "launching" | "running" | "monitoring" | "upgrading" | "rebooting" => {
+                "Maintenance is in progress."
+            }
+            "unknown" | "dispatching" | "unconfirmed" => {
+                "The outcome is unconfirmed. Refresh remote status."
+            }
+            "recovery-required" => {
+                "Recovery requires operator attention. Review the host and refresh its status."
+            }
+            "failed" => "Maintenance needs attention. Review the host before retrying.",
+            "skipped" => "Maintenance did not start on this host.",
+            "successful" => "Maintenance completed and verification passed.",
+            "restored" => "Recovery was verified on the original release.",
+            "ready" => "Review completed.",
+            _ => "Review the recorded maintenance status.",
+        }
+    };
+    description.into()
+}
+
 /// Keep fixed descriptions of observed installer events. The live stream may
 /// include repository credentials, environment variables, or machine details.
 pub(crate) fn release_summary(output: &str) -> String {
@@ -51,5 +100,21 @@ mod tests {
         let result = release_summary(output);
         assert_eq!(result, "Refreshing current Ubuntu package indexes.\nDownloading package metadata or packages.\nConfiguring packages.\nRebooting to verify the installed release.");
         assert!(release_summary(&output.repeat(300)).len() <= RELEASE_LOG_LIMIT);
+    }
+
+    #[test]
+    fn persisted_messages_keep_categories_and_discard_all_remote_text() {
+        for (detail, expected) in [
+            ("Permission denied Authorization: Bearer abc123", "authentication"),
+            ("Host key failed at deploy:secret@private.example", "host-key"),
+            ("The requested service at 192.0.2.17 failed with OPENSSH PRIVATE KEY", "attention"),
+            ("APT could not verify a repository signature (apt.releases.hashicorp.com, private.example).", "apt.releases.hashicorp.com"),
+        ] {
+            let safe = durable_message("failed", detail);
+            assert!(safe.contains(expected));
+            for secret in ["abc123", "secret@", "private.example", "192.0.2.17", "PRIVATE KEY"] {
+                assert!(!safe.contains(secret));
+            }
+        }
     }
 }

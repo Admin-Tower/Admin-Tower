@@ -1,3 +1,4 @@
+import { RolloutSummary } from '../rollout-summary';
 import { RunLog } from '../run-log/run-log';
 import { HealthOutcomeView } from '../health-outcomes';
 import { MaintenanceWindow, MaintenanceWindowReview } from '../maintenance-window';
@@ -13,7 +14,7 @@ import { DeferredReason, PackageRun, PackageUpdatesService } from './package-upd
 
 @Component({
   selector: 'tower-packages',
-  imports: [RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
+  imports: [RolloutSummary, RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
   templateUrl: './packages.html',
 })
 export class Packages implements OnInit {

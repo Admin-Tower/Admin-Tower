@@ -24,6 +24,7 @@
           <div><h2 id="reboot-results-heading" class="m-0 text-lg font-semibold">{{ latest.targetLabel }}</h2><p role="status" class="mb-0 mt-1 text-sm text-[var(--tower-muted)]">{{ latest.active ? (latest.phase === 'preview' ? 'Inspecting hosts…' : 'Waiting for reboot verification…') : (latest.phase === 'review' ? 'Review before rebooting' : 'Latest results') }}</p></div>
           @if (latest.active) { <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after current host' : 'Stop after current host' }}</button> }
           @if (unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh reboot status</button> }
+          @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="reboot" [run]="latest" /> }
         </header>
         @if (latest.active) { <mat-progress-bar mode="indeterminate" aria-label="Reboot progress" /> }
         @if (unresolved() && !latest.active) { <p role="alert" class="m-0 bg-amber-50 p-5 text-sm text-amber-900">A reboot may have been submitted. Refresh status to verify the host. This only checks the host; it never sends another reboot.</p> }

@@ -94,6 +94,7 @@ fn save(path: &Path, run: &Run, replace: bool) -> Result<()> {
         .ok_or("Missing release upgrade journal directory.")?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     let mut durable = run.clone();
+    durable.message = crate::diagnostics::durable_message(&durable.state, &durable.message);
     durable.logs.clear();
     serde_json::to_writer(&mut temporary, &durable).map_err(|e| e.to_string())?;
     temporary
