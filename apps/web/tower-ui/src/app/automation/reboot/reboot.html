@@ -27,6 +27,7 @@
           @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="reboot" [run]="latest" /> }
         </header>
         @if (latest.active) { <mat-progress-bar mode="indeterminate" aria-label="Reboot progress" /> }
+        @if (latest.expectedKernel; as expected) { <p class="px-5 text-sm">The new boot must use kernel {{ expected }} and pass the configured health checks.</p> }
         @if (unresolved() && !latest.active) { <p role="alert" class="m-0 bg-amber-50 p-5 text-sm text-amber-900">A reboot may have been submitted. Refresh status to verify the host. This only checks the host; it never sends another reboot.</p> }
         <ul class="m-0 list-none divide-y divide-[var(--tower-border)] p-0" aria-label="Reboot host results">
           @for (result of latest.results; track result.host.id) {

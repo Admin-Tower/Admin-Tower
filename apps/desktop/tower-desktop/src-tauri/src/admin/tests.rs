@@ -286,6 +286,87 @@ fn live_linux_debian_maintenance() {
 }
 
 #[test]
+#[ignore = "installs and boots an Ubuntu kernel in a disposable loopback VM"]
+fn live_linux_ubuntu_kernel() {
+    assert_eq!(
+        std::env::var("ADMIN_TOWER_EXPECT_DISTRO").as_deref(),
+        Ok("ubuntu")
+    );
+    let (_dir, store, host, _home, environment) = disposable_host();
+    let wait = |check: &mut dyn FnMut() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(900);
+        while !check() {
+            assert!(
+                Instant::now() < deadline,
+                "Kernel maintenance did not finish in time"
+            );
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    };
+    let packages = crate::packages::Packages::default();
+    let preview = packages
+        .preview_mode(
+            &store,
+            &environment,
+            "Ubuntu kernel VM".into(),
+            vec![host.clone()],
+            true,
+        )
+        .unwrap();
+    wait(&mut || !packages.latest(&store).unwrap().unwrap().active);
+    let run = packages.latest(&store).unwrap().unwrap();
+    assert_eq!(run.phase, "review", "{:?}", run.results);
+    let plan = run.results[0].plan.as_ref().unwrap();
+    assert!(plan.kernel);
+    assert!(plan.boot_free_mi_b.unwrap() >= 512);
+    let target = plan
+        .boot_target
+        .clone()
+        .expect("The VM needs a newer Ubuntu kernel candidate");
+    println!("Approved kernel {target}: {:?}", plan.packages);
+    packages
+        .apply(&store, &environment, &preview.id, None, None, None)
+        .unwrap();
+    wait(&mut || !packages.latest(&store).unwrap().unwrap().active);
+    let run = packages.latest(&store).unwrap().unwrap();
+    assert_eq!(run.results[0].state, "successful", "{:?}", run.results);
+    assert!(run.results[0].reboot_required);
+    let before =
+        serde_json::to_value(system_info(&store, &environment, &host.id).unwrap()).unwrap();
+    assert_ne!(before["kernelInventory"]["running"], target);
+    println!("Installed reviewed kernel without rebooting.");
+    let reboots = crate::reboots::Reboots::default();
+    let preview = reboots
+        .preview_with_kernel(
+            &store,
+            &environment,
+            "Ubuntu kernel reboot".into(),
+            vec![host],
+            Some(target.clone()),
+        )
+        .unwrap();
+    wait(&mut || !reboots.latest(&store).unwrap().unwrap().active);
+    let run = reboots.latest(&store).unwrap().unwrap();
+    assert_eq!(run.phase, "review", "{:?}", run.results);
+    reboots
+        .apply(&store, &environment, &preview.id, None, None)
+        .unwrap();
+    wait(&mut || !reboots.latest(&store).unwrap().unwrap().active);
+    let run = reboots.latest(&store).unwrap().unwrap();
+    assert_eq!(run.results[0].state, "successful", "{:?}", run.results);
+    assert_eq!(
+        run.results[0]
+            .observed_boot
+            .as_ref()
+            .unwrap()
+            .kernel
+            .as_deref(),
+        Some(target.as_str())
+    );
+    println!("Verified new boot with the approved kernel {target}.");
+}
+
+#[test]
 fn capabilities_distinguish_ubuntu_debian_and_unsupported_writes() {
     let ubuntu = capabilities("ID=ubuntu\nID_LIKE=debian");
     assert!(ubuntu.package_updates && ubuntu.reboot && ubuntu.release_upgrade);

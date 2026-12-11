@@ -32,6 +32,13 @@
         "command": "cargo test live_linux_debian_maintenance -- --ignored --nocapture"
       }
     },
+    "test-ubuntu-kernel": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "apps/desktop/tower-desktop/src-tauri",
+        "command": "cargo test live_linux_ubuntu_kernel -- --ignored --nocapture"
+      }
+    },
     "test-ssh": {
       "executor": "nx:run-commands",
       "options": {

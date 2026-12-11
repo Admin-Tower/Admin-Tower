@@ -30,6 +30,12 @@ pub struct Package {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
+    #[serde(default)]
+    pub kernel: bool,
+    #[serde(default, rename = "bootFreeMiB")]
+    pub boot_free_mi_b: Option<u64>,
+    #[serde(default)]
+    pub boot_target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub application_baseline: Option<String>,
     pub packages: Vec<Package>,
@@ -82,6 +88,8 @@ impl BatchPolicy {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default)]
+    pub kernel: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) batch_policy: Option<BatchPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -257,6 +265,20 @@ impl Packages {
         target_label: String,
         hosts: Vec<Host>,
     ) -> Result<Run> {
+        self.preview_mode(store, env, target_label, hosts, false)
+    }
+
+    pub(crate) fn preview_mode(
+        &self,
+        store: &Store,
+        env: &Environment,
+        target_label: String,
+        hosts: Vec<Host>,
+        kernel: bool,
+    ) -> Result<Run> {
+        if kernel && hosts.len() != 1 {
+            return Err("Select exactly one Ubuntu host for standalone kernel maintenance.".into());
+        }
         let mut session = self
             .session
             .lock()
@@ -282,6 +304,7 @@ impl Packages {
             }
         }
         let run = Run {
+            kernel,
             batch_policy: None,
             canary_host_id: None,
             window: None,
@@ -504,8 +527,10 @@ impl Packages {
         if thread::Builder::new()
             .name("ubuntu-packages".into())
             .spawn(move || {
+                let kernel = shared.lock().ok().and_then(|session| session.run.as_ref().map(|run| run.kernel)).unwrap_or_default();
                 let remote = |host: &Host, env: &Environment, action: &str, id: &str, digest: &str| {
-                    crate::maintenance_health::verify(host, env, action, || remote_logged(&shared, host, env, action, id, digest))
+                    let remote_action = if kernel && action == "preview" { "kernel-preview" } else { action };
+                    crate::maintenance_health::verify(host, env, action, || remote_logged(&shared, host, env, remote_action, id, digest))
                 };
                 let batch_policy = session_batch_policy(&shared, mode);
                 let execution = match batch_policy {
@@ -970,7 +995,7 @@ pub(crate) fn remote_log(host: &Host, env: &Environment, id: &str) -> Result<Str
 
 fn remote(host: &Host, env: &Environment, action: &str, id: &str, digest: &str) -> Result<Value> {
     inventory::validate_id(id)?;
-    if !matches!(action, "preview" | "apply" | "status")
+    if !matches!(action, "preview" | "kernel-preview" | "apply" | "status")
         || (!digest.is_empty()
             && (digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())))
     {
@@ -1039,7 +1064,8 @@ fn invoke_script(
         if child.0.try_wait().map_err(|e| e.to_string())?.is_some() {
             break;
         }
-        if started.elapsed() > Duration::from_secs(if action == "preview" { 300 } else { 60 }) {
+        let timeout = if matches!(action, "preview" | "kernel-preview") { 300 } else { 60 };
+        if started.elapsed() > Duration::from_secs(timeout) {
             return Err("Ansible response timed out. An already launched server update may still be running.".into());
         }
         thread::sleep(Duration::from_millis(100));
@@ -1092,6 +1118,7 @@ mod tests {
     }
     fn fixture() -> Run {
         Run {
+            kernel: false,
             batch_policy: None,
             canary_host_id: None,
             window: None,
@@ -1126,6 +1153,9 @@ mod tests {
                     logs: String::new(),
                     log_error: String::new(),
                     plan: Some(Plan {
+                        kernel: false,
+                        boot_free_mi_b: None,
+                        boot_target: None,
                         application_baseline: None,
                         packages: vec![],
                         os: "Ubuntu".into(),

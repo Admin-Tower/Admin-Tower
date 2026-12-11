@@ -60,6 +60,8 @@ pub struct HostResult {
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_kernel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) minimum_healthy: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) window: Option<crate::maintenance_window::Window>,
@@ -223,6 +225,20 @@ impl Reboots {
         target_label: String,
         hosts: Vec<Host>,
     ) -> Result<Run> {
+        self.preview_with_kernel(store, env, target_label, hosts, None)
+    }
+
+    pub(crate) fn preview_with_kernel(
+        &self,
+        store: &Store,
+        env: &Environment,
+        target_label: String,
+        hosts: Vec<Host>,
+        expected_kernel: Option<String>,
+    ) -> Result<Run> {
+        if expected_kernel.is_some() && hosts.len() != 1 {
+            return Err("A kernel reboot verification requires one reviewed host.".into());
+        }
         let mut session = self.session.lock().map_err(|_| "Reboots unavailable.")?;
         initialize(&mut session, &store.directory)?;
         if session.closing
@@ -245,6 +261,7 @@ impl Reboots {
             }
         }
         let run = Run {
+            expected_kernel,
             minimum_healthy: None,
             window: None,
             id: uuid::Uuid::new_v4().to_string(),
@@ -718,6 +735,18 @@ fn remote(
             result["state"] = json!("failed");
             result["message"] = json!(format!("New boot verified, but additional services failed: {}. Remaining hosts were stopped.", failures.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
         }
+        let expected = shared
+            .lock()
+            .map_err(|_| "Reboot unavailable.")?
+            .run
+            .as_ref()
+            .and_then(|run| run.expected_kernel.clone());
+        if let Some(expected) = expected {
+            if new.kernel.as_deref() != Some(expected.as_str()) {
+                result["state"] = json!("failed");
+                result["message"] = json!(format!("A new boot was verified, but the expected kernel {expected} is not running. Review boot and service status."));
+            }
+        }
     }
     Ok(result)
 }
@@ -770,6 +799,7 @@ mod tests {
     }
     fn fixture() -> Run {
         Run {
+            expected_kernel: None,
             minimum_healthy: None,
             window: None,
             id: uuid::Uuid::new_v4().to_string(),

@@ -15,6 +15,7 @@ export interface RebootRun {
   targetLabel: string;
   phase: 'preview' | 'review' | 'apply' | 'finished';
   minimumHealthy?: number;
+  expectedKernel?: string;
   active: boolean;
   stopRequested: boolean;
   results: {

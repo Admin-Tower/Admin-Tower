@@ -122,11 +122,11 @@ export class Packages implements OnInit {
     }
     if (this.run()?.active) this.timer = setTimeout(() => void this.poll(), 1500);
   }
-  async preview() {
+  async preview(kernel = false) {
     if (!this.canPreview()) return;
     const targets = this.selection.snapshot();
     await this.perform(async () => {
-      const run = await this.service.preview(targets);
+      const run = await (kernel ? this.service.preview(targets, true) : this.service.preview(targets));
       this.canaryHostId.set('');
       this.batchSize.set(1);
       this.failureLimit.set(1);

@@ -16,6 +16,7 @@
           <p class="mb-0 mt-2 text-sm">{{ selection.selectedHosts().length }} hosts selected · <a routerLink="/hosts">Hosts</a> · <a routerLink="/groups">Groups</a></p>
         </div>
         <button matButton="filled" (click)="preview()" [disabled]="!canPreview()">Preview updates</button>
+        <button matButton (click)="preview(true)" [disabled]="!canPreview() || selection.selectedHosts().length !== 1">Preview standalone kernel update</button>
       </div>
       @if (selection.selectedHosts().length) {
         <ul class="mb-0 flex flex-wrap gap-x-5 gap-y-1 pl-4 text-sm text-[var(--tower-muted)]" aria-label="Selected hosts">
@@ -78,6 +79,9 @@
               <tower-run-log [text]="result.logs ?? ''" [error]="result.logError ?? ''" [label]="'Live logs · ' + result.host.settings.name" />
               @if (result.plan; as plan) {
                 <p class="mb-2 mt-3 text-xs text-[var(--tower-muted)]">{{ plan.os }} · Previewed {{ plan.createdAt * 1000 | date:'medium' }}</p>
+                @if (latest.kernel) {
+                  <p class="text-sm">/boot free {{ plan.bootFreeMiB }} MiB. @if (plan.bootTarget) { Expected kernel {{ plan.bootTarget }} after a separately approved reboot. }</p>
+                }
                 @if (plan.packages.length) {
                   <details [open]="latest.phase === 'review'">
                     <summary class="cursor-pointer text-sm font-medium">{{ plan.packages.length }} package updates</summary>
@@ -117,7 +121,11 @@
         </ul>
         @if ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review' || latest.phase === 'paused') {
           <footer class="border-t border-[var(--tower-border)] bg-slate-50 p-5">
-            <p class="mt-0 text-sm">Updates may restart services. Existing configuration files are retained. No package removals, new packages, release upgrades, or automatic reboots. Kernel and common boot packages are deferred.</p>
+            @if (latest.kernel) {
+              <p class="mt-0 text-sm">Install the reviewed kernel packages on this Ubuntu host. Reboot is a separate action.</p>
+            } @else {
+              <p class="mt-0 text-sm">Updates may restart services. Existing configuration files are retained. No package removals, new packages, release upgrades, or automatic reboots. Kernel and common boot packages are deferred.</p>
+            }
             <p class="text-xs text-[var(--tower-muted)]">Previews expire after 15 minutes and are checked again before installation.</p>
             <tower-maintenance-window [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
             @if (latest.phase === 'review' && latest.results.length > 1) {
@@ -171,6 +179,7 @@
             }
             <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">
               @if (latest.phase === 'paused') { Resume reviewed rollout }
+              @else if (latest.kernel) { Install reviewed kernel }
               @else if (latest.phase === 'canary-review') { Approve remaining hosts }
               @else if (canaryHostId()) { Apply to canary host }
               @else { Apply reviewed updates to {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }} }

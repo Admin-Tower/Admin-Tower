@@ -391,7 +391,8 @@ pub async fn host_evidence(
 ) -> Result<serde_json::Value> {
     blocking(state.inner().clone(), move |b| {
         crate::admin::host_evidence(&b.store, &b.environment, &id, &kind, unit.as_deref())
-    }).await
+    })
+    .await
 }
 #[tauri::command]
 pub async fn service_journal(
@@ -586,13 +587,19 @@ pub fn cancel_ping(state: State<'_, Arc<Backend>>, run_id: String) -> Result<()>
 pub async fn preview_packages(
     state: State<'_, Arc<Backend>>,
     targets: crate::inventory::AutomationTargets,
+    kernel: Option<bool>,
 ) -> Result<crate::packages::Run> {
     blocking(state.inner().clone(), move |b| {
         let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
         let (label, hosts) = b.store.automation_snapshot(&targets)?;
         b.ensure_release_upgrade_idle(&hosts)?;
         b.ensure_reboots_idle(&hosts)?;
-        b.packages.preview(&b.store, &b.environment, label, hosts)
+        if kernel == Some(true) {
+            b.packages
+                .preview_mode(&b.store, &b.environment, label, hosts, true)
+        } else {
+            b.packages.preview(&b.store, &b.environment, label, hosts)
+        }
     })
     .await
 }
@@ -702,7 +709,26 @@ pub async fn preview_reboots(
         let (label, hosts) = b.store.automation_snapshot(&targets)?;
         b.ensure_release_upgrade_idle(&hosts)?;
         b.ensure_packages_idle(&hosts)?;
-        b.reboots.preview(&b.store, &b.environment, label, hosts)
+        let expected_kernel = if let [host] = hosts.as_slice() {
+            b.packages
+                .latest(&b.store)?
+                .filter(|run| run.kernel && !run.active)
+                .and_then(|run| {
+                    let result = run
+                        .results
+                        .into_iter()
+                        .find(|result| result.host.id == host.id && result.state == "successful")?;
+                    result.plan?.boot_target
+                })
+        } else {
+            None
+        };
+        if expected_kernel.is_some() {
+            b.reboots
+                .preview_with_kernel(&b.store, &b.environment, label, hosts, expected_kernel)
+        } else {
+            b.reboots.preview(&b.store, &b.environment, label, hosts)
+        }
     })
     .await
 }

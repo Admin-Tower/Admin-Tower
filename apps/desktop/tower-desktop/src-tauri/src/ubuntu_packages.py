@@ -213,23 +213,64 @@ def refresh_indexes():
                            'Check the repository vendor’s signing-key and keyring instructions, then preview again.') from error
 
 
-def preview(directory):
+def kernel_changes(cache, held):
+    import apt_pkg
+    pattern = re.compile(r'^linux-(?:image|modules|headers|generic|virtual|lowlatency|tools|cloud-tools|libc-dev|hwe-\d+\.\d+-headers)(?:-|$)')
+    cache.clear()
+    for package in cache:
+        if (package.is_upgradable and pattern.match(package.name) and not re.search(r'-\d+\.\d+\.\d+-\d+', package.name)
+                and re.match(r'^linux-(?:image-|generic(?:-|$)|virtual(?:-|$)|lowlatency(?:-|$))', package.name)):
+            if package.name not in held and package.fullname not in held:
+                package.mark_install(auto_fix=True, auto_inst=True, from_user=False)
+    if cache.broken_count or cache.dpkg_journal_dirty:
+        raise RuntimeError('Kernel candidates have unresolved dependencies or dpkg needs repair.')
+    result = []
+    for package in cache.get_changes():
+        if (not pattern.match(package.name) or package.marked_delete or not package.candidate
+                or package.name in held or package.fullname in held
+                or (package.installed and apt_pkg.version_compare(package.candidate.version, package.installed.version) <= 0)
+                or not any(origin.trusted for origin in package.candidate.origins)):
+            raise RuntimeError('Kernel review cannot include this package change: ' + package.name)
+        result.append({'name': package.fullname, 'fromVersion': package.installed.version if package.installed else '',
+                       'toVersion': package.candidate.version})
+    return sorted(result, key=lambda package: package['name'])
+
+
+def kernel_preflight():
+    if not any(line.strip().replace('"', '') == 'ID=ubuntu' for line in Path('/etc/os-release').read_text().splitlines()):
+        raise RuntimeError('Standalone kernel updates require Ubuntu.')
+    free = shutil.disk_usage('/boot').free // (1024 * 1024)
+    if free < 512:
+        raise RuntimeError('Standalone kernel updates require at least 512 MiB free in /boot.')
+    return free
+
+
+def preview(directory, kernel=False):
     import apt
     import apt_pkg
     check_package_locks()
     os_name = preflight()
+    boot_free = kernel_preflight() if kernel else None
     # Errors from any repository abort the preview rather than using stale indexes.
     refresh_indexes()
     with apt_pkg.SystemLock():
         cache = apt.Cache()
         held = set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())
-        packages = changes(cache, held)
-        deferred = deferred_updates(cache, held)
+        packages = kernel_changes(cache, held) if kernel else changes(cache, held)
+        deferred = {} if kernel else deferred_updates(cache, held)
         security = security_origins(cache, packages)
         space_for(cache)
         plan = {'packages': packages, 'os': os_name, 'createdAt': int(time.time()),
                 'failedServices': failed_services(),
                 'deferred': sorted(deferred), 'deferredReasons': deferred, 'packageOrigins': security}
+        if kernel:
+            plan['kernel'] = True
+            plan['bootFreeMiB'] = boot_free
+            targets = [p['name'].split(':')[0].removeprefix('linux-image-')
+                       for p in packages if re.match(r'^linux-image-\d', p['name'])]
+            if packages and len(targets) != 1:
+                raise RuntimeError('Standalone updates require one concrete bootable kernel image in the candidate plan.')
+            plan['bootTarget'] = targets[0] if targets else None
     result = {'state': 'ready', 'plan': plan, 'digest': digest(plan),
               'rebootRequired': Path('/var/run/reboot-required').exists(),
               'message': 'Preview ready. Package indexes refreshed; no packages installed.'}
@@ -311,11 +352,15 @@ def worker(directory, expected_digest):
             review = json.loads((directory / 'preview.json').read_text())
             validate_plan(review, expected_digest)
             preflight()
+            kernel = review['plan'].get('kernel') is True
+            if kernel:
+                kernel_preflight()
             # Keep the APT frontend lock from revalidation through commit. Nested
             # python-apt SystemLock instances are reference counted by libapt.
             with apt_pkg.SystemLock():
                 cache = apt.Cache()
-                if changes(cache) != review['plan']['packages']:
+                proposed = kernel_changes(cache, set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())) if kernel else changes(cache)
+                if proposed != review['plan']['packages']:
                     raise RuntimeError('Package state changed since preview. No packages installed; preview again.')
                 space_for(cache)
                 apt_pkg.config.clear('Dpkg::Options')
@@ -340,7 +385,7 @@ def worker(directory, expected_digest):
             if audit or new_failures:
                 raise RuntimeError('Post-update checks failed: ' + audit + ' ' + ', '.join(new_failures))
             write_json(directory / 'result.json', {
-                'state': 'successful', 'rebootRequired': Path('/var/run/reboot-required').exists(),
+                'state': 'successful', 'rebootRequired': kernel or Path('/var/run/reboot-required').exists(),
                 'message': 'Approved versions installed; package database and failed-service checks passed. Application health is not checked.'})
     except Exception as error:
         write_json(directory / 'result.json', {
@@ -354,18 +399,18 @@ def main():
     if os.geteuid() != 0:
         raise RuntimeError('Root or passwordless sudo is required.')
     action, identifier = sys.argv[1:3]
-    if str(uuid.UUID(identifier)) != identifier or action not in {'preview', 'apply', 'status', 'worker'}:
+    if str(uuid.UUID(identifier)) != identifier or action not in {'preview', 'kernel-preview', 'apply', 'status', 'worker'}:
         raise RuntimeError('Invalid package-update request.')
     private_directory(ROOT)
     directory = ROOT / identifier
-    if action == 'preview':
+    if action in {'preview', 'kernel-preview'}:
         directory.mkdir(mode=0o700)  # Never overwrite an existing approved plan.
     private_directory(directory)
     # APT progress goes to a root-owned log, leaving stdout as a JSON protocol.
     with (directory / 'operation.log').open('a', buffering=1) as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
         try:
-            if action == 'preview':
-                result = preview(directory)
+            if action in {'preview', 'kernel-preview'}:
+                result = preview(directory, action == 'kernel-preview')
             elif action == 'apply':
                 result = launch(directory, identifier, sys.argv[3])
             elif action == 'worker':

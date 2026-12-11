@@ -9,6 +9,8 @@ export type DeferredReason = 'held' | 'protected' | 'phased' | 'dependencies';
 export interface BatchPolicy { size: number; failureLimit: number }
 
 export interface PackagePlan {
+  bootFreeMiB?: number | null;
+  bootTarget?: string | null;
   os: string;
   createdAt: number;
   packages: { name: string; fromVersion: string; toVersion: string }[];
@@ -19,6 +21,7 @@ export interface PackagePlan {
   applicationBaseline?: 'passed';
 }
 export interface PackageRun {
+  kernel?: boolean;
   id: string;
   targetLabel: string;
   phase: 'preview' | 'review' | 'apply' | 'canary-review' | 'paused' | 'finished';
@@ -41,7 +44,7 @@ export interface PackageRun {
 }
 @Injectable({ providedIn: 'root' })
 export class PackageUpdatesService {
-  preview(targets: AutomationTargets) { return invoke<PackageRun>('preview_packages', { targets }); }
+  preview(targets: AutomationTargets, kernel = false) { return invoke<PackageRun>('preview_packages', kernel ? { targets, kernel } : { targets }); }
   latest() { return invoke<PackageRun | null>('latest_packages'); }
   apply(runId: string, window?: MaintenanceWindow, canaryHostId?: string, batchPolicy?: BatchPolicy) {
     return invoke<PackageRun>('apply_packages', { runId, ...(window ? { window } : {}), ...(canaryHostId ? { canaryHostId } : {}), ...(batchPolicy ? { batchPolicy } : {}) });
