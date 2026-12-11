@@ -34,7 +34,8 @@ export class Packages implements OnInit {
   readonly failureLimit = signal(1);
   readonly reviewedBatches = computed(() => {
     const remaining = this.run()?.results.filter(result => result.state === 'ready') ?? [];
-    const size = this.batchSize();
+    const run = this.run();
+    const size = run?.phase === 'paused' ? run.batchPolicy?.size ?? 1 : this.batchSize();
     return Array.from({ length: Math.ceil(remaining.length / size) }, (_, index) =>
       remaining.slice(index * size, (index + 1) * size));
   });
@@ -42,6 +43,11 @@ export class Packages implements OnInit {
   readonly targetsError = signal('');
   readonly pollError = signal('');
   readonly unresolved = computed(() => this.run()?.results.some(r => ['launching', 'running', 'unknown'].includes(r.state)) ?? false);
+  readonly canPause = computed(() => {
+    const run = this.run();
+    return !!run?.active && run.phase === 'apply' &&
+      (!run.canaryHostId || run.results.some(result => result.host.id === run.canaryHostId && result.state === 'successful'));
+  });
   readonly packageCount = computed(() => this.run()?.results.reduce((count, r) => count + (r.plan?.packages.length ?? 0), 0) ?? 0);
   readonly deferredCount = computed(() => this.run()?.results.reduce((count, r) => count + (r.plan?.deferred.length ?? 0), 0) ?? 0);
   readonly deferredHelp: Record<DeferredReason, { label: string; action: string }> = {
@@ -70,9 +76,11 @@ export class Packages implements OnInit {
   readonly canApply = computed(() => {
     const run = this.run();
     return this.desktop && !this.pending() && !this.pollError() && !!run && !run.active &&
-      ['review', 'canary-review'].includes(run.phase)
+      ['review', 'canary-review', 'paused'].includes(run.phase)
+      && run.results.some(result => result.state === 'ready')
       && run.results.every(result => result.state === 'ready' || (run.phase === 'canary-review' &&
-        result.host.id === run.canaryHostId && result.state === 'successful')) && this.packageCount() > 0;
+        result.host.id === run.canaryHostId && result.state === 'successful') ||
+        (run.phase === 'paused' && ['successful', 'failed'].includes(result.state))) && this.packageCount() > 0;
   });
   readonly labels: Record<PackageRun['results'][number]['state'], string> = {
     waiting: 'Inspecting', ready: 'Ready for review', launching: 'Starting', running: 'Updating',
@@ -131,7 +139,7 @@ export class Packages implements OnInit {
     if (!run || !this.canApply() || window === undefined) return;
     const canary = run.phase === 'review' ? this.canaryHostId() || undefined : undefined;
     const size = this.batchSize();
-    const batch = !canary && size > 1 ? { size, failureLimit: this.failureLimit() } : undefined;
+    const batch = run.phase !== 'paused' && !canary && size > 1 ? { size, failureLimit: this.failureLimit() } : undefined;
     await this.perform(() => batch ? this.service.apply(run.id, window ?? undefined, canary, batch)
       : window || canary ? this.service.apply(run.id, window ?? undefined, canary)
       : this.service.apply(run.id));
@@ -149,6 +157,11 @@ export class Packages implements OnInit {
     const run = this.run();
     if (!run || !this.desktop || this.pending() || !run.active) return;
     await this.perform(async () => { await this.service.stop(run.id); return { ...run, stopRequested: true }; });
+  }
+  async pause() {
+    const run = this.run();
+    if (!run || !this.canPause() || this.pending()) return;
+    await this.perform(async () => { await this.service.pause(run.id); return { ...run, pauseRequested: true }; });
   }
   private async perform(operation: () => Promise<PackageRun>) {
     this.pending.set(true); this.error.set('');

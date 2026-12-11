@@ -91,6 +91,8 @@ pub struct Run {
     pub phase: String,
     pub active: bool,
     pub stop_requested: bool,
+    #[serde(default)]
+    pub pause_requested: bool,
     pub results: Vec<HostResult>,
 }
 impl Run {
@@ -261,6 +263,7 @@ impl Packages {
             phase: "preview".into(),
             active: true,
             stop_requested: false,
+            pause_requested: false,
             results: hosts
                 .into_iter()
                 .map(|host| HostResult {
@@ -304,12 +307,14 @@ impl Packages {
             return Err("Application is closing.".into());
         }
         let run = session.run.as_mut().ok_or("Preview packages first.")?;
-        let continuing = run.phase == "canary-review";
+        let paused = run.phase == "paused";
+        let continuing = run.phase == "canary-review" || paused;
         if run.id != id
             || run.active
             || (!continuing && run.phase != "review")
             || run.results.iter().any(|r| {
                 r.state != "ready"
+                    && !(paused && matches!(r.state.as_str(), "successful" | "failed"))
                     && !(continuing
                         && run.canary_host_id.as_deref() == Some(r.host.id.as_str())
                         && r.state == "successful")
@@ -333,6 +338,11 @@ impl Packages {
                 return Err("Choose one canary from a review with at least two hosts.".into());
             }
         }
+        let batch_policy = if paused {
+            run.batch_policy
+        } else {
+            batch_policy
+        };
         if let Some(policy) = batch_policy {
             policy.validate()?;
             let targets: Vec<_> = run
@@ -354,7 +364,7 @@ impl Packages {
             }
         }
         for result in &run.results {
-            if result.state == "successful" {
+            if result.state != "ready" {
                 continue;
             }
             let current = store.get(&result.host.id)?;
@@ -386,6 +396,7 @@ impl Packages {
         run.phase = "apply".into();
         run.active = true;
         run.stop_requested = false;
+        run.pause_requested = false;
         save(&store.directory, run)?;
         let accepted = run.clone();
         let mode = if !continuing && accepted.canary_host_id.is_some() {
@@ -423,6 +434,28 @@ impl Packages {
             return Err("Run changed.".into());
         }
         run.stop_requested = true;
+        save(&store.directory, run)
+    }
+    pub fn pause(&self, store: &Store, id: &str) -> Result<()> {
+        let mut session = self
+            .session
+            .lock()
+            .map_err(|_| "Package updates unavailable.")?;
+        initialize(&mut session, &store.directory)?;
+        let run = session.run.as_mut().ok_or("No package run exists.")?;
+        if run.id != id
+            || !run.active
+            || run.phase != "apply"
+            || run.stop_requested
+            || run.canary_host_id.as_ref().is_some_and(|id| {
+                !run.results
+                    .iter()
+                    .any(|result| &result.host.id == id && result.state == "successful")
+            })
+        {
+            return Err("Only an active package rollout can be paused.".into());
+        }
+        run.pause_requested = true;
         save(&store.directory, run)
     }
     pub fn shutdown(&self) {
@@ -473,7 +506,9 @@ impl Packages {
                     run.active = false;
                     let canary_passed = mode == "canary" && !run.stop_requested && run.results.iter().any(|result|
                         run.canary_host_id.as_deref() == Some(result.host.id.as_str()) && result.state == "successful");
-                    if mode == "apply" || (mode == "canary" && !canary_passed) {
+                    let paused = mode == "apply" && run.pause_requested && !run.stop_requested && !run.unresolved()
+                        && run.results.iter().any(|result| result.state == "ready");
+                    if (mode == "apply" && !paused) || (mode == "canary" && !canary_passed) {
                         for result in &mut run.results {
                             if result.state == "ready" {
                                 result.state = "skipped".into();
@@ -482,7 +517,9 @@ impl Packages {
                         }
                     }
                     run.phase =
-                        if canary_passed {
+                        if paused {
+                            "paused"
+                        } else if canary_passed {
                             "canary-review"
                         } else if mode == "preview" && run.results.iter().all(|r| r.state == "ready") {
                             "review"
@@ -544,7 +581,7 @@ fn execute_batches(
                 break;
             }
             let run = session.run.as_mut().ok_or("No run.")?;
-            if run.stop_requested {
+            if run.stop_requested || run.pause_requested {
                 break;
             }
             if let Some(window) = &snapshot.window {
@@ -637,7 +674,7 @@ where
     for (index, original) in snapshot.results.iter().enumerate() {
         if (mode == "canary"
             && snapshot.canary_host_id.as_deref() != Some(original.host.id.as_str()))
-            || (mode == "apply" && original.state == "successful")
+            || (mode == "apply" && original.state != "ready")
         {
             continue;
         }
@@ -657,6 +694,9 @@ where
                 run.results[index].message = "Not started; rollout stopped.".into();
                 save(directory, run)?;
                 continue;
+            }
+            if mode == "apply" && run.pause_requested {
+                break;
             }
             if let Some(window) = &snapshot.window {
                 if let Err(error) = window.check_dispatch(remote_mode == "apply") {
@@ -1020,6 +1060,7 @@ mod tests {
             phase: "apply".into(),
             active: true,
             stop_requested: false,
+            pause_requested: false,
             results: (1..=2)
                 .map(|i| HostResult {
                     health_outcomes: Default::default(),
@@ -1056,6 +1097,53 @@ mod tests {
                 .collect(),
         }
     }
+    #[test]
+    fn pause_keeps_unstarted_hosts_ready_and_resume_skips_completed_hosts() {
+        let directory = test_directory();
+        let env = Environment {
+            home: directory.path().to_owned(),
+            agent_socket: None,
+        };
+        let run = fixture();
+        let shared = Arc::new(Mutex::new(Session {
+            run: Some(run),
+            ..Session::default()
+        }));
+        let mut dispatched = Vec::new();
+        execute(
+            &shared,
+            directory.path(),
+            &env,
+            "apply",
+            |host, _, _, _, _| {
+                dispatched.push(host.settings.name.clone());
+                shared.lock().unwrap().run.as_mut().unwrap().pause_requested = true;
+                Ok(serde_json::json!({"state": "successful"}))
+            },
+        )
+        .unwrap();
+        {
+            let mut session = shared.lock().unwrap();
+            let run = session.run.as_mut().unwrap();
+            assert_eq!(run.results[0].state, "successful");
+            assert_eq!(run.results[1].state, "ready");
+            assert_eq!(dispatched, ["Host 1"]);
+            run.pause_requested = false;
+        }
+        execute(
+            &shared,
+            directory.path(),
+            &env,
+            "apply",
+            |host, _, _, _, _| {
+                dispatched.push(host.settings.name.clone());
+                Ok(serde_json::json!({"state": "successful"}))
+            },
+        )
+        .unwrap();
+        assert_eq!(dispatched, ["Host 1", "Host 2"]);
+    }
+
     #[test]
     fn rolling_batches_wait_for_all_active_hosts_and_honor_failure_limit() {
         let directory = test_directory();

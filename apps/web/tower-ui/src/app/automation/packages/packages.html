@@ -36,6 +36,9 @@
             <p role="status" class="mb-0 mt-1 text-sm text-[var(--tower-muted)]">{{ latest.active ? (latest.phase === 'preview' ? 'Inspecting hosts…' : 'Checking update progress…') : (emptyPreview() ? 'Preview complete · nothing to apply' : (latest.phase === 'review' ? 'Review your updates' : 'Latest results')) }}</p>
           </div>
           @if (latest.active && latest.phase !== 'finished') {
+            @if (canPause()) {
+              <button matButton (click)="pause()" [disabled]="pending() || latest.pauseRequested || latest.stopRequested">{{ latest.pauseRequested ? 'Pausing after active hosts' : 'Pause after active hosts' }}</button>
+            }
             <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after active hosts' : 'Stop after active hosts' }}</button>
           }
           @if (unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh remote status</button> }
@@ -111,7 +114,7 @@
             </li>
           }
         </ul>
-        @if ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review') {
+        @if ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review' || latest.phase === 'paused') {
           <footer class="border-t border-[var(--tower-border)] bg-slate-50 p-5">
             <p class="mt-0 text-sm">Updates may restart services. Existing configuration files are retained. No package removals, new packages, release upgrades, or automatic reboots. Kernel and common boot packages are deferred.</p>
             <p class="text-xs text-[var(--tower-muted)]">Previews expire after 15 minutes and are checked again before installation.</p>
@@ -129,7 +132,14 @@
             @if (latest.phase === 'canary-review') {
               <p role="status">Canary verified. Review the result and approve the remaining hosts to continue.</p>
             }
-            @if ((latest.phase === 'canary-review' || !canaryHostId()) && latest.results.length > 1) {
+            @if (latest.phase === 'paused') {
+              <p role="status">Rollout paused. Review the remaining hosts before resuming.</p>
+              <ol class="mb-0 grid gap-1 pl-5 text-xs" aria-label="Remaining batches">
+                @for (batch of reviewedBatches(); track $index) {
+                  <li>@for (result of batch; track result.host.id) { {{ result.host.settings.name }}{{ $last ? '' : ', ' }} }</li>
+                }
+              </ol>
+            } @else if ((latest.phase === 'canary-review' || !canaryHostId()) && latest.results.length > 1) {
               <fieldset class="my-4 rounded-md border border-[var(--tower-border)] p-3" [disabled]="pending()">
                 <legend class="px-1 text-sm font-medium">Rollout batches</legend>
                 <label class="block text-sm">Concurrent hosts
@@ -159,7 +169,8 @@
               </fieldset>
             }
             <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">
-              @if (latest.phase === 'canary-review') { Approve remaining hosts }
+              @if (latest.phase === 'paused') { Resume reviewed rollout }
+              @else if (latest.phase === 'canary-review') { Approve remaining hosts }
               @else if (canaryHostId()) { Apply to canary host }
               @else { Apply reviewed updates to {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }} }
             </button>

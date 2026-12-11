@@ -21,11 +21,12 @@ export interface PackagePlan {
 export interface PackageRun {
   id: string;
   targetLabel: string;
-  phase: 'preview' | 'review' | 'apply' | 'canary-review' | 'finished';
+  phase: 'preview' | 'review' | 'apply' | 'canary-review' | 'paused' | 'finished';
   canaryHostId?: string;
   batchPolicy?: BatchPolicy;
   active: boolean;
   stopRequested: boolean;
+  pauseRequested?: boolean;
   results: {
     healthOutcomes?: HealthOutcomes;
     host: Host;
@@ -46,4 +47,5 @@ export class PackageUpdatesService {
   }
   refresh(runId: string) { return invoke<PackageRun>('refresh_packages', { runId }); }
   stop(runId: string) { return invoke<void>('stop_packages', { runId }); }
+  pause(runId: string) { return invoke<void>('pause_packages', { runId }); }
 }

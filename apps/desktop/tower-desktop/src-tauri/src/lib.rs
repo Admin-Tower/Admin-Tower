@@ -77,6 +77,7 @@ pub fn run() {
         commands::apply_packages,
         commands::refresh_packages,
         commands::stop_packages,
+        commands::pause_packages,
         commands::preview_reboots,
         commands::latest_reboots,
         commands::apply_reboots,

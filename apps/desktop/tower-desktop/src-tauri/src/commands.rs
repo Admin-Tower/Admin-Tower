@@ -602,6 +602,13 @@ pub async fn stop_packages(state: State<'_, Arc<Backend>>, run_id: String) -> Re
     })
     .await
 }
+#[tauri::command]
+pub async fn pause_packages(state: State<'_, Arc<Backend>>, run_id: String) -> Result<()> {
+    blocking(state.inner().clone(), move |b| {
+        b.packages.pause(&b.store, &run_id)
+    })
+    .await
+}
 
 impl Backend {
     fn ensure_release_upgrade_idle(&self, targets: &[Host]) -> Result<()> {
