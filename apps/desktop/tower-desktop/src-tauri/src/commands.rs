@@ -37,9 +37,10 @@ pub async fn start_release_upgrade(
             &host_revision,
             &current,
             &target,
-            || {
-                backend.ensure_packages_idle()?;
-                backend.ensure_reboots_idle()
+            |host| {
+                let targets = std::slice::from_ref(host);
+                backend.ensure_packages_idle(targets)?;
+                backend.ensure_reboots_idle(targets)
             },
         )
     })
@@ -87,7 +88,9 @@ pub async fn check_upgrade_readiness(
     let backend = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         static READINESS: Mutex<()> = Mutex::new(());
-        let _guard = READINESS.try_lock().map_err(|_| "An upgrade readiness check is already running.")?;
+        let _guard = READINESS
+            .try_lock()
+            .map_err(|_| "An upgrade readiness check is already running.")?;
         let (_, hosts) = backend.store.automation_snapshot(&targets)?;
         if hosts.len() > 32 {
             return Err("Select up to 32 hosts for an upgrade readiness check.".into());
@@ -96,9 +99,12 @@ pub async fn check_upgrade_readiness(
         for batch in hosts.chunks(4) {
             std::thread::scope(|scope| {
                 let environment = &backend.environment;
-                let jobs: Vec<_> = batch.iter().map(|host| {
-                    scope.spawn(move || crate::upgrade_readiness::assess(host, environment))
-                }).collect();
+                let jobs: Vec<_> = batch
+                    .iter()
+                    .map(|host| {
+                        scope.spawn(move || crate::upgrade_readiness::assess(host, environment))
+                    })
+                    .collect();
                 for job in jobs {
                     results.push(job.join().map_err(|_| "Upgrade readiness worker failed.")?);
                 }
@@ -417,9 +423,11 @@ pub async fn preview_packages(
     targets: crate::inventory::AutomationTargets,
 ) -> Result<crate::packages::Run> {
     blocking(state.inner().clone(), move |b| {
-        let _upgrade_guard = b.ensure_release_upgrade_idle()?;
-        b.ensure_reboots_idle()?;
-        b.packages.preview(&b.store, &b.environment, &targets)
+        let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
+        let (label, hosts) = b.store.automation_snapshot(&targets)?;
+        b.ensure_release_upgrade_idle(&hosts)?;
+        b.ensure_reboots_idle(&hosts)?;
+        b.packages.preview(&b.store, &b.environment, label, hosts)
     })
     .await
 }
@@ -435,8 +443,12 @@ pub async fn apply_packages(
     run_id: String,
 ) -> Result<crate::packages::Run> {
     blocking(state.inner().clone(), move |b| {
-        let _upgrade_guard = b.ensure_release_upgrade_idle()?;
-        b.ensure_reboots_idle()?;
+        let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
+        if let Some(run) = b.packages.latest(&b.store)?.filter(|run| run.id == run_id) {
+            let hosts: Vec<_> = run.results.into_iter().map(|result| result.host).collect();
+            b.ensure_release_upgrade_idle(&hosts)?;
+            b.ensure_reboots_idle(&hosts)?;
+        }
         b.packages.apply(&b.store, &b.environment, &run_id)
     })
     .await
@@ -460,32 +472,33 @@ pub async fn stop_packages(state: State<'_, Arc<Backend>>, run_id: String) -> Re
 }
 
 impl Backend {
-    fn ensure_release_upgrade_idle(&self) -> Result<std::fs::File> {
-        let guard = crate::release_upgrades::lock(&self.store)?;
-        if crate::release_upgrades::latest(&self.store)?.is_some_and(|run| !run.terminal()) {
+    fn ensure_release_upgrade_idle(&self, targets: &[Host]) -> Result<()> {
+        if crate::release_upgrades::latest(&self.store)?
+            .is_some_and(|run| run.conflicts_with(targets))
+        {
             return Err(
                 "A release upgrade is active or unconfirmed. Refresh its status before maintenance."
                     .into(),
             );
         }
-        Ok(guard)
+        Ok(())
     }
 
-    fn ensure_reboots_idle(&self) -> Result<()> {
+    fn ensure_reboots_idle(&self, targets: &[Host]) -> Result<()> {
         if self
             .reboots
             .latest(&self.store)?
-            .is_some_and(|run| run.active || run.unresolved())
+            .is_some_and(|run| run.conflicts_with(targets))
         {
             return Err("A reboot is active or unconfirmed. Refresh reboot status before package maintenance.".into());
         }
         Ok(())
     }
-    fn ensure_packages_idle(&self) -> Result<()> {
+    fn ensure_packages_idle(&self, targets: &[Host]) -> Result<()> {
         if self
             .packages
             .latest(&self.store)?
-            .is_some_and(|run| run.active || run.unresolved())
+            .is_some_and(|run| run.conflicts_with(targets))
         {
             return Err(
                 "Package maintenance is active or unconfirmed. Resolve it before rebooting.".into(),
@@ -500,9 +513,11 @@ pub async fn preview_reboots(
     targets: crate::inventory::AutomationTargets,
 ) -> Result<crate::reboots::Run> {
     blocking(state.inner().clone(), move |b| {
-        let _upgrade_guard = b.ensure_release_upgrade_idle()?;
-        b.ensure_packages_idle()?;
-        b.reboots.preview(&b.store, &b.environment, &targets)
+        let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
+        let (label, hosts) = b.store.automation_snapshot(&targets)?;
+        b.ensure_release_upgrade_idle(&hosts)?;
+        b.ensure_packages_idle(&hosts)?;
+        b.reboots.preview(&b.store, &b.environment, label, hosts)
     })
     .await
 }
@@ -516,8 +531,12 @@ pub async fn apply_reboots(
     run_id: String,
 ) -> Result<crate::reboots::Run> {
     blocking(state.inner().clone(), move |b| {
-        let _upgrade_guard = b.ensure_release_upgrade_idle()?;
-        b.ensure_packages_idle()?;
+        let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
+        if let Some(run) = b.reboots.latest(&b.store)?.filter(|run| run.id == run_id) {
+            let hosts: Vec<_> = run.results.into_iter().map(|result| result.host).collect();
+            b.ensure_release_upgrade_idle(&hosts)?;
+            b.ensure_packages_idle(&hosts)?;
+        }
         b.reboots.apply(&b.store, &b.environment, &run_id)
     })
     .await
@@ -588,6 +607,13 @@ mod maintenance_tests {
                 file.write_all(&serde_json::to_vec(&record).unwrap())
                     .unwrap();
                 file.persist(store.directory.join(journal)).unwrap();
+                let mut same_endpoint = host.clone();
+                same_endpoint.id = uuid::Uuid::new_v4().to_string();
+                same_endpoint.settings.username = "ubuntu".into();
+                let mut other_port = host.clone();
+                other_port.settings.port = 2222;
+                let mut other_endpoint = host;
+                other_endpoint.settings.address = "192.0.2.2".into();
                 let backend = Backend {
                     store,
                     environment: Environment {
@@ -601,11 +627,13 @@ mod maintenance_tests {
                     reboots: Default::default(),
                     port_scans: Default::default(),
                 };
-                let error = match journal {
-                    "package-updates.json" => backend.ensure_packages_idle().unwrap_err(),
-                    "reboots.json" => backend.ensure_reboots_idle().unwrap_err(),
-                    _ => backend.ensure_release_upgrade_idle().unwrap_err(),
+                let check = |targets: &[Host]| match journal {
+                    "package-updates.json" => backend.ensure_packages_idle(targets),
+                    "reboots.json" => backend.ensure_reboots_idle(targets),
+                    _ => backend.ensure_release_upgrade_idle(targets),
                 };
+                check(&[other_endpoint.clone(), other_port]).unwrap();
+                let error = check(&[other_endpoint, same_endpoint]).unwrap_err();
                 assert!(error.contains("active or unconfirmed"), "{error}");
             }
         }

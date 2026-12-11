@@ -2,7 +2,7 @@
 use crate::ansible::invoke;
 use crate::{
     automation,
-    inventory::{self, AutomationTargets, Host, Result, Store},
+    inventory::{self, Host, Result, Store},
     ssh::{self, Environment},
 };
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,14 @@ pub struct Run {
     pub results: Vec<HostResult>,
 }
 impl Run {
+    pub(crate) fn conflicts_with(&self, targets: &[Host]) -> bool {
+        self.results.iter().any(|result| {
+            let reserved = matches!(result.state.as_str(), "launching" | "running" | "unknown")
+                || (self.active && (result.state == "waiting" || result.state == "ready"));
+            reserved && result.host.shares_endpoint_with(targets)
+        })
+    }
+
     pub(crate) fn unresolved(&self) -> bool {
         self.results
             .iter()
@@ -174,7 +182,8 @@ impl Reboots {
         &self,
         store: &Store,
         env: &Environment,
-        targets: &AutomationTargets,
+        target_label: String,
+        hosts: Vec<Host>,
     ) -> Result<Run> {
         let mut session = self.session.lock().map_err(|_| "Reboots unavailable.")?;
         initialize(&mut session, &store.directory)?;
@@ -186,7 +195,6 @@ impl Reboots {
         {
             return Err("A reboot is active or unconfirmed. Refresh its status first.".into());
         }
-        let (target_label, hosts) = store.automation_snapshot(targets)?;
         let run = Run {
             id: uuid::Uuid::new_v4().to_string(),
             target_label,
@@ -669,14 +677,7 @@ mod tests {
             agent_socket: None,
         };
         assert!(reboots
-            .preview(
-                &store,
-                &env,
-                &AutomationTargets {
-                    host_ids: vec![],
-                    group_ids: vec![]
-                }
-            )
+            .preview(&store, &env, String::new(), Vec::new(),)
             .unwrap_err()
             .contains("unconfirmed"));
         let recovered = reboots.latest(&store).unwrap().unwrap();

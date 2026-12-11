@@ -41,6 +41,26 @@ pub struct Host {
     pub settings: HostInput,
 }
 
+impl Host {
+    pub(crate) fn shares_endpoint_with(&self, targets: &[Host]) -> bool {
+        targets.iter().any(|target| {
+            if self.settings.port != target.settings.port {
+                return false;
+            }
+            match (
+                self.settings.address.parse::<IpAddr>(),
+                target.settings.address.parse::<IpAddr>(),
+            ) {
+                (Ok(left), Ok(right)) => left.to_canonical() == right.to_canonical(),
+                _ => self
+                    .settings
+                    .address
+                    .eq_ignore_ascii_case(&target.settings.address),
+            }
+        })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Group {

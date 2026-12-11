@@ -49,8 +49,24 @@ fn journal(store: &Store) -> PathBuf {
 }
 
 pub(crate) fn lock(store: &Store) -> Result<File> {
+    journal_lock(
+        store,
+        "release-upgrade.lock",
+        "Another release upgrade request is processing. Try refreshing shortly.",
+    )
+}
+
+pub(crate) fn maintenance_lock(store: &Store) -> Result<File> {
+    journal_lock(
+        store,
+        "maintenance-dispatch.lock",
+        "Another maintenance request is being submitted. Try again shortly.",
+    )
+}
+
+fn journal_lock(store: &Store, name: &str, busy: &str) -> Result<File> {
     inventory::private_dir(&store.directory)?;
-    let path = store.directory.join("release-upgrade.lock");
+    let path = store.directory.join(name);
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -63,9 +79,7 @@ pub(crate) fn lock(store: &Store) -> Result<File> {
     inventory::protected_file(&path, true)?;
     // SAFETY: the owned descriptor holds the lock until it is dropped.
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(
-            "Another release upgrade request is processing. Try refreshing shortly.".into(),
-        );
+        return Err(busy.into());
     }
     Ok(file)
 }
@@ -106,6 +120,10 @@ pub fn latest(store: &Store) -> Result<Option<Run>> {
 }
 
 impl Run {
+    pub(crate) fn conflicts_with(&self, targets: &[Host]) -> bool {
+        !self.terminal() && self.host.shares_endpoint_with(targets)
+    }
+
     pub(crate) fn terminal(&self) -> bool {
         matches!(self.state.as_str(), "successful" | "restored")
             || (self.state == "failed" && !self.recovery_required)
@@ -205,8 +223,24 @@ impl Run {
                     }
                 }
             }
-            Err(_) => {
+            Err(error) => {
                 self.connection_lost = true;
+                let diagnostic = error.to_ascii_lowercase();
+                self.message = if diagnostic.contains("permission denied (")
+                    || diagnostic.contains("authentication failed")
+                    || diagnostic.contains("no supported authentication methods")
+                    || diagnostic.contains("too many authentication failures")
+                {
+                    "SSH authentication was rejected. Check the saved username, key or agent identity, then refresh status."
+                } else if diagnostic.contains("host key verification failed")
+                    || diagnostic.contains("remote host identification has changed")
+                {
+                    "SSH could not verify the host key. Verify the host key through the recovery console, then refresh status."
+                } else if diagnostic.contains("timed out") {
+                    "The upgrade status request timed out. Check network connectivity and whether the host is rebooting, then refresh status."
+                } else {
+                    "The upgrade status could not be confirmed. Check SSH connectivity or the recovery console, then refresh status."
+                }.into();
             }
         }
         Ok(())
@@ -228,10 +262,9 @@ pub fn start(
     host_revision: &str,
     current: &str,
     target: &str,
-    check_maintenance: impl FnOnce() -> Result<()>,
+    check_maintenance: impl Fn(&Host) -> Result<()>,
 ) -> Result<Run> {
     let _guard = lock(store)?;
-    check_maintenance()?;
     let previous = latest(store)?;
     if previous.as_ref().is_some_and(|run| !run.terminal()) {
         return Err("An upgrade is unresolved. Refresh its status before starting another.".into());
@@ -240,6 +273,7 @@ pub fn start(
     if crate::upgrade_readiness::host_revision(&host) != host_revision {
         return Err("The saved host changed. Check readiness again.".into());
     }
+    check_maintenance(&host)?;
     let assessment = crate::upgrade_readiness::assess(&host, env);
     if !assessment.matches_review(current, target) {
         return Err(assessment.review_failure());
@@ -270,7 +304,11 @@ pub fn start(
     run.machine_id = Some(machine.into());
     run.last_response_at = Some(now());
     let path = journal(store);
-    save(&path, &run, previous.is_some())?;
+    {
+        let _dispatch = maintenance_lock(store)?;
+        check_maintenance(&run.host)?;
+        save(&path, &run, previous.is_some())?;
+    }
     match run.remote(env, "launch") {
         Ok(result) => {
             run.accept(result)?;
@@ -416,18 +454,22 @@ mod tests {
         let current = std::env::var("ADMIN_TOWER_UPGRADE_CURRENT").unwrap();
         let target = std::env::var("ADMIN_TOWER_UPGRADE_EXPECT_TARGET").unwrap();
         let revision = crate::upgrade_readiness::host_revision(&host);
-        let run = start(&store, &env, &host.id, &revision, &current, &target, || {
+        let run = start(&store, &env, &host.id, &revision, &current, &target, |_| {
             Ok(())
         })
         .unwrap();
         println!("{}: {}", run.id, run.message);
         assert_eq!(run.state, "upgrading");
-        assert!(
-            start(&store, &env, &host.id, &revision, &current, &target, || Ok(
-                ()
-            ))
-            .is_err()
-        );
+        assert!(start(
+            &store,
+            &env,
+            &host.id,
+            &revision,
+            &current,
+            &target,
+            |_| Ok(())
+        )
+        .is_err());
         let mut saw_logs = false;
         for _ in 0..180 {
             std::thread::sleep(Duration::from_secs(5));
@@ -441,5 +483,45 @@ mod tests {
             }
         }
         panic!("No terminal upgrade outcome was observed");
+    }
+
+    #[test]
+    fn upgrade_status_distinguishes_timeout_authentication_and_missing_record() {
+        let mut run: Run = serde_json::from_value(json!({
+            "id": uuid::Uuid::new_v4().to_string(),
+            "host": {"id": uuid::Uuid::new_v4().to_string(), "settings": {
+                "name": "Ubuntu", "address": "192.0.2.1", "username": "ubuntu", "port": 22,
+                "authentication": {"kind": "keyFile", "filename": "test"}
+            }},
+            "current": "Ubuntu 24.04.5 LTS", "target": "26.04.1 LTS", "approvedAt": 0,
+            "state": "upgrading", "message": "", "lastResponseAt": 1
+        }))
+        .unwrap();
+        for (error, message, action) in [
+            (
+                "ssh: connect to host 192.0.2.1 port 22: Connection timed out",
+                "timed out",
+                "network connectivity",
+            ),
+            (
+                "ubuntu@192.0.2.1: Permission denied (publickey).",
+                "authentication was rejected",
+                "agent identity",
+            ),
+        ] {
+            run.accept_status(Err(error.into()), || unreachable!())
+                .unwrap();
+            assert!(run.connection_lost);
+            assert_eq!(run.last_response_at, Some(1));
+            assert!(run.message.contains(message) && run.message.contains(action));
+        }
+        run.accept_status(Ok(json!({
+                "state": "unknown",
+                "message": "The host has no record of this upgrade. Verify the original release before closing the run."
+            })), || unreachable!()).unwrap();
+        assert!(!run.connection_lost);
+        assert_eq!(run.state, "unknown");
+        assert!(run.last_response_at.unwrap() > 1);
+        assert!(run.message.contains("Verify the original release"));
     }
 }
