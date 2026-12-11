@@ -162,8 +162,12 @@ def main():
     if os.geteuid() != 0:
         raise RuntimeError('Root or passwordless sudo is required.')
     action, identifier = sys.argv[1:3]
-    if action not in {'preview', 'reboot', 'status'} or str(uuid.UUID(identifier)) != identifier:
+    if action not in {'preview', 'reboot', 'status', 'health'} or str(uuid.UUID(identifier)) != identifier:
         raise RuntimeError('Invalid reboot request.')
+    if action == 'health':
+        snapshot()
+        system_state = command(['/usr/bin/systemctl', 'is-system-running'], accepted=(0, 1))
+        return {'state': 'healthy' if system_state == 'running' else 'unhealthy'}
     if action == 'preview':
         with maintenance_locks():
             plan = snapshot()

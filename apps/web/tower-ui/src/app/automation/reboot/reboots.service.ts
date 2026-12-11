@@ -14,6 +14,7 @@ export interface RebootRun {
   id: string;
   targetLabel: string;
   phase: 'preview' | 'review' | 'apply' | 'finished';
+  minimumHealthy?: number;
   active: boolean;
   stopRequested: boolean;
   results: {
@@ -31,7 +32,9 @@ export interface RebootRun {
 export class RebootsService {
   preview(targets: AutomationTargets) { return invoke<RebootRun>('preview_reboots', { targets }); }
   latest() { return invoke<RebootRun | null>('latest_reboots'); }
-  apply(runId: string, window?: MaintenanceWindow) { return invoke<RebootRun>('apply_reboots', window ? { runId, window } : { runId }); }
+  apply(runId: string, window?: MaintenanceWindow, minimumHealthy?: number) {
+    return invoke<RebootRun>('apply_reboots', { runId, ...(window ? { window } : {}), ...(minimumHealthy ? { minimumHealthy } : {}) });
+  }
   refresh(runId: string) { return invoke<RebootRun>('refresh_reboots', { runId }); }
   stop(runId: string) { return invoke<void>('stop_reboots', { runId }); }
 }

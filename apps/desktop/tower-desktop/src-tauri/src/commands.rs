@@ -662,6 +662,7 @@ pub async fn apply_reboots(
     state: State<'_, Arc<Backend>>,
     run_id: String,
     window: Option<crate::maintenance_window::Window>,
+    minimum_healthy: Option<usize>,
 ) -> Result<crate::reboots::Run> {
     blocking(state.inner().clone(), move |b| {
         let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
@@ -670,7 +671,8 @@ pub async fn apply_reboots(
             b.ensure_release_upgrade_idle(&hosts)?;
             b.ensure_packages_idle(&hosts)?;
         }
-        b.reboots.apply(&b.store, &b.environment, &run_id, window)
+        b.reboots
+            .apply(&b.store, &b.environment, &run_id, window, minimum_healthy)
     })
     .await
 }

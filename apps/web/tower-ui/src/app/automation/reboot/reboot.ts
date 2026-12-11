@@ -94,6 +94,7 @@ export class Reboot implements OnInit {
     this.acknowledged.set(false);
     await this.perform(async () => {
       const run = await this.service.preview(targets);
+      this.minimumHealthy.set(1);
       if (id === null) this.selection.consume(targets);
       return run;
     });
@@ -103,7 +104,18 @@ export class Reboot implements OnInit {
     const window = this.maintenanceWindow();
     if (!run || !this.canApply() || window === undefined) return;
     this.acknowledged.set(false);
-    await this.perform(() => window ? this.service.apply(run.id, window) : this.service.apply(run.id));
+    const minimum = this.minimumHealthy();
+    if (run.results.length > 1) {
+      if (!Number.isInteger(minimum) || minimum < 1 || minimum >= run.results.length) return;
+      await this.perform(() => this.service.apply(run.id, window ?? undefined, minimum));
+    } else {
+      await this.perform(() => window ? this.service.apply(run.id, window) : this.service.apply(run.id));
+    }
+  }
+  readonly minimumHealthy = signal(1);
+  validMinimum(count: number) {
+    const minimum = this.minimumHealthy();
+    return count < 2 || (Number.isInteger(minimum) && minimum >= 1 && minimum < count);
   }
   async refresh() {
     const run = this.run();

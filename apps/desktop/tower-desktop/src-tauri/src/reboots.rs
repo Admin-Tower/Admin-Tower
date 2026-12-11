@@ -58,6 +58,8 @@ pub struct HostResult {
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) minimum_healthy: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) window: Option<crate::maintenance_window::Window>,
     pub id: String,
     pub target_label: String,
@@ -219,6 +221,7 @@ impl Reboots {
             }
         }
         let run = Run {
+            minimum_healthy: None,
             window: None,
             id: uuid::Uuid::new_v4().to_string(),
             target_label,
@@ -256,6 +259,7 @@ impl Reboots {
         env: &Environment,
         id: &str,
         window: Option<crate::maintenance_window::Window>,
+        minimum_healthy: Option<usize>,
     ) -> Result<Run> {
         let mut session = self.session.lock().map_err(|_| "Reboots unavailable.")?;
         initialize(&mut session, &store.directory)?;
@@ -270,6 +274,26 @@ impl Reboots {
         {
             return Err("A complete, successful preview is required.".into());
         }
+        let minimum_healthy = if run.results.len() > 1 {
+            let minimum = minimum_healthy.unwrap_or(1);
+            if !(1..run.results.len()).contains(&minimum) {
+                return Err(
+                    "The minimum healthy count must leave one selected host free to reboot.".into(),
+                );
+            }
+            if run.results.iter().enumerate().any(|(index, result)| {
+                run.results[..index].iter().any(|other| {
+                    result
+                        .host
+                        .shares_endpoint_with(std::slice::from_ref(&other.host))
+                })
+            }) {
+                return Err("Rolling reboots require distinct SSH endpoints.".into());
+            }
+            Some(minimum)
+        } else {
+            None
+        };
         for result in &run.results {
             let current = store.get(&result.host.id)?;
             if serde_json::to_value(&current).ok() != serde_json::to_value(&result.host).ok() {
@@ -288,6 +312,7 @@ impl Reboots {
             window.require_open()?;
         }
         run.window = window;
+        run.minimum_healthy = minimum_healthy;
         run.phase = "apply".into();
         run.active = true;
         run.stop_requested = false;
@@ -337,6 +362,13 @@ impl Reboots {
             .name("ubuntu-reboots".into())
             .spawn(move || {
                 let execution = execute(&shared, &directory, &env, mode, |host, env, action, id, boot_id| {
+                    if action == "health" {
+                        let health = remote(&shared, host, env, action, id, boot_id)?;
+                        if let Some(check) = &host.settings.maintenance_check {
+                            check.run(host, env)?;
+                        }
+                        return Ok(health);
+                    }
                     crate::maintenance_health::verify(host, env, action, || remote(&shared, host, env, action, id, boot_id))
                 });
                 let mut session = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -418,6 +450,33 @@ where
         {
             continue;
         }
+        let mut health_error = None;
+        if mode == "apply" && !halt {
+            if let Some(minimum) = snapshot.minimum_healthy {
+                let session = shared.lock().map_err(|_| "Run unavailable.")?;
+                let run = session.run.as_ref().ok_or("No run.")?;
+                if session.closing || run.stop_requested {
+                    break;
+                }
+                drop(session);
+                let healthy = snapshot
+                    .results
+                    .iter()
+                    .enumerate()
+                    .filter(|(peer, _)| *peer != index)
+                    .filter(|(_, peer)| {
+                        remote(&peer.host, env, "health", &snapshot.id, "")
+                            .is_ok_and(|value| value["state"] == "healthy")
+                    })
+                    .take(minimum)
+                    .count();
+                if healthy < minimum {
+                    health_error = Some(format!(
+                        "Required {minimum} healthy peer hosts before reboot. Verified {healthy}."
+                    ));
+                }
+            }
+        }
         {
             let mut session = shared.lock().map_err(|_| "Run unavailable.")?;
             if session.closing {
@@ -428,6 +487,13 @@ where
                 run.results[index].state = "skipped".into();
                 run.results[index].message = "Not started; rollout stopped.".into();
                 save(directory, run)?;
+                continue;
+            }
+            if let Some(error) = health_error {
+                run.results[index].state = "skipped".into();
+                run.results[index].message = error;
+                save(directory, run)?;
+                halt = true;
                 continue;
             }
             if let Some(window) = &snapshot.window {
@@ -523,10 +589,10 @@ fn remote(
     boot_id: &str,
 ) -> Result<Value> {
     inventory::validate_id(id)?;
-    if !matches!(action, "preview" | "apply" | "status") {
+    if !matches!(action, "preview" | "apply" | "status" | "health") {
         return Err("Invalid reboot action.".into());
     }
-    if action != "preview" {
+    if !matches!(action, "preview" | "health") {
         inventory::validate_id(boot_id)?;
     }
     let root = automation::private_root()?;
@@ -579,11 +645,7 @@ fn remote(
     }
     let script = root.path().join("ubuntu_reboot.py");
     fs::write(&script, HELPER).map_err(|e| e.to_string())?;
-    let probe = if action == "preview" {
-        "preview"
-    } else {
-        "status"
-    };
+    let probe = action;
     let args = json!({"cmd": format!("{} {probe} {id} {boot_id}", script.display()), "executable": "/usr/bin/python3"});
     let value = invoke(
         root.path(),
@@ -671,6 +733,7 @@ mod tests {
     }
     fn fixture() -> Run {
         Run {
+            minimum_healthy: None,
             window: None,
             id: uuid::Uuid::new_v4().to_string(),
             target_label: "Servers".into(),
@@ -714,6 +777,46 @@ mod tests {
                 .collect(),
         }
     }
+    #[test]
+    fn rolling_reboot_checks_peers_again_after_each_dispatch() {
+        let directory = test_directory();
+        let env = Environment {
+            home: directory.path().to_owned(),
+            agent_socket: None,
+        };
+        let mut run = fixture();
+        run.minimum_healthy = Some(1);
+        let shared = Arc::new(Mutex::new(Session {
+            run: Some(run),
+            ..Session::default()
+        }));
+        let mut calls = Vec::new();
+        execute(
+            &shared,
+            directory.path(),
+            &env,
+            "apply",
+            |host, _, mode, _, _| {
+                calls.push((host.settings.address.clone(), mode.to_owned()));
+                let state = match (mode, calls.len()) {
+                    ("health", 1) => "healthy",
+                    ("apply", 2) => "successful",
+                    ("health", 3) => "unhealthy",
+                    _ => panic!("Unexpected dispatch"),
+                };
+                Ok(json!({ "state": state }))
+            },
+        )
+        .unwrap();
+        let session = shared.lock().unwrap();
+        let results = &session.run.as_ref().unwrap().results;
+        assert_eq!(calls[0].0, results[1].host.settings.address);
+        assert_eq!(calls[2].0, results[0].host.settings.address);
+        assert_eq!(results[0].state, "successful");
+        assert_eq!(results[1].state, "skipped");
+        assert!(results[1].message.contains("Verified 0"));
+    }
+
     #[test]
     fn interrupted_launch_is_unknown_and_queued_hosts_never_resume() {
         let mut run = fixture();
@@ -870,7 +973,7 @@ mod tests {
             home: directory.path().to_owned(),
             agent_socket: None,
         };
-        assert!(reboots.apply(&store, &env, "anything", None).is_err());
+        assert!(reboots.apply(&store, &env, "anything", None, None).is_err());
         let mut run = fixture();
         run.phase = "review".into();
         run.active = false;
@@ -880,7 +983,7 @@ mod tests {
         let id = run.id.clone();
         reboots.session.lock().unwrap().run = Some(run);
         assert!(reboots
-            .apply(&store, &env, &id, None)
+            .apply(&store, &env, &id, None, None)
             .unwrap_err()
             .contains("expired"));
         assert!(!reboots.latest(&store).unwrap().unwrap().active);
