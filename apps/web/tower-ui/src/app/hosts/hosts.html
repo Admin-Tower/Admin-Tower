@@ -57,11 +57,12 @@
             @if (identities().keyError) { <p class="hint">{{ identities().keyError }}</p> }
           }
           <div class="form-grid my-3">
-            <label>Maintenance health check
-              <select [value]="checkKind()" (change)="checkKind.set($any($event.target).value)">
+            <div>
+              <label for="maintenance-health-kind">Maintenance health check</label>
+              <select id="maintenance-health-kind" [value]="checkKind()" (change)="checkKind.set($any($event.target).value)">
                 <option value="">None</option><option value="http">HTTP endpoint</option><option value="service">systemd service</option>
               </select>
-            </label>
+            </div>
             @if (checkKind()) {
               <mat-form-field appearance="outline">
                 <mat-label>{{ checkKind() === 'http' ? 'Health endpoint URL' : 'Service unit' }}</mat-label>

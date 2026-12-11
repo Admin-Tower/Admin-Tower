@@ -400,6 +400,7 @@ export class Hosts implements OnInit {
   }
 
   private queueSystemInfo(hosts: Host[]) {
+    this.healthClock.set(Date.now());
     hosts = hosts.filter(host => !this.activeSystemRequests.has(JSON.stringify([host.id, connectionKey(host)])));
     this.systemInfo.update(current => ({
       ...current,
@@ -440,6 +441,7 @@ export class Hosts implements OnInit {
       const value = (prefix: string) => system.output.split('\n').find(line => line.startsWith(prefix))?.slice(prefix.length).trim().replace(/^["']|["']$/g, '') ?? '';
       const name = value('PRETTY_NAME=') || [value('NAME='), value('VERSION_ID=')].filter(Boolean).join(' ');
       if (!name) throw new Error('The host did not report an OS name. Open Overview for details.');
+      this.healthClock.set(Date.now());
       this.systemInfo.update(info => ({ ...info, [host.id]: { ...pending, name, hostname: value('Hostname:'), kernel: value('Kernel:'), updatedAt: Date.now(), health: overview.health, pending: false, error: '' } }));
     } catch (error) {
       if (current()) this.systemInfo.update(info => ({ ...info, [host.id]: {

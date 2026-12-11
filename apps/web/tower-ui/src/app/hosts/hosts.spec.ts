@@ -59,7 +59,7 @@ describe('Hosts', () => {
   it('keeps stale health findings across a rename and invalidates them on connection changes', async () => {
     service.system.mockResolvedValue({
       ...overview,
-      health: { collectedAt: Math.floor(Date.now() / 1000) - 121,
+      health: { collectedAt: Math.floor(Date.now() / 1000) - 130,
         disk: { complete: true, low: [{ mount: '/', percent: 89 }] },
         failedServices: null, rebootRequired: false },
     });
