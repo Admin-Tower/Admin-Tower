@@ -7,7 +7,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { HostsService } from '../../hosts/hosts.service';
 import { InventorySelection } from '../../hosts/inventory-selection.service';
 import { AutomationService } from '../automation.service';
-import { PackageRun, PackageUpdatesService } from './package-updates.service';
+import { DeferredReason, PackageRun, PackageUpdatesService } from './package-updates.service';
 
 @Component({
   selector: 'tower-packages',
@@ -32,6 +32,12 @@ export class Packages implements OnInit {
   readonly unresolved = computed(() => this.run()?.results.some(r => ['launching', 'running', 'unknown'].includes(r.state)) ?? false);
   readonly packageCount = computed(() => this.run()?.results.reduce((count, r) => count + (r.plan?.packages.length ?? 0), 0) ?? 0);
   readonly deferredCount = computed(() => this.run()?.results.reduce((count, r) => count + (r.plan?.deferred.length ?? 0), 0) ?? 0);
+  readonly deferredHelp: Record<DeferredReason, { label: string; action: string }> = {
+    held: { label: 'Held', action: 'Review the package hold before lifting it.' },
+    protected: { label: 'Protected', action: 'Use a separate kernel, firmware, or boot maintenance window.' },
+    phased: { label: 'Phased rollout', action: 'Wait for Ubuntu to offer the update to this host, then preview again.' },
+    dependencies: { label: 'Dependency changes', action: 'Review the required dependency changes in a separate maintenance window.' },
+  };
   readonly emptyPreview = computed(() => {
     const run = this.run();
     return run?.phase === 'review' && !run.active && run.results.length > 0

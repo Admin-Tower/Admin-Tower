@@ -3,12 +3,16 @@ import { invoke } from '@tauri-apps/api/core';
 import { Host } from '../../hosts/hosts.service';
 import { AutomationTargets } from '../automation.service';
 
+export type DeferredReason = 'held' | 'protected' | 'phased' | 'dependencies';
+
 export interface PackagePlan {
   os: string;
   createdAt: number;
   packages: { name: string; fromVersion: string; toVersion: string }[];
   failedServices: string[];
   deferred: string[];
+  deferredReasons?: Record<string, DeferredReason>;
+  applicationBaseline?: 'passed';
 }
 export interface PackageRun {
   id: string;

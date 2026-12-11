@@ -45,6 +45,21 @@ class PackageTests(unittest.TestCase):
             self.assertTrue(helper.excluded(name), name)
         self.assertFalse(helper.excluded('curl:amd64'))
 
+    def test_deferred_reasons_explain_holds_protection_phasing_and_dependencies(self):
+        packages = [
+            SimpleNamespace(name=name, fullname=name + ':amd64', is_upgradable=upgradable,
+                            phasing_applied=phased, marked_upgrade=marked)
+            for name, upgradable, phased, marked in [
+                ('curl', True, True, False), ('linux-firmware', True, False, False),
+                ('libfoo', False, True, False), ('libbar', True, False, False),
+                ('wget', True, False, True),
+            ]
+        ]
+        self.assertEqual(helper.deferred_updates(packages, {'curl:amd64'}), {
+            'curl:amd64': 'held', 'linux-firmware:amd64': 'protected',
+            'libfoo:amd64': 'phased', 'libbar:amd64': 'dependencies',
+        })
+
     def test_plan_conflicts_are_distinguished_from_broken_installed_packages(self):
         cache = MagicMock(broken_count=0, dpkg_journal_dirty=False)
         cache.get_changes.return_value = []

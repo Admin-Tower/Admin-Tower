@@ -15,7 +15,7 @@ export interface RebootRun {
     message: string;
     logs: string;
     rebootRequired: boolean;
-    plan: { bootId: string; sshStartup?: string; os: string; createdAt: number; requestedBy: string[]; failedServices: string[] } | null;
+    plan: { bootId: string; sshStartup?: string; os: string; createdAt: number; requestedBy: string[]; failedServices: string[]; applicationBaseline?: 'passed' } | null;
   }[];
 }
 @Injectable({ providedIn: 'root' })

@@ -24,6 +24,8 @@ struct Report {
     issues: Vec<Issue>,
     #[serde(rename = "machineId")]
     machine_id: Option<String>,
+    #[serde(rename = "sshStartup")]
+    ssh_startup: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -36,6 +38,8 @@ pub struct Assessment {
     target: Option<String>,
     state: &'static str,
     issues: Vec<Issue>,
+    ssh_startup: Option<String>,
+    application_baseline: Option<&'static str>,
     #[serde(skip)]
     pub(crate) machine_id: Option<String>,
 }
@@ -118,6 +122,8 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
                 target: None,
                 state: "unknown",
                 machine_id: None,
+                ssh_startup: None,
+                application_baseline: None,
                 issues: vec![Issue {
                     severity: "unknown".into(),
                     message: "Could not collect upgrade readiness through Ansible.".into(),
@@ -128,6 +134,7 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
             };
         }
     };
+    let mut application_baseline = None;
     if report.ubuntu {
         if let Some(check) = &host.settings.maintenance_check {
             if let Err(error) = check.run(host, env) {
@@ -136,6 +143,8 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
                     message: format!("Application health baseline failed. {error}"),
                     next_step: "Restore the application and check readiness again.".into(),
                 });
+            } else {
+                application_baseline = Some("passed");
             }
         }
     }
@@ -148,6 +157,8 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
         target: report.target,
         issues: report.issues,
         machine_id: report.machine_id,
+        ssh_startup: report.ssh_startup,
+        application_baseline,
     }
 }
 
@@ -212,6 +223,7 @@ mod tests {
             target: None,
             issues: vec![],
             machine_id: Some("0123456789abcdef0123456789abcdef".into()),
+            ssh_startup: Some("ssh.socket".into()),
         };
         assert_eq!(state(&report), "unknown");
         report.target = Some("26.04 LTS".into());

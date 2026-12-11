@@ -109,13 +109,14 @@ def excluded(name):
     }
 
 
-def changes(cache):
+def changes(cache, held=None):
     import apt_pkg
     if cache.dpkg_journal_dirty:
         raise RuntimeError('The package database contains an unfinished transaction. No packages changed.')
     if cache.broken_count:
         raise RuntimeError('Installed packages have broken dependencies. No packages changed.')
-    held = set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())
+    if held is None:
+        held = set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())
     cache.upgrade(dist_upgrade=False)
     for package in cache.get_changes():
         if excluded(package.name) or package.name in held or package.fullname in held:
@@ -135,6 +136,24 @@ def changes(cache):
         result.append({'name': package.fullname, 'fromVersion': package.installed.version,
                        'toVersion': package.candidate.version})
     return sorted(result, key=lambda package: package['name'])
+
+
+def deferred_updates(cache, held):
+    details = {}
+    for package in cache:
+        phased = getattr(package, 'phasing_applied', False)
+        if package.marked_upgrade or not (package.is_upgradable or phased):
+            continue
+        if package.name in held or package.fullname in held:
+            reason = 'held'
+        elif excluded(package.name):
+            reason = 'protected'
+        elif phased:
+            reason = 'phased'
+        else:
+            reason = 'dependencies'
+        details[package.fullname] = reason
+    return details
 
 
 def digest(plan):
@@ -187,11 +206,13 @@ def preview(directory):
     refresh_indexes()
     with apt_pkg.SystemLock():
         cache = apt.Cache()
-        packages = changes(cache)
+        held = set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())
+        packages = changes(cache, held)
+        deferred = deferred_updates(cache, held)
         space_for(cache)
         plan = {'packages': packages, 'os': os_name, 'createdAt': int(time.time()),
                 'failedServices': failed_services(),
-                'deferred': sorted(p.fullname for p in cache if p.is_upgradable and not p.marked_upgrade)}
+                'deferred': sorted(deferred), 'deferredReasons': deferred}
     result = {'state': 'ready', 'plan': plan, 'digest': digest(plan),
               'rebootRequired': Path('/var/run/reboot-required').exists(),
               'message': 'Preview ready. Package indexes refreshed; no packages installed.'}

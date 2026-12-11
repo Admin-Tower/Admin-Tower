@@ -15,6 +15,8 @@ interface Assessment {
   target: string | null;
   state: 'ready' | 'blocked' | 'unknown';
   issues: { message: string; nextStep: string }[];
+  sshStartup?: string;
+  applicationBaseline?: 'passed';
 }
 
 interface ReleaseUpgrade {

@@ -64,7 +64,7 @@
                 <div class="mt-3 flex flex-wrap items-center gap-3"><p class="m-0 text-sm font-medium text-amber-800">{{ result.state === 'ready' ? 'Reboot pending · this preview installed no packages.' : 'Reboot required · no automatic reboot' }}</p><button matButton (click)="reviewReboot(result.host.id)" [disabled]="latest.active || unresolved() || pending()">Review reboot</button></div>
               }
               @if (result.host.settings.maintenanceCheck; as check) {
-                <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}</p>
+                <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}@if (result.plan?.applicationBaseline === 'passed') { <span> · Passed before maintenance</span> }</p>
               }
               @if (result.message) { <p class="mb-0 whitespace-pre-wrap break-words text-sm text-[var(--tower-muted)]">{{ result.message }}</p> }
               @if (hasHashicorpSignatureError(result.message)) {
@@ -86,7 +86,24 @@
                 } @else if (result.state === 'ready') {
                   <p class="text-sm">{{ plan.deferred.length ? 'Only deferred updates remain on this host.' : 'No package updates were found on this host.' }}</p>
                 }
-                @if (plan.deferred.length) { <details class="mt-3 text-xs text-[var(--tower-muted)]"><summary class="cursor-pointer">{{ plan.deferred.length }} deferred packages</summary><p class="break-words">{{ plan.deferred.join(', ') }}</p><p>This task excludes kernel, firmware and boot packages. APT may also defer held packages, phased updates, or updates requiring dependency changes. This preview does not report a reason for each package.</p></details> }
+                @if (plan.deferred.length) {
+                  <details class="mt-3 text-xs text-[var(--tower-muted)]">
+                    <summary class="cursor-pointer">{{ plan.deferred.length }} deferred packages</summary>
+                    <ul class="mt-2 grid gap-2 pl-4">
+                      @for (name of plan.deferred; track name) {
+                        <li>
+                          <span class="break-all font-medium">{{ name }}</span>
+                          @if (plan.deferredReasons?.[name]; as reason) {
+                            <span> · {{ deferredHelp[reason].label }}</span>
+                            <div>{{ deferredHelp[reason].action }}</div>
+                          } @else {
+                            <span> · Preview again to see the reason.</span>
+                          }
+                        </li>
+                      }
+                    </ul>
+                  </details>
+                }
                 @if (plan.failedServices.length) { <p class="text-xs text-amber-800">Already failed before updating: {{ plan.failedServices.join(', ') }}</p> }
               }
             </li>

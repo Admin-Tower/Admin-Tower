@@ -49,8 +49,26 @@
         <p>{{ review.hostName }} · {{ review.current }} → Ubuntu {{ review.target }}</p>
         @if (approvalHost(); as host) {
           <p>SSH {{ host.settings.username }}@{{ host.settings.address }} · port {{ host.settings.port }}</p>
+          @if (review.sshStartup) {
+            <p class="text-sm">{{ review.sshStartup }} is active and enabled at boot.</p>
+          }
+          @if (host.settings.maintenanceCheck; as check) {
+            @if (review.applicationBaseline === 'passed') {
+              <p class="text-sm">{{ check.target }} passed the application health check.</p>
+            }
+          }
         }
-        <p>The upgrader can install or remove packages, restart services, and reboot the host. Review Ubuntu’s release notes before starting.</p>
+        <dl class="grid gap-2 text-sm sm:grid-cols-2">
+          <div>
+            <dt class="font-medium">Package additions and removals</dt>
+            <dd>Unavailable before approval. Ubuntu’s release availability check returns the offered release.</dd>
+          </div>
+          <div>
+            <dt class="font-medium">Configuration files</dt>
+            <dd>Admin-Tower requests that files managed by ucf keep their current versions. Other configuration changes follow the Ubuntu upgrader’s policy.</dd>
+          </div>
+        </dl>
+        <p>The upgrader can restart services and reboot the host. Review Ubuntu’s release notes before starting.</p>
         <label class="block">
           <input type="checkbox" [checked]="recoveryConfirmed()" (change)="recoveryConfirmed.set($any($event.target).checked)">
           I have a recovery snapshot or backup and can access the host console.

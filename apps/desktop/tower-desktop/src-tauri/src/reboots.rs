@@ -24,6 +24,8 @@ const HELPER: &str = include_str!("ubuntu_reboot.py");
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_baseline: Option<String>,
     pub boot_id: String,
     pub requested_by: Vec<String>,
     #[serde(default)]
@@ -641,6 +643,7 @@ mod tests {
                     reboot_required: false,
                     logs: String::new(),
                     plan: Some(Plan {
+                        application_baseline: None,
                         boot_id: "11111111-1111-4111-8111-111111111111".into(),
                         requested_by: vec![],
                         ssh_startup: String::new(),

@@ -30,11 +30,15 @@ pub struct Package {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_baseline: Option<String>,
     pub packages: Vec<Package>,
     pub os: String,
     pub created_at: u64,
     pub failed_services: Vec<String>,
     pub deferred: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub deferred_reasons: std::collections::BTreeMap<String, String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -760,11 +764,13 @@ mod tests {
                     logs: String::new(),
                     log_error: String::new(),
                     plan: Some(Plan {
+                        application_baseline: None,
                         packages: vec![],
                         os: "Ubuntu".into(),
                         created_at: 0,
                         failed_services: vec![],
                         deferred: vec![],
+                        deferred_reasons: Default::default(),
                     }),
                 })
                 .collect(),

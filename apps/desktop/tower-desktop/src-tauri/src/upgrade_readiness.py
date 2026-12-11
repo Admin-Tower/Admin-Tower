@@ -114,7 +114,21 @@ def assess():
             raise ValueError("Invalid system identity")
         report["machineId"] = value
 
+    def ssh_startup():
+        for unit in ("ssh.socket", "ssh.service"):
+            result = command("/usr/bin/systemctl", "show", unit,
+                             "--property=UnitFileState,ActiveState,NeedDaemonReload")
+            fields = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+            if not result.returncode and fields == {
+                "UnitFileState": "enabled", "ActiveState": "active", "NeedDaemonReload": "no",
+            }:
+                report["sshStartup"] = unit
+                return
+        issue("blocked", "SSH startup at boot could not be confirmed.",
+              "Verify that ssh.socket or ssh.service is enabled and active, then check readiness again.")
+
     probe("system identity", "Verify this Ubuntu installation and check readiness again.", identity)
+    probe("SSH startup", "Check the SSH service and socket on this host.", ssh_startup)
     probe("free space", "Check the root, /var and /boot filesystems.", disk)
     probe("package state", "Check dpkg and APT access on the host.", packages)
     probe("APT repositories", "Inspect enabled APT sources and confirm python3-apt is available.", repositories)

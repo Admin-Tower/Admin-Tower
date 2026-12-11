@@ -88,6 +88,7 @@ fn verify_with(
     }
     let mut result = run()?;
     if action == "preview" && matches!(result["state"].as_str(), Some("ready")) {
+        result["plan"]["applicationBaseline"] = json!("passed");
         let previous = result["message"].as_str().unwrap_or_default();
         result["message"] = json!(format!("{previous} Application health check passed."));
     }
@@ -110,6 +111,13 @@ mod tests {
 
     #[test]
     fn precheck_blocks_dispatch_and_postcheck_records_a_known_failure() {
+        let review = verify_with(
+            "preview",
+            || Ok(()),
+            || Ok(json!({"state":"ready", "plan":{"os":"Ubuntu"}})),
+        )
+        .unwrap();
+        assert_eq!(review["plan"]["applicationBaseline"], "passed");
         let result = verify_with(
             "apply",
             || Err("HTTP 503".into()),
