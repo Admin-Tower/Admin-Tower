@@ -64,10 +64,11 @@ directories to choose the locations for the overlay and evidence.
 
 To rehearse the full installed-desktop upgrade from Ubuntu 24.04 LTS to
 26.04 LTS, first verify the Debian artifact and use a verified 24.04
-cloud image. The test controller also needs Docker. The graphical app
-runs in a disposable Ubuntu container and the managed server is a separate
-KVM guest. Ensure the loopback SSH port and WebKit automation port 4444
-are free before running:
+cloud image. The test controller also needs Docker and OVMF for the UEFI
+guest. The graphical app runs in a disposable Ubuntu container and the managed
+server is a separate KVM guest. Ensure the loopback SSH port and WebKit automation port 4444
+are free before running. Set `ADMIN_TOWER_WEBDRIVER_PORT` to use another
+loopback automation port.
 
 ```bash
 bash apps/desktop/tower-desktop/tests/rehearse-installed-upgrade.sh \
@@ -77,7 +78,16 @@ bash apps/desktop/tower-desktop/tests/rehearse-installed-upgrade.sh \
 The test reopens the app during installation, checks that the journal keeps
 the same run ID, and verifies the guest release, SSH socket, and configured
 network service after reboot. The evidence directory retains the desktop
-test output and guest console.
+test output and guest console. If the desktop rejects the upgraded guest,
+the test also records failed systemd units and the GRUB boot service journal
+when SSH is available.
+
+Run the same command with `restore` after the package path to test recovery.
+It checkpoints the disposable 24.04 guest before approval, restores the
+checkpoint after the real installer starts, and uses the installed app to
+verify that the restored host closes the original upgrade run. The controller
+uses the local QEMU monitor for the checkpoint. The app talks to the guest
+over SSH.
 
 To check app data compatibility across Debian package builds, mount the
 previous and candidate installers in a disposable Ubuntu 26.04 amd64
@@ -86,3 +96,20 @@ project as root inside the container with the previous and candidate
 package paths. It verifies the installed candidate executable and checks
 that the host, group, and unresolved journal identities and stored bytes
 match across package replacement.
+
+## Disposable-VM pilot checklist
+
+- Download the installer and SHA-256 manifest linked from the pilot release.
+  Run `sha256sum --check SHA256SUMS` in the download directory and match the
+  source commit in the release notes to the build record.
+- Install the package on a disposable Ubuntu desktop and open the app with a
+  fresh profile.
+- Boot a disposable Ubuntu 24.04 LTS server with a recovery console, a known
+  SSH host key, a verified pre-upgrade checkpoint, and a service health check.
+- Complete the installed-app upgrade rehearsal. Record the original and new
+  release, the run ID, the first verified SSH response after reboot, and the
+  configured service check.
+- Repeat on a fresh disposable guest in recovery mode. Record the interruption,
+  checkpoint restoration, and confirmation that the original run ID closes.
+- Attach both rehearsal results to the pilot release. Keep the release marked
+  as a prerelease while pilot testing is limited to disposable VMs.

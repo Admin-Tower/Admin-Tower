@@ -6,9 +6,11 @@ import subprocess
 import time
 import urllib.request
 
-ENDPOINT = 'http://127.0.0.1:4444'
+DRIVER_PORT = int(os.environ.get('ADMIN_TOWER_WEBDRIVER_PORT', '4444'))
+ENDPOINT = f'http://127.0.0.1:{DRIVER_PORT}'
 HOST_ID = 'e0d00a51-8ec2-4c36-ab65-d8713bad8ea5'
 ROOT = Path(os.environ['XDG_DATA_HOME']) / 'io.github.admintower.desktop'
+RESTORE = os.environ.get('ADMIN_TOWER_REHEARSAL_MODE') == 'restore'
 
 
 def api(method, path, body=None):
@@ -103,23 +105,33 @@ def rehearse():
         open_review(sid)
         assert json.loads(journal.read_text())['id'] == run['id']
         print(f'Reopened the installed app for run {run["id"]}', flush=True)
+        if RESTORE:
+            print(f'Restore checkpoint for run {run["id"]}', flush=True)
+            wait_for(lambda: 'The host has no record of this upgrade.' in read_page(sid), 420)
+            click(sid, button(sid, 'Verify restored host'))
+            click(sid, button(sid, 'Verify and close upgrade'))
 
         def verify():
             saved = json.loads(journal.read_text())
             assert saved['id'] == run['id']
             if saved['state'] == 'failed':
                 raise RuntimeError(saved['message'])
-            return saved['state'] == 'successful' and '· Verified' in read_page(sid)
+            expected = 'restored' if RESTORE else 'successful'
+            label = '· Recovery verified' if RESTORE else '· Verified'
+            return saved['state'] == expected and label in read_page(sid)
 
-        wait_for(verify, 3600)
+        wait_for(verify, 120 if RESTORE else 3600)
         saved = json.loads(journal.read_text())
         print(json.dumps({key: saved[key] for key in ('id', 'current', 'target', 'state', 'message')}))
+    except Exception:
+        print(read_page(sid), flush=True)
+        raise
     finally:
         api('DELETE', f'/session/{sid}')
 
 
 write_inventory()
-with subprocess.Popen(['WebKitWebDriver', '--host=127.0.0.1', '--port=4444']) as driver:
+with subprocess.Popen(['WebKitWebDriver', '--host=127.0.0.1', f'--port={DRIVER_PORT}']) as driver:
     try:
         wait_for(driver_ready)
         rehearse()

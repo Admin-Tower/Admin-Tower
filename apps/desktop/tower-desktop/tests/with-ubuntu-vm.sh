@@ -14,6 +14,7 @@ evidence=$(mktemp -d "${ADMIN_TOWER_VM_EVIDENCE_ROOT:-$PWD}/admin-tower-vm-XXXXX
 guest=$(mktemp -d "${ADMIN_TOWER_VM_WORK_ROOT:-$PWD}/.admin-tower-guest-XXXXXXXX")
 vm_pid=
 test_pid=
+monitor=
 cleanup() {
   local result=$?
   trap - EXIT INT TERM
@@ -31,6 +32,9 @@ cleanup() {
     wait "$vm_pid" 2>/dev/null || true
   fi
   rm -rf -- "$guest"
+  if [[ -n $monitor ]]; then
+    rm -rf -- "$monitor"
+  fi
   printf 'VM evidence: %s\n' "$evidence"
   exit "$result"
 }
@@ -62,11 +66,28 @@ qemu-img create -f qcow2 -F qcow2 -b "$image" "$guest/guest.qcow2" 22G
 
 ssh_port=${ADMIN_TOWER_VM_SSH_PORT:-42229}
 printf '[127.0.0.1]:%s %s\n' "$ssh_port" "$(cut -d' ' -f1-2 "$guest/host.pub")" > "$guest/known_hosts"
+monitor_args=()
+if [[ ${ADMIN_TOWER_VM_SNAPSHOT:-} == 1 ]]; then
+  # Keep the Unix socket path below the kernel limit even in a deep checkout.
+  monitor=$(mktemp -d /tmp/admin-tower-monitor-XXXXXXXX)
+  monitor_args=(-qmp "unix:$monitor/qmp,server=on,wait=off")
+  export ADMIN_TOWER_VM_QMP="$monitor/qmp"
+fi
+firmware_args=()
+if [[ ${ADMIN_TOWER_VM_UEFI:-} == 1 ]]; then
+  cp /usr/share/OVMF/OVMF_VARS_4M.fd "$guest/uefi-vars.fd"
+  firmware_args=(
+    -drive file=/usr/share/OVMF/OVMF_CODE_4M.fd,if=pflash,format=raw,readonly=on
+    -drive "file=$guest/uefi-vars.fd,if=pflash,format=raw"
+  )
+fi
 qemu-system-x86_64 -accel kvm -cpu host -smp 4 -m 4096 -display none \
   -serial "file:$evidence/guest.log" \
-  -drive "file=$guest/guest.qcow2,if=virtio" \
+  -drive "file=$guest/guest.qcow2,if=virtio,node-name=guest-disk" \
   -drive "file=$guest/seed.iso,format=raw,if=virtio,readonly=on" \
   -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22" \
+  "${monitor_args[@]}" \
+  "${firmware_args[@]}" \
   > "$evidence/qemu.log" 2>&1 &
 vm_pid=$!
 
