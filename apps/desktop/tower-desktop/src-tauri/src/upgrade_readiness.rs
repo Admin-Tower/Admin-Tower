@@ -22,6 +22,8 @@ struct Report {
     ubuntu: bool,
     target: Option<String>,
     issues: Vec<Issue>,
+    #[serde(rename = "machineId")]
+    machine_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -34,16 +36,22 @@ pub struct Assessment {
     target: Option<String>,
     state: &'static str,
     issues: Vec<Issue>,
+    #[serde(skip)]
+    pub(crate) machine_id: Option<String>,
 }
 
-pub(crate) fn host_revision(host: &Host) -> String {
+pub(crate) fn host_revision(host: &Host, machine_id: Option<&str>) -> String {
     use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
     STANDARD_NO_PAD.encode(Sha256::digest(
-        serde_json::to_vec(host).expect("serializable host"),
+        serde_json::to_vec(&(host, machine_id)).expect("serializable host"),
     ))
 }
 
 impl Assessment {
+    pub(crate) fn matches_identity(&self, revision: &str) -> bool {
+        self.machine_id.is_some() && self.host_revision == revision
+    }
+
     pub(crate) fn matches_review(&self, current: &str, target: &str) -> bool {
         self.state == "ready"
             && self.current.as_deref() == Some(current)
@@ -105,10 +113,11 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
             return Assessment {
                 host_id: host.id.clone(),
                 host_name: host.settings.name.clone(),
-                host_revision: host_revision(host),
+                host_revision: host_revision(host, None),
                 current: None,
                 target: None,
                 state: "unknown",
+                machine_id: None,
                 issues: vec![Issue {
                     severity: "unknown".into(),
                     message: "Could not collect upgrade readiness through Ansible.".into(),
@@ -133,11 +142,12 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
     Assessment {
         host_id: host.id.clone(),
         host_name: host.settings.name.clone(),
-        host_revision: host_revision(host),
+        host_revision: host_revision(host, report.machine_id.as_deref()),
         state: state(&report),
         current: Some(report.current),
         target: report.target,
         issues: report.issues,
+        machine_id: report.machine_id,
     }
 }
 
@@ -201,6 +211,7 @@ mod tests {
             ubuntu: true,
             target: None,
             issues: vec![],
+            machine_id: Some("0123456789abcdef0123456789abcdef".into()),
         };
         assert_eq!(state(&report), "unknown");
         report.target = Some("26.04 LTS".into());

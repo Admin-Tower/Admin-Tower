@@ -148,7 +148,6 @@ impl Run {
         variables["ansible_become_flags"] = json!("-H -S -n");
         let context = match action {
             "launch" => SOURCE.as_str(),
-            "recover" | "status" => self.machine_id.as_deref().unwrap_or_default(),
             _ => "",
         };
         let result = ansible::invoke(
@@ -156,7 +155,8 @@ impl Run {
             variables,
             "ansible.builtin.command",
             json!({"argv": ["/usr/bin/python3", "-c", SOURCE.as_str(), action, self.id,
-                self.current, self.target, self.approved_at.to_string(), context],
+                self.current, self.target, self.approved_at.to_string(), context,
+                self.machine_id.as_deref().unwrap_or_default()],
                 "expand_argument_vars": false}),
             Duration::from_secs(30),
             &mut |_| {},
@@ -270,15 +270,22 @@ pub fn start(
         return Err("An upgrade is unresolved. Refresh its status before starting another.".into());
     }
     let host = store.get(id)?;
-    if crate::upgrade_readiness::host_revision(&host) != host_revision {
-        return Err("The saved host changed. Check readiness again.".into());
-    }
     check_maintenance(&host)?;
     let assessment = crate::upgrade_readiness::assess(&host, env);
+    if assessment.machine_id.is_some() && !assessment.matches_identity(host_revision) {
+        return Err(
+            "The saved host or remote system identity changed. Check readiness again.".into(),
+        );
+    }
     if !assessment.matches_review(current, target) {
         return Err(assessment.review_failure());
     }
-    if crate::upgrade_readiness::host_revision(&store.get(id)?) != host_revision {
+    if !assessment.matches_identity(host_revision) {
+        return Err("Could not verify the remote system identity. Check readiness again.".into());
+    }
+    if crate::upgrade_readiness::host_revision(&store.get(id)?, assessment.machine_id.as_deref())
+        != host_revision
+    {
         return Err("The saved host changed. Check readiness again.".into());
     }
     let mut run = Run {
@@ -294,14 +301,8 @@ pub fn start(
         last_response_at: None,
         connection_lost: false,
         recovery_required: false,
-        machine_id: None,
+        machine_id: assessment.machine_id,
     };
-    let identity = run.remote(env, "identity")?;
-    let machine = identity["machineId"]
-        .as_str()
-        .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or("Could not verify the system identity before dispatch.")?;
-    run.machine_id = Some(machine.into());
     run.last_response_at = Some(now());
     let path = journal(store);
     {
@@ -311,7 +312,12 @@ pub fn start(
     }
     match run.remote(env, "launch") {
         Ok(result) => {
-            run.accept(result)?;
+            if let Some(error) = result["error"].as_str() {
+                run.state = "failed".into();
+                run.message = error.into();
+            } else {
+                run.accept(result)?;
+            }
             save(&path, &run, true)?;
         }
         Err(error) => {
@@ -365,6 +371,24 @@ pub fn recover(store: &Store, env: &Environment, id: &str) -> Result<Run> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrade_worker_checks_approved_identity_and_release() {
+        let status = std::process::Command::new("/usr/bin/python3")
+            .args([
+                "-B",
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_ubuntu_release_upgrade.py",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
 
     #[test]
     #[ignore = "uses the disposable Ubuntu recovery fixture and creates only its recovery record"]
@@ -453,7 +477,9 @@ mod tests {
             .unwrap();
         let current = std::env::var("ADMIN_TOWER_UPGRADE_CURRENT").unwrap();
         let target = std::env::var("ADMIN_TOWER_UPGRADE_EXPECT_TARGET").unwrap();
-        let revision = crate::upgrade_readiness::host_revision(&host);
+        let assessment = crate::upgrade_readiness::assess(&host, &env);
+        let revision =
+            crate::upgrade_readiness::host_revision(&host, assessment.machine_id.as_deref());
         let run = start(&store, &env, &host.id, &revision, &current, &target, |_| {
             Ok(())
         })

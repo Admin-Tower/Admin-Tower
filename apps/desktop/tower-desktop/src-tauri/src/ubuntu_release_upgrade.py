@@ -123,7 +123,7 @@ def status(directory, identifier, expected):
     return result
 
 
-def launch(directory, identifier, current, target, approved_at, source):
+def launch(directory, identifier, current, target, approved_at, source, expected_machine):
     with (directory / 'launch.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         path = directory / 'result.json'
@@ -136,11 +136,11 @@ def launch(directory, identifier, current, target, approved_at, source):
                 '--property=Type=exec', '--property=TimeoutStopSec=infinity',
                 '--property=StandardOutput=append:' + str(directory / 'operation.log'),
                 '--property=StandardError=inherit', '/usr/bin/python3',
-                str(worker_path), 'worker', identifier, current, target, str(approved_at))
+                str(worker_path), 'worker', identifier, current, target, str(approved_at), expected_machine)
     return {'state': 'upgrading', 'phase': 'submitted', 'message': 'Ubuntu release upgrade submitted.'}
 
 
-def worker(directory, current, target, approved_at):
+def worker(directory, current, target, approved_at, expected_machine):
     path = directory / 'result.json'
     reboot.private_directory(reboot.PACKAGE_ROOT)
     try:
@@ -148,13 +148,18 @@ def worker(directory, current, target, approved_at):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if not 0 <= time.time() - approved_at <= 900:
                 raise RuntimeError('The upgrade approval expired.')
+            if not expected_machine or machine_id() != expected_machine:
+                raise RuntimeError('The remote system identity changed. Check readiness again.')
             reboot.ssh_startup()
             print('Refreshing current Ubuntu package indexes.', flush=True)
             subprocess.run(['/usr/bin/apt-get', '-o', 'APT::Update::Error-Mode=any', 'update'],
                            stdin=subprocess.DEVNULL, timeout=180, check=True)
             report = readiness.assess()
-            if (not report['ubuntu'] or report['current'] != current
-                    or report['target'] != target or report['issues']):
+            if report['machineId'] != expected_machine:
+                raise RuntimeError('The remote system identity changed. Check readiness again.')
+            if not report['ubuntu'] or report['current'] != current or report['target'] != target:
+                raise RuntimeError(f'Release changed since approval. Current: {report["current"]}. Offered target: {report["target"] or "unconfirmed"}.')
+            if report['issues']:
                 raise RuntimeError('Readiness changed: ' + json.dumps(report['issues'])[:2000])
             expected = '.'.join(target.split()[0].split('.')[:2])
             origin_boot = boot_id()
@@ -193,15 +198,13 @@ def main():
         raise RuntimeError('Invalid Ubuntu upgrade request.')
     directory = ROOT / identifier
     expected = '.'.join(target.split()[0].split('.')[:2])
-    if action == 'identity':
-        return {'machineId': machine_id()}
     if action == 'status':
-        if sys.argv[6] and machine_id() != sys.argv[6]:
+        if sys.argv[7] and machine_id() != sys.argv[7]:
             return {'error': 'The responding system identity differs from the original host.'}
         return status(directory, identifier, expected)
     if action == 'recover':
         try:
-            return recover(directory, identifier, current, sys.argv[6])
+            return recover(directory, identifier, current, sys.argv[7])
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             return {'error': str(error)[:2000]}
     if action == 'logs':
@@ -210,11 +213,13 @@ def main():
             if term:
                 return {'logs': tail(directory / 'operation.log', 8192) + '\n' + term}
         return {'logs': tail(directory / 'operation.log', 32768)}
+    if action == 'launch' and (not sys.argv[7] or machine_id() != sys.argv[7]):
+        return {'error': 'The remote system identity changed. Check readiness again.'}
     reboot.private_directory(directory)
     if action == 'launch':
-        return launch(directory, identifier, current, target, int(approved_at), sys.argv[6])
+        return launch(directory, identifier, current, target, int(approved_at), sys.argv[6], sys.argv[7])
     if action == 'worker':
-        worker(directory, current, target, int(approved_at))
+        worker(directory, current, target, int(approved_at), sys.argv[6])
         return None
     raise RuntimeError('Invalid upgrade action.')
 

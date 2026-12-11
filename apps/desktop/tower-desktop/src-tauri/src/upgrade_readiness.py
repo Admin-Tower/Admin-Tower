@@ -18,7 +18,8 @@ def assess():
     issues = []
     release = platform.freedesktop_os_release()
     current = release.get("PRETTY_NAME", release.get("VERSION_ID", "Unknown"))
-    report = {"current": current, "ubuntu": release.get("ID") == "ubuntu", "target": None, "issues": issues}
+    report = {"current": current, "ubuntu": release.get("ID") == "ubuntu", "target": None,
+              "machineId": None, "issues": issues}
 
     def issue(severity, message, next_step):
         issues.append({"severity": severity, "message": message, "nextStep": next_step})
@@ -107,6 +108,13 @@ def assess():
             issue("unknown", "Ubuntu did not confirm an upgrade target.",
                   "Check release policy and access to Ubuntu release metadata, then run do-release-upgrade -c.")
 
+    def identity():
+        value = Path("/etc/machine-id").read_text().strip()
+        if not re.fullmatch(r"[a-fA-F0-9]{32}", value):
+            raise ValueError("Invalid system identity")
+        report["machineId"] = value
+
+    probe("system identity", "Verify this Ubuntu installation and check readiness again.", identity)
     probe("free space", "Check the root, /var and /boot filesystems.", disk)
     probe("package state", "Check dpkg and APT access on the host.", packages)
     probe("APT repositories", "Inspect enabled APT sources and confirm python3-apt is available.", repositories)
