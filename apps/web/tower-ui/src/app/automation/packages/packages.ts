@@ -29,6 +29,7 @@ export class Packages implements OnInit {
   readonly loaded = signal(false);
   readonly pending = signal(false);
   readonly maintenanceWindow = signal<MaintenanceWindow | null | undefined>(null);
+  readonly canaryHostId = signal('');
   readonly error = signal('');
   readonly targetsError = signal('');
   readonly pollError = signal('');
@@ -58,8 +59,13 @@ export class Packages implements OnInit {
   }
   readonly canPreview = computed(() => this.desktop && this.loaded() && !this.loading() && !this.pending() && !this.pollError() && !this.targetsError()
     && !this.run()?.active && !this.unresolved() && this.selection.selectedHosts().length > 0 && !this.selection.missingCount());
-  readonly canApply = computed(() => this.desktop && !this.pending() && !this.pollError() && this.run()?.phase === 'review'
-    && !this.run()?.active && this.run()?.results.every(r => r.state === 'ready') && this.packageCount() > 0);
+  readonly canApply = computed(() => {
+    const run = this.run();
+    return this.desktop && !this.pending() && !this.pollError() && !!run && !run.active &&
+      ['review', 'canary-review'].includes(run.phase)
+      && run.results.every(result => result.state === 'ready' || (run.phase === 'canary-review' &&
+        result.host.id === run.canaryHostId && result.state === 'successful')) && this.packageCount() > 0;
+  });
   readonly labels: Record<PackageRun['results'][number]['state'], string> = {
     waiting: 'Inspecting', ready: 'Ready for review', launching: 'Starting', running: 'Updating',
     unknown: 'Outcome unconfirmed', successful: 'Successful', failed: 'Needs attention', skipped: 'Not started',
@@ -104,6 +110,7 @@ export class Packages implements OnInit {
     const targets = this.selection.snapshot();
     await this.perform(async () => {
       const run = await this.service.preview(targets);
+      this.canaryHostId.set('');
       this.selection.consume(targets);
       return run;
     });
@@ -112,7 +119,8 @@ export class Packages implements OnInit {
     const run = this.run();
     const window = this.maintenanceWindow();
     if (!run || !this.canApply() || window === undefined) return;
-    await this.perform(() => window ? this.service.apply(run.id, window) : this.service.apply(run.id));
+    const canary = run.phase === 'review' ? this.canaryHostId() || undefined : undefined;
+    await this.perform(() => window || canary ? this.service.apply(run.id, window ?? undefined, canary) : this.service.apply(run.id));
   }
   async refresh() {
     const run = this.run();

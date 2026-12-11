@@ -111,12 +111,29 @@
             </li>
           }
         </ul>
-        @if (latest.phase === 'review' && !emptyPreview()) {
+        @if ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review') {
           <footer class="border-t border-[var(--tower-border)] bg-slate-50 p-5">
             <p class="mt-0 text-sm">Updates may restart services. Existing configuration files are retained. No package removals, new packages, release upgrades, or automatic reboots. Kernel and common boot packages are deferred.</p>
             <p class="text-xs text-[var(--tower-muted)]">Previews expire after 15 minutes and are checked again before installation. The rollout stops if a host fails or its outcome cannot be confirmed.</p>
             <tower-maintenance-window [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
-            <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">Apply reviewed updates to {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }}</button>
+            @if (latest.phase === 'review' && latest.results.length > 1) {
+              <label class="block text-sm">Canary host
+                <select [value]="canaryHostId()" (change)="canaryHostId.set($any($event.target).value)">
+                  <option value="">Apply without a canary</option>
+                  @for (result of latest.results; track result.host.id) {
+                    @if (result.plan?.packages?.length) { <option [value]="result.host.id">{{ result.host.settings.name }}</option> }
+                  }
+                </select>
+              </label>
+            }
+            @if (latest.phase === 'canary-review') {
+              <p role="status">Canary verified. Review the result and approve the remaining hosts to continue.</p>
+            }
+            <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">
+              @if (latest.phase === 'canary-review') { Approve remaining hosts }
+              @else if (canaryHostId()) { Apply to canary host }
+              @else { Apply reviewed updates to {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }} }
+            </button>
           </footer>
         }
         @if (emptyPreview()) {

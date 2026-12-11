@@ -62,6 +62,8 @@ pub struct HostResult {
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) canary_host_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) window: Option<crate::maintenance_window::Window>,
     pub id: String,
     pub target_label: String,
@@ -230,6 +232,7 @@ impl Packages {
             }
         }
         let run = Run {
+            canary_host_id: None,
             window: None,
             id: uuid::Uuid::new_v4().to_string(),
             target_label,
@@ -267,6 +270,7 @@ impl Packages {
         env: &Environment,
         id: &str,
         window: Option<crate::maintenance_window::Window>,
+        canary_host_id: Option<String>,
     ) -> Result<Run> {
         let mut session = self
             .session
@@ -277,14 +281,39 @@ impl Packages {
             return Err("Application is closing.".into());
         }
         let run = session.run.as_mut().ok_or("Preview packages first.")?;
+        let continuing = run.phase == "canary-review";
         if run.id != id
             || run.active
-            || run.phase != "review"
-            || run.results.iter().any(|r| r.state != "ready")
+            || (!continuing && run.phase != "review")
+            || run.results.iter().any(|r| {
+                r.state != "ready"
+                    && !(continuing
+                        && run.canary_host_id.as_deref() == Some(r.host.id.as_str())
+                        && r.state == "successful")
+            })
         {
             return Err("A complete, successful preview is required.".into());
         }
+        if continuing && canary_host_id.is_some() {
+            return Err("Approve the remaining hosts without selecting another canary.".into());
+        }
+        if let Some(canary) = &canary_host_id {
+            if run.results.len() < 2
+                || !run.results.iter().any(|result| {
+                    &result.host.id == canary
+                        && result
+                            .plan
+                            .as_ref()
+                            .is_some_and(|plan| !plan.packages.is_empty())
+                })
+            {
+                return Err("Choose one canary from a review with at least two hosts.".into());
+            }
+        }
         for result in &run.results {
+            if result.state == "successful" {
+                continue;
+            }
             let current = store.get(&result.host.id)?;
             if serde_json::to_value(&current).ok() != serde_json::to_value(&result.host).ok() {
                 return Err("Inventory changed since preview. Preview again.".into());
@@ -298,16 +327,29 @@ impl Packages {
                 return Err("Preview expired. Preview again.".into());
             }
         }
+        let window = if continuing {
+            window.or_else(|| run.window.clone())
+        } else {
+            window
+        };
         if let Some(window) = &window {
             window.require_open()?;
         }
         run.window = window;
+        if !continuing {
+            run.canary_host_id = canary_host_id;
+        }
         run.phase = "apply".into();
         run.active = true;
         run.stop_requested = false;
         save(&store.directory, run)?;
         let accepted = run.clone();
-        self.spawn(&mut session, store.directory.clone(), env.clone(), "apply")?;
+        let mode = if !continuing && accepted.canary_host_id.is_some() {
+            "canary"
+        } else {
+            "apply"
+        };
+        self.spawn(&mut session, store.directory.clone(), env.clone(), mode)?;
         Ok(accepted)
     }
     pub fn refresh(&self, store: &Store, env: &Environment, id: &str) -> Result<Run> {
@@ -379,7 +421,9 @@ impl Packages {
                         }
                     }
                     run.active = false;
-                    if mode == "apply" {
+                    let canary_passed = mode == "canary" && !run.stop_requested && run.results.iter().any(|result|
+                        run.canary_host_id.as_deref() == Some(result.host.id.as_str()) && result.state == "successful");
+                    if mode == "apply" || (mode == "canary" && !canary_passed) {
                         for result in &mut run.results {
                             if result.state == "ready" {
                                 result.state = "skipped".into();
@@ -388,7 +432,9 @@ impl Packages {
                         }
                     }
                     run.phase =
-                        if mode == "preview" && run.results.iter().all(|r| r.state == "ready") {
+                        if canary_passed {
+                            "canary-review"
+                        } else if mode == "preview" && run.results.iter().all(|r| r.state == "ready") {
                             "review"
                         } else {
                             "finished"
@@ -432,7 +478,14 @@ where
         .clone()
         .ok_or("No run.")?;
     let mut halt = false;
+    let remote_mode = if mode == "canary" { "apply" } else { mode };
     for (index, original) in snapshot.results.iter().enumerate() {
+        if (mode == "canary"
+            && snapshot.canary_host_id.as_deref() != Some(original.host.id.as_str()))
+            || (mode == "apply" && original.state == "successful")
+        {
+            continue;
+        }
         if mode == "status"
             && !matches!(original.state.as_str(), "unknown" | "running" | "launching")
         {
@@ -451,7 +504,7 @@ where
                 continue;
             }
             if let Some(window) = &snapshot.window {
-                if let Err(error) = window.check_dispatch(mode == "apply") {
+                if let Err(error) = window.check_dispatch(remote_mode == "apply") {
                     run.results[index].state = "skipped".into();
                     run.results[index].message = error;
                     save(directory, run)?;
@@ -459,12 +512,18 @@ where
                     continue;
                 }
             }
-            if mode == "apply" {
+            if remote_mode == "apply" {
                 run.results[index].state = "launching".into();
                 save(directory, run)?;
             }
         }
-        let mut result = remote(&original.host, env, mode, &snapshot.id, &original.digest);
+        let mut result = remote(
+            &original.host,
+            env,
+            remote_mode,
+            &snapshot.id,
+            &original.digest,
+        );
         let started = Instant::now();
         loop {
             let state = match &result {
@@ -480,10 +539,10 @@ where
             let mut session = shared.lock().map_err(|_| "Run unavailable.")?;
             let closing = session.closing;
             let run = session.run.as_mut().ok_or("No run.")?;
-            update_result(&mut run.results[index], &result, mode)?;
+            update_result(&mut run.results[index], &result, remote_mode)?;
             save(directory, run)?;
             let keep_polling = state == "running"
-                && mode == "apply"
+                && remote_mode == "apply"
                 && !closing
                 && started.elapsed() < Duration::from_secs(7200);
             halt = !matches!(state, "successful" | "ready");
@@ -781,6 +840,7 @@ mod tests {
     }
     fn fixture() -> Run {
         Run {
+            canary_host_id: None,
             window: None,
             id: uuid::Uuid::new_v4().to_string(),
             target_label: "Servers".into(),
@@ -916,6 +976,53 @@ mod tests {
         assert_eq!(run.results[1].state, "skipped");
     }
     #[test]
+    fn canary_dispatches_only_the_selected_host_until_continuation() {
+        let directory = test_directory();
+        let mut run = fixture();
+        let canary = run.results[1].host.id.clone();
+        let other = run.results[0].host.id.clone();
+        run.canary_host_id = Some(canary.clone());
+        let shared = Arc::new(Mutex::new(Session {
+            run: Some(run),
+            ..Default::default()
+        }));
+        let env = Environment {
+            home: directory.path().to_owned(),
+            agent_socket: None,
+        };
+        let mut contacted = Vec::new();
+        execute(
+            &shared,
+            directory.path(),
+            &env,
+            "canary",
+            |host, _, action, _, _| {
+                assert_eq!(action, "apply");
+                contacted.push(host.id.clone());
+                Ok(json!({"state": "successful"}))
+            },
+        )
+        .unwrap();
+        assert_eq!(contacted, [canary]);
+        assert_eq!(
+            shared.lock().unwrap().run.as_ref().unwrap().results[0].state,
+            "ready"
+        );
+        execute(
+            &shared,
+            directory.path(),
+            &env,
+            "apply",
+            |host, _, _, _, _| {
+                contacted.push(host.id.clone());
+                Ok(json!({"state": "successful"}))
+            },
+        )
+        .unwrap();
+        assert_eq!(contacted[1..], [other]);
+    }
+
+    #[test]
     fn stop_after_current_host_does_not_cancel_the_current_transaction() {
         let directory = test_directory();
         let shared = Arc::new(Mutex::new(Session {
@@ -979,7 +1086,9 @@ mod tests {
             home: directory.path().to_owned(),
             agent_socket: None,
         };
-        assert!(packages.apply(&store, &env, "anything", None).is_err());
+        assert!(packages
+            .apply(&store, &env, "anything", None, None)
+            .is_err());
         let mut run = fixture();
         run.phase = "review".into();
         run.active = false;
@@ -989,7 +1098,7 @@ mod tests {
         let id = run.id.clone();
         packages.session.lock().unwrap().run = Some(run);
         assert!(packages
-            .apply(&store, &env, &id, None)
+            .apply(&store, &env, &id, None, None)
             .unwrap_err()
             .contains("expired"));
         assert!(!packages.latest(&store).unwrap().unwrap().active);

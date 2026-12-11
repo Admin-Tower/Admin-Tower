@@ -564,6 +564,7 @@ pub async fn apply_packages(
     state: State<'_, Arc<Backend>>,
     run_id: String,
     window: Option<crate::maintenance_window::Window>,
+    canary_host_id: Option<String>,
 ) -> Result<crate::packages::Run> {
     blocking(state.inner().clone(), move |b| {
         let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
@@ -572,7 +573,8 @@ pub async fn apply_packages(
             b.ensure_release_upgrade_idle(&hosts)?;
             b.ensure_reboots_idle(&hosts)?;
         }
-        b.packages.apply(&b.store, &b.environment, &run_id, window)
+        b.packages
+            .apply(&b.store, &b.environment, &run_id, window, canary_host_id)
     })
     .await
 }

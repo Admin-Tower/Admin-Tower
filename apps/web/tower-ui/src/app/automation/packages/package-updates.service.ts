@@ -20,7 +20,8 @@ export interface PackagePlan {
 export interface PackageRun {
   id: string;
   targetLabel: string;
-  phase: 'preview' | 'review' | 'apply' | 'finished';
+  phase: 'preview' | 'review' | 'apply' | 'canary-review' | 'finished';
+  canaryHostId?: string;
   active: boolean;
   stopRequested: boolean;
   results: {
@@ -38,7 +39,9 @@ export interface PackageRun {
 export class PackageUpdatesService {
   preview(targets: AutomationTargets) { return invoke<PackageRun>('preview_packages', { targets }); }
   latest() { return invoke<PackageRun | null>('latest_packages'); }
-  apply(runId: string, window?: MaintenanceWindow) { return invoke<PackageRun>('apply_packages', window ? { runId, window } : { runId }); }
+  apply(runId: string, window?: MaintenanceWindow, canaryHostId?: string) {
+    return invoke<PackageRun>('apply_packages', { runId, ...(window ? { window } : {}), ...(canaryHostId ? { canaryHostId } : {}) });
+  }
   refresh(runId: string) { return invoke<PackageRun>('refresh_packages', { runId }); }
   stop(runId: string) { return invoke<void>('stop_packages', { runId }); }
 }
