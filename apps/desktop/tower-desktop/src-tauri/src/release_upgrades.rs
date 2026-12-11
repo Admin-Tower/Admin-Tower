@@ -35,6 +35,8 @@ pub struct Run {
     machine_id: Option<String>,
     #[serde(default, skip_deserializing)]
     logs: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    log_summary: String,
 }
 
 fn now() -> u64 {
@@ -120,6 +122,15 @@ pub fn latest(store: &Store) -> Result<Option<Run>> {
 }
 
 impl Run {
+    pub(crate) fn history_entry(&self, host_id: &str) -> Option<crate::maintenance_history::Entry> {
+        (self.host.id == host_id).then(|| crate::maintenance_history::Entry {
+            id: self.id.clone(),
+            action: "release-upgrade",
+            state: self.state.clone(),
+            archived_at: None,
+        })
+    }
+
     pub(crate) fn conflicts_with(&self, targets: &[Host]) -> bool {
         !self.terminal() && self.host.shares_endpoint_with(targets)
     }
@@ -297,6 +308,7 @@ pub fn start(
         state: "unknown".into(),
         message: "Dispatch is unconfirmed. Refresh status.".into(),
         logs: String::new(),
+        log_summary: String::new(),
         last_confirmed_step: None,
         last_response_at: None,
         connection_lost: false,
@@ -308,6 +320,15 @@ pub fn start(
     {
         let _dispatch = maintenance_lock(store)?;
         check_maintenance(&run.host)?;
+        if let Some(previous) = &previous {
+            crate::maintenance_history::archive(
+                &store.directory,
+                &previous.host.id,
+                "release-upgrade",
+                &previous.id,
+                &previous.state,
+            )?;
+        }
         save(&path, &run, previous.is_some())?;
     }
     match run.remote(env, "launch") {
@@ -337,11 +358,15 @@ pub fn refresh(store: &Store, env: &Environment) -> Result<Option<Run>> {
     {
         let reviewed = run.clone();
         run.accept_status(run.remote(env, "status"), || reviewed.check_health(env))?;
-        save(&journal(store), &run, true)?;
     }
     if let Ok(result) = run.remote(env, "logs") {
         run.logs = result["logs"].as_str().unwrap_or_default().into();
+        let summary = crate::diagnostics::release_summary(&run.logs);
+        if !summary.is_empty() {
+            run.log_summary = summary;
+        }
     }
+    save(&journal(store), &run, true)?;
     Ok(Some(run))
 }
 

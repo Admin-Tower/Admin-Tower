@@ -113,3 +113,8 @@ match across package replacement.
   checkpoint restoration, and confirmation that the original run ID closes.
 - Attach both rehearsal results to the pilot release. Keep the release marked
   as a prerelease while pilot testing is limited to disposable VMs.
+
+The desktop keeps up to 4 KiB of release upgrade progress in its private
+journal. It records fixed event descriptions such as downloading,
+configuring, and rebooting. The live view displays the remote installer output
+while the desktop can reach the guest.

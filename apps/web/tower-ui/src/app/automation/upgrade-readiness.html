@@ -34,6 +34,11 @@
             <summary>Upgrade logs</summary>
             <pre aria-label="Upgrade logs" class="max-h-80 overflow-auto whitespace-pre-wrap text-xs">{{ job.logs }}</pre>
           </details>
+        } @else if (job.logSummary) {
+          <details open>
+            <summary>Saved upgrade progress</summary>
+            <pre class="max-h-80 overflow-auto whitespace-pre-wrap text-xs">{{ job.logSummary }}</pre>
+          </details>
         }
       </section>
     }

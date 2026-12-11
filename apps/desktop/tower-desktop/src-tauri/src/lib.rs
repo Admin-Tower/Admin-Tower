@@ -5,6 +5,8 @@ mod automation;
 #[cfg(target_os = "linux")]
 mod commands;
 #[cfg(target_os = "linux")]
+mod diagnostics;
+#[cfg(target_os = "linux")]
 mod htop;
 #[cfg(target_os = "linux")]
 mod inventory;
@@ -16,6 +18,8 @@ mod reboots;
 mod ansible;
 #[cfg(target_os = "linux")]
 mod maintenance_health;
+#[cfg(target_os = "linux")]
+mod maintenance_history;
 #[cfg(target_os = "linux")]
 mod port_scans;
 #[cfg(target_os = "linux")]
@@ -65,6 +69,7 @@ pub fn run() {
         commands::latest_release_upgrade,
         commands::refresh_release_upgrade,
         commands::recover_release_upgrade,
+        commands::maintenance_history,
         commands::preview_packages,
         commands::latest_packages,
         commands::apply_packages,

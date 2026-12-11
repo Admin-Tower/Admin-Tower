@@ -197,6 +197,17 @@ impl Reboots {
         {
             return Err("A reboot is active or unconfirmed. Refresh its status first.".into());
         }
+        if let Some(previous) = &session.run {
+            for result in &previous.results {
+                crate::maintenance_history::archive(
+                    &store.directory,
+                    &result.host.id,
+                    "reboot",
+                    &previous.id,
+                    &result.state,
+                )?;
+            }
+        }
         let run = Run {
             id: uuid::Uuid::new_v4().to_string(),
             target_label,

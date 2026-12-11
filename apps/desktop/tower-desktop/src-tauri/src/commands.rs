@@ -56,6 +56,61 @@ pub fn latest_release_upgrade(
 }
 
 #[tauri::command]
+pub(crate) async fn maintenance_history(
+    state: State<'_, Arc<Backend>>,
+    host_id: String,
+) -> Result<Vec<crate::maintenance_history::Entry>> {
+    blocking(state.inner().clone(), move |backend| {
+        use crate::maintenance_history::{self, Entry};
+        let directory = &backend.store.directory;
+        let mut history = Vec::new();
+        let packages = backend.packages.latest(&backend.store)?;
+        let reboot = backend.reboots.latest(&backend.store)?;
+        let upgrade = crate::release_upgrades::latest(&backend.store)?;
+        if let Some(run) = packages {
+            history.extend(
+                run.results
+                    .into_iter()
+                    .filter(|result| result.host.id == host_id)
+                    .map(|result| Entry {
+                        id: run.id.clone(),
+                        action: "packages",
+                        state: result.state,
+                        archived_at: None,
+                    }),
+            );
+        }
+        if let Some(run) = reboot {
+            history.extend(
+                run.results
+                    .into_iter()
+                    .filter(|result| result.host.id == host_id)
+                    .map(|result| Entry {
+                        id: run.id.clone(),
+                        action: "reboot",
+                        state: result.state,
+                        archived_at: None,
+                    }),
+            );
+        }
+        history.extend(upgrade.and_then(|run| run.history_entry(&host_id)));
+        let mut archived = Vec::new();
+        for action in ["packages", "reboot", "release-upgrade"] {
+            archived.extend(maintenance_history::for_host(directory, &host_id, action)?);
+        }
+        archived.sort_by_key(|entry| std::cmp::Reverse(entry.archived_at));
+        archived.retain(|entry| {
+            !history
+                .iter()
+                .any(|current| current.action == entry.action && current.id == entry.id)
+        });
+        history.extend(archived);
+        Ok(history)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn refresh_release_upgrade(
     state: State<'_, Arc<Backend>>,
 ) -> Result<Option<crate::release_upgrades::Run>> {

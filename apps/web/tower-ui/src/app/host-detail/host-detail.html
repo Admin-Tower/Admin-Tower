@@ -18,6 +18,28 @@
       </div>
       <nav aria-label="Host information" class="tabs">@for (item of tabs; track item.id; let index = $index) { <button matButton [attr.aria-current]="tab() === item.id ? 'page' : null" [attr.aria-keyshortcuts]="'Alt+' + (index + 1)" [title]="item.label + ' · Alt+' + (index + 1)" (click)="selectTab(item.id)">{{ item.label }}</button> }</nav>
     </div>
+    @for (id of tab() === 'system' ? [selected.id] : []; track id) {
+      <details class="section-details" (toggle)="$any($event.target).open && loadMaintenance(id)">
+        <summary>Maintenance history</summary>
+        @if (maintenanceLoading()) {
+          <p role="status">Loading maintenance history…</p>
+        } @else if (maintenanceError()) {
+          <p role="alert">{{ maintenanceError() }}</p>
+        } @else if (!maintenance().length) {
+          <p>No maintenance history for this host.</p>
+        } @else {
+          <ul class="grid gap-2 pl-4">
+            @for (entry of maintenance(); track entry.action + entry.id) {
+              <li>
+                <strong>{{ maintenanceActions[entry.action] }}</strong> · {{ maintenanceStates[entry.state] ?? entry.state }}
+                @if (entry.archivedAt !== null) { · {{ entry.archivedAt * 1000 | date:'medium' }} }
+                <div class="break-all text-xs">Run {{ entry.id }}</div>
+              </li>
+            }
+          </ul>
+        }
+      </details>
+    }
     @if (!terminals().length) { <p class="notice">Install GNOME Terminal, Konsole, or xterm to open interactive SSH terminals.</p> }
   }
   @if (connectionStatus()) { <p class="notice" role="status">{{ connectionStatus() }}</p> }

@@ -4,11 +4,19 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { invoke } from '@tauri-apps/api/core';
 import { LiveHtop } from './live-htop/live-htop';
 import { Accounts } from './accounts/accounts';
 import { Firewall } from './firewall/firewall';
 import { InspectionTable } from './inspection-table/inspection-table';
 import { ActionReview, Host, HostAction, HostOperation, HostOverview, HostsService, Terminal } from '../hosts/hosts.service';
+
+interface MaintenanceEntry {
+  id: string;
+  action: 'packages' | 'reboot' | 'release-upgrade';
+  state: string;
+  archivedAt: number | null;
+}
 
 @Component({
   selector: 'tower-host-detail',
@@ -29,6 +37,15 @@ export class HostDetail {
   readonly connectionStatus = signal('');
   private returnFocus: HTMLElement | null = null;
   readonly host = signal<Host | null>(null);
+  readonly maintenance = signal<MaintenanceEntry[]>([]);
+  readonly maintenanceError = signal('');
+  readonly maintenanceLoading = signal(false);
+  readonly maintenanceActions = { packages: 'Package updates', reboot: 'Reboot', 'release-upgrade': 'Release upgrade' };
+  readonly maintenanceStates: Record<string, string> = {
+    waiting: 'Waiting', ready: 'Reviewed', launching: 'Starting', running: 'Running',
+    upgrading: 'Upgrading', rebooting: 'Rebooting', unknown: 'Outcome unconfirmed',
+    successful: 'Successful', restored: 'Recovery verified', failed: 'Needs attention', skipped: 'Skipped',
+  };
   readonly overview = signal<HostOverview | null>(null);
   readonly terminals = signal<Terminal[]>([]);
   readonly review = signal<ActionReview | null>(null);
@@ -135,6 +152,19 @@ export class HostDetail {
       await this.service.connect(host.id, this.terminal);
       if (generation === this.generation) this.connectionStatus.set('Terminal opened. Complete SSH authentication there.');
     });
+  }
+  async loadMaintenance(hostId: string) {
+    this.maintenanceLoading.set(true);
+    this.maintenance.set([]);
+    this.maintenanceError.set('');
+    try {
+      const entries = await invoke<MaintenanceEntry[]>('maintenance_history', { hostId });
+      if (this.host()?.id === hostId) this.maintenance.set(entries);
+    } catch (error) {
+      if (this.host()?.id === hostId) this.maintenanceError.set(String(error));
+    } finally {
+      if (this.host()?.id === hostId) this.maintenanceLoading.set(false);
+    }
   }
   cancelReview() {
     (this.document.getElementById('action-review') as HTMLDialogElement | null)?.close();

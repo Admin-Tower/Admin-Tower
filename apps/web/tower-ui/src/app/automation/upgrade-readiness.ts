@@ -27,6 +27,7 @@ interface ReleaseUpgrade {
   state: 'upgrading' | 'rebooting' | 'successful' | 'failed' | 'unknown' | 'restored';
   message: string;
   logs: string;
+  logSummary?: string;
   lastConfirmedStep: string | null;
   lastResponseAt: number | null;
   connectionLost: boolean;
