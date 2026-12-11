@@ -1,4 +1,6 @@
 # Admin-Tower
+
+[Release promotion and rollback procedure](docs/releasing.md)
 Control Tower for System Administration.
 
 ## UI styling
