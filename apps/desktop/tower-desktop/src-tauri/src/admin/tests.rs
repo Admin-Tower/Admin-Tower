@@ -158,7 +158,40 @@ fn shell_quoting_round_trips_without_execution() {
 #[test]
 #[ignore = "requires a disposable cloud-image VM with loopback SSH"]
 fn live_linux_read_only_inspection() {
-    let (_dir, store, mut host) = fixture();
+    let (_dir, store, host, _home, environment) = disposable_host();
+    let info = system_info(&store, &environment, &host.id).unwrap();
+    let info = serde_json::to_value(info).unwrap();
+    let result = inspect(&store, &environment, &host.id).unwrap();
+    let capabilities = result.capabilities.unwrap();
+    assert_eq!(
+        capabilities.distro,
+        std::env::var("ADMIN_TOWER_EXPECT_DISTRO").unwrap()
+    );
+    assert!(capabilities.inspect);
+    for section in ["system", "users", "groups", "services", "storage"] {
+        assert!(
+            result
+                .sections
+                .iter()
+                .any(|entry| entry.id == section && entry.status == "ok"),
+            "Missing {section}"
+        );
+    }
+    println!(
+        "Verified {}: {}",
+        capabilities.distro,
+        info["sections"][0]["output"].as_str().unwrap()
+    );
+}
+
+fn disposable_host() -> (
+    tempfile::TempDir,
+    Store,
+    Host,
+    tempfile::TempDir,
+    Environment,
+) {
+    let (dir, store, mut host) = fixture();
     let home = tempfile::Builder::new()
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
@@ -183,29 +216,73 @@ fn live_linux_read_only_inspection() {
         home: home.path().to_owned(),
         agent_socket: None,
     };
-    let info = system_info(&store, &environment, &host.id).unwrap();
-    let info = serde_json::to_value(info).unwrap();
-    let result = inspect(&store, &environment, &host.id).unwrap();
-    let capabilities = result.capabilities.unwrap();
+    (dir, store, host, home, environment)
+}
+
+#[test]
+#[ignore = "runs native package and reboot maintenance on a disposable Debian VM"]
+fn live_linux_debian_maintenance() {
     assert_eq!(
-        capabilities.distro,
-        std::env::var("ADMIN_TOWER_EXPECT_DISTRO").unwrap()
+        std::env::var("ADMIN_TOWER_EXPECT_DISTRO").as_deref(),
+        Ok("debian")
     );
-    assert!(capabilities.inspect);
-    for section in ["system", "users", "groups", "services", "storage"] {
-        assert!(
-            result
-                .sections
-                .iter()
-                .any(|entry| entry.id == section && entry.status == "ok"),
-            "Missing {section}"
-        );
-    }
+    let (_dir, store, host, _home, environment) = disposable_host();
+    let wait = |check: &mut dyn FnMut() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(900);
+        while !check() {
+            assert!(
+                Instant::now() < deadline,
+                "Maintenance did not finish in time"
+            );
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    };
+    let packages = crate::packages::Packages::default();
+    let preview = packages
+        .preview(&store, &environment, "Debian VM".into(), vec![host.clone()])
+        .unwrap();
+    wait(&mut || !packages.latest(&store).unwrap().unwrap().active);
+    let run = packages.latest(&store).unwrap().unwrap();
+    assert_eq!(run.phase, "review", "{:?}", run.results);
+    let plan = run.results[0].plan.as_ref().unwrap();
+    assert!(plan.os.contains("Debian"));
     println!(
-        "Verified {}: {}",
-        capabilities.distro,
-        info["sections"][0]["output"].as_str().unwrap()
+        "Debian package review: {} eligible, {} deferred",
+        plan.packages.len(),
+        plan.deferred.len()
     );
+    if std::env::var_os("ADMIN_TOWER_VM_APPLY").is_none() {
+        return;
+    }
+    assert!(
+        !plan.packages.is_empty(),
+        "Expected an eligible reviewed update on this acceptance guest"
+    );
+    packages
+        .apply(&store, &environment, &preview.id, None, None, None)
+        .unwrap();
+    wait(&mut || !packages.latest(&store).unwrap().unwrap().active);
+    let run = packages.latest(&store).unwrap().unwrap();
+    assert_eq!(run.results[0].state, "successful", "{:?}", run.results);
+    println!("Reviewed Debian packages installed and verified.");
+    let reboots = crate::reboots::Reboots::default();
+    let preview = reboots
+        .preview(&store, &environment, "Debian VM".into(), vec![host])
+        .unwrap();
+    wait(&mut || !reboots.latest(&store).unwrap().unwrap().active);
+    let run = reboots.latest(&store).unwrap().unwrap();
+    assert_eq!(run.phase, "review", "{:?}", run.results);
+    reboots
+        .apply(&store, &environment, &preview.id, None, None)
+        .unwrap();
+    wait(&mut || !reboots.latest(&store).unwrap().unwrap().active);
+    let run = reboots.latest(&store).unwrap().unwrap();
+    assert_eq!(run.results[0].state, "successful", "{:?}", run.results);
+    assert_ne!(
+        run.results[0].boot_id,
+        run.results[0].observed_boot.as_ref().unwrap().boot_id
+    );
+    println!("Separate Debian reboot review verified a new boot.");
 }
 
 #[test]

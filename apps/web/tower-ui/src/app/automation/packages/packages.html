@@ -7,7 +7,7 @@
   @if (!desktop) {
     <div class="rounded-xl border border-[var(--tower-border)] bg-white p-6">
       <h2 class="mt-0 text-lg font-semibold">Open Admin-Tower for Linux</h2>
-      <p class="mb-0 text-[var(--tower-muted)]">Use your saved Ubuntu Server hosts and SSH identities to preview and apply package updates.</p>
+      <p class="mb-0 text-[var(--tower-muted)]">Use your saved Ubuntu or Debian hosts and SSH identities to preview and apply package updates.</p>
     </div>
   } @else {
     <section aria-label="Next selection" class="mb-6 rounded-xl border border-[var(--tower-border)] bg-white p-5">
@@ -25,7 +25,7 @@
       @if (loading()) { <p role="status">Loading hosts…</p> }
       @if (targetsError()) { <p role="alert" class="text-red-700">{{ targetsError() }}</p><button matButton (click)="refreshTargets()">Retry hosts</button> }
       @if (selection.missingCount()) { <p role="alert" class="text-red-700">Some selected targets no longer exist. Review the inventory selection.</p> }
-      <p class="mb-0 mt-4 text-xs leading-relaxed text-[var(--tower-muted)]">Preview refreshes package lists without installing packages. Requires Ubuntu with systemd, Python APT bindings, and root or passwordless sudo.</p>
+      <p class="mb-0 mt-4 text-xs leading-relaxed text-[var(--tower-muted)]">Preview refreshes package lists without installing packages. Requires Ubuntu or Debian 12/13 with systemd, Python APT bindings, and root or passwordless sudo.</p>
     </section>
     @if (error()) { <p role="alert" class="rounded-lg bg-red-50 p-3 text-red-700">{{ error() }}</p> }
     @if (pollError()) { <p role="alert" class="text-red-700">Could not load current results: {{ pollError() }}</p><button matButton (click)="poll()">Retry results</button> }
@@ -88,7 +88,7 @@
                       </table>
                     </div>
                   </details>
-                  <p class="text-xs text-[var(--tower-muted)]">Service restart impact unknown before installation. Ubuntu’s pending reboot observation is shown when present.</p>
+                  <p class="text-xs text-[var(--tower-muted)]">Service restart impact unknown before installation. The host’s pending reboot observation is shown when present.</p>
                 } @else if (result.state === 'ready') {
                   <p class="text-sm">{{ plan.deferred.length ? 'Only deferred updates remain on this host.' : 'No package updates were found on this host.' }}</p>
                 }
@@ -182,6 +182,6 @@
         }
       </section>
       <p class="mt-4 text-xs leading-relaxed text-[var(--tower-muted)]">The latest results survive app restarts. Closing the app lets an active installation finish on its server and stops further hosts. Verification covers installed versions, the package database and newly failed services; it does not test application endpoints.</p>
-    } @else { <p role="status" class="text-sm text-[var(--tower-muted)]">{{ loaded() ? 'Select Ubuntu Server hosts and preview their updates.' : 'Loading latest results…' }}</p> }
+    } @else { <p role="status" class="text-sm text-[var(--tower-muted)]">{{ loaded() ? 'Select Ubuntu or Debian hosts and preview their updates.' : 'Loading latest results…' }}</p> }
   }
 </section>

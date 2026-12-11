@@ -82,14 +82,16 @@ def ssh_startup():
 
 def snapshot():
     release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line)
-    if release.get('ID', '').strip('"') != 'ubuntu' or not Path('/run/systemd/system').is_dir():
-        raise RuntimeError('Reboot requires Ubuntu with a running systemd system.')
+    distro = release.get('ID', '').strip('"')
+    version = release.get('VERSION_ID', '').strip('"')
+    if (distro != 'ubuntu' and not (distro == 'debian' and version in {'12', '13'})) or not Path('/run/systemd/system').is_dir():
+        raise RuntimeError('Reboot requires Ubuntu or Debian 12/13 with a running systemd system.')
     startup = ssh_startup()
     boot = BOOT_ID.read_text().strip()
     uuid.UUID(boot)
     failed = command(['/usr/bin/systemctl', '--failed', '--plain', '--no-legend', '--no-pager'])
     requested = Path('/var/run/reboot-required.pkgs')
-    return {'sshStartup': startup, 'bootId': boot, 'createdAt': int(time.time()), 'os': release.get('PRETTY_NAME', 'Ubuntu').strip('"'),
+    return {'sshStartup': startup, 'bootId': boot, 'createdAt': int(time.time()), 'os': release.get('PRETTY_NAME', distro).strip('"'),
             'kernel': os.uname().release, 'uptimeSeconds': int(float(Path('/proc/uptime').read_text().split()[0])),
             'requestedBy': requested.read_text()[:8000].splitlines() if requested.exists() else [],
             'failedServices': sorted(line.split()[0] for line in failed.splitlines() if line.strip())}
@@ -106,7 +108,12 @@ def maintenance_locks():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             for name in ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock',
                          '/var/lib/apt/lists/lock', '/var/cache/apt/archives/lock']:
-                file = stack.enter_context(open(name, 'a'))
+                try:
+                    file = stack.enter_context(open(name, 'a'))
+                except FileNotFoundError:
+                    if name == '/var/cache/apt/archives/lock' and not Path(name).parent.exists():
+                        continue
+                    raise
                 fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise RuntimeError(f'Package maintenance is running ({name}). Wait for it to finish, then preview again.') from error

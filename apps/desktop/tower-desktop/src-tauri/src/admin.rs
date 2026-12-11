@@ -146,12 +146,15 @@ fn capabilities(os_release: &str) -> Capabilities {
         .map(|value| value.trim_matches(['"', '\''])).unwrap_or_default();
     let ubuntu = distro == "ubuntu";
     let supported = ubuntu || distro == "debian";
+    let maintenance = ubuntu || distro == "debian" && os_release.lines().any(|line| {
+        line.strip_prefix("VERSION_ID=").is_some_and(|version| matches!(version.trim_matches(['"', '\'']), "12" | "13"))
+    });
     let distro = if distro.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') && distro.len() <= 32 {
         distro
     } else {
         ""
     };
-    Capabilities { distro: distro.into(), inspect: true, accounts: supported, services: supported, package_updates: ubuntu, reboot: ubuntu, release_upgrade: ubuntu }
+    Capabilities { distro: distro.into(), inspect: true, accounts: supported, services: supported, package_updates: maintenance, reboot: maintenance, release_upgrade: ubuntu }
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

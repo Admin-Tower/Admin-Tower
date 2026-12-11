@@ -206,6 +206,7 @@ class PackageTests(unittest.TestCase):
         cache.commit.return_value = True
         cache.__getitem__.return_value.installed.version = '2'
         config = MagicMock()
+        config.find_dir.return_value = str(self.directory / "archives")
         with patch.dict('sys.modules', {'apt': SimpleNamespace(Cache=lambda: cache), 'apt_pkg': SimpleNamespace(SystemLock=MagicMock, config=config)}), \
                 patch.object(helper, 'ROOT', self.directory), patch.object(helper, 'preflight'), \
                 patch.object(helper, 'changes', return_value=review['plan']['packages']), \
@@ -213,6 +214,7 @@ class PackageTests(unittest.TestCase):
                 patch.object(helper, 'failed_services', return_value=[]):
             helper.worker(self.directory, review['digest'])
         cache.commit.assert_called_once_with(allow_unauthenticated=False)
+        self.assertTrue((self.directory / "archives").is_dir())
         self.assertEqual(json.loads((self.directory / 'result.json').read_text())['state'], 'successful')
 
     def test_repository_failure_does_not_produce_an_applicable_preview(self):

@@ -86,8 +86,10 @@ def failed_services():
 def preflight():
     release = dict(line.strip().split('=', 1) for line in
                    Path('/etc/os-release').read_text().splitlines() if '=' in line)
-    if release.get('ID', '').strip('"') != 'ubuntu':
-        raise RuntimeError('Only Ubuntu is supported by this task.')
+    distro = release.get('ID', '').strip('"')
+    version = release.get('VERSION_ID', '').strip('"')
+    if distro != 'ubuntu' and not (distro == 'debian' and version in {'12', '13'}):
+        raise RuntimeError('Package maintenance requires Ubuntu or Debian 12/13.')
     if not Path('/run/systemd/system').is_dir():
         raise RuntimeError('A running systemd system is required.')
     for path in ('/', '/var', '/boot'):
@@ -96,7 +98,7 @@ def preflight():
     audit = command(['/usr/bin/dpkg', '--audit'])
     if audit:
         raise RuntimeError('Repair the package database before updating: ' + audit)
-    return release.get('PRETTY_NAME', 'Ubuntu').strip('"')
+    return release.get('PRETTY_NAME', distro).strip('"')
 
 
 def excluded(name):
@@ -184,8 +186,12 @@ def check_package_locks():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             for name in ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock',
                          '/var/lib/apt/lists/lock', '/var/cache/apt/archives/lock']:
-                with open(name, 'a') as package_lock:
-                    fcntl.lockf(package_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    with open(name, 'a') as package_lock:
+                        fcntl.lockf(package_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except FileNotFoundError:
+                    if name != '/var/cache/apt/archives/lock' or Path(name).parent.exists():
+                        raise
     except BlockingIOError as error:
         raise RuntimeError(f'Package maintenance is running ({name}). Wait for it to finish, then preview again.') from error
 
@@ -317,8 +323,13 @@ def worker(directory, expected_digest):
                 apt_pkg.config.set('Dpkg::Options::', '--force-confold')
                 os.environ.update(DEBIAN_FRONTEND='noninteractive', NEEDRESTART_MODE='l', UCF_FORCE_CONFFOLD='1')
                 print('APT: installing approved versions: ' + ', '.join(p['name'] + '=' + p['toVersion'] for p in review['plan']['packages']), flush=True)
-                if review['plan']['packages'] and not cache.commit(allow_unauthenticated=False):
-                    raise RuntimeError('APT did not complete successfully.')
+                if review['plan']['packages']:
+                    archives = Path(apt_pkg.config.find_dir('Dir::Cache::archives'))
+                    if not archives.is_absolute():
+                        raise RuntimeError('APT archive directory is not configured.')
+                    archives.mkdir(mode=0o755, parents=True, exist_ok=True)
+                    if not cache.commit(allow_unauthenticated=False):
+                        raise RuntimeError('APT did not complete successfully.')
                 cache.open()
                 for package in review['plan']['packages']:
                     installed = cache[package['name']].installed
