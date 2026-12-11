@@ -7,8 +7,17 @@
         <div class="actions"><button matButton (click)="refresh()" [disabled]="locked() || refreshing()">{{ busy() || refreshing() ? 'Working…' : 'Refresh' }}</button>
           <button matButton="tonal" (click)="prepare({kind: 'inspect', elevated: true})" [disabled]="locked() || !terminal">Inspect with sudo</button>
           <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a>
+          <button matButton (click)="runner.runQuick(selected.id)" [disabled]="runner.quickPending().has(selected.id)">Ping</button>
+          <button matButton (click)="quickReboots.quickReboot(selected)" [disabled]="quickReboots.rebootPending() || quickReboots.rowReboot()?.active">Reboot</button>
           <button matButton="filled" (click)="connect()" [disabled]="locked() || !terminal">Open terminal</button></div>
       </header>
+      @if (quickPingStatus(); as ping) { <p class="notice" role="status">Ping · {{ ping }}</p> }
+      @if (quickRebootStatus(); as reboot) {
+        <p class="notice" role="status">{{ reboot.label }} @if (reboot.detail) { · {{ reboot.detail }} }</p>
+        @if (quickReboots.rowReboot()?.results?.[0]?.state === 'unknown' && !quickReboots.rowReboot()?.active) {
+          <button matButton (click)="quickReboots.refreshReboot()" [disabled]="quickReboots.rebootPending()">Check reboot status</button>
+        }
+      }
       <div class="context-bar">
         @if (overview(); as snapshot) { <span class="snapshot" [title]="snapshot.elevated ? 'Privileged inspection requested; individual commands may still be denied.' : 'Journal, process owners and firewall data may be incomplete. Inspect with sudo for privileged visibility.'">{{ refreshing() ? 'Updating · ' : '' }}Snapshot {{ snapshot.collectedAt * 1000 | date:'medium' }} · {{ snapshot.elevated ? 'Privileged inspection · auto refresh paused' : 'SSH account permissions' }}</span> }
         <label class="auto-refresh">Auto refresh <select [ngModel]="refreshInterval()" (ngModelChange)="setRefreshInterval($event)"><option [ngValue]="0">Off</option><option [ngValue]="15">15 sec</option><option [ngValue]="30">30 sec</option><option [ngValue]="60">60 sec</option></select></label>

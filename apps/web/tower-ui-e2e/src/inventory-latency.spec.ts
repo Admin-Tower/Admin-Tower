@@ -49,12 +49,12 @@ for (const size of [10, 50, 200]) {
     await page.goto('/hosts');
     await expect(page.getByRole('heading', { name: 'Server 000', exact: true })).toBeVisible();
     const firstRowMs = performance.now() - coldStart;
-    await expect.poll(() => page.locator('.os-summary').filter({ hasText: 'Ubuntu 24.04 LTS' }).count(),
-      { timeout: 20_000 }).toBe(size);
-    const allFactsMs = performance.now() - coldStart;
     const answered = () => page.evaluate(() => (window as unknown as {
       inventoryBenchmark: { answered(): number };
     }).inventoryBenchmark.answered());
+    await expect.poll(answered, { timeout: 20_000 }).toBeGreaterThanOrEqual(size);
+    await expect(page.locator('.os-summary').filter({ hasText: 'Ubuntu 24.04 LTS' })).toHaveCount(Math.min(size, 40));
+    const allFactsMs = performance.now() - coldStart;
     const beforeRefresh = await answered();
     const refresh = performance.now();
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -64,6 +64,23 @@ for (const size of [10, 50, 200]) {
     await page.getByRole('button', { name: 'Ping Server 000', exact: true }).click();
     await expect(page.locator('[data-ping-status="successful"]').first()).toBeVisible();
     const quickPingMs = performance.now() - ping;
+    if (size === 200) {
+      const list = page.getByRole('list', { name: 'Saved hosts' });
+      await list.focus();
+      for (let index = 1; index < 5; index++) {
+        await page.keyboard.press('PageDown');
+        await expect(list.getByRole('listitem')).toHaveCount(40);
+        await expect(list.getByRole('heading', { name: `Server ${(index * 40).toString().padStart(3, '0')}` })).toBeVisible();
+      }
+      const last = list.getByRole('checkbox', { name: /Select Server 199/ });
+      await last.scrollIntoViewIfNeeded();
+      await last.focus();
+      await page.keyboard.press('Space');
+      await expect(last).toBeChecked();
+      await list.focus();
+      await page.keyboard.press('PageUp');
+      await expect(list.getByRole('heading', { name: 'Server 120' })).toBeVisible();
+    }
     const report = { size, firstRowMs, allFactsMs, refreshFactsMs, quickPingMs };
     console.log(`Inventory latency ${JSON.stringify(report)}`);
     await testInfo.attach('inventory-latency', { body: JSON.stringify(report), contentType: 'application/json' });

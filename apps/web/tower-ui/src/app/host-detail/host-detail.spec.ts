@@ -3,6 +3,8 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { BehaviorSubject } from 'rxjs';
 import { HostDetail } from './host-detail';
 import { Host, HostOverview, HostsService } from '../hosts/hosts.service';
+import { AutomationRunner } from '../automation/automation-runner.service';
+import { QuickReboot } from '../automation/reboot/quick-reboot.service';
 
 const host: Host = { id: 'one', settings: { name: 'Debian', address: 'example.com', username: 'admin', port: 22, authentication: { kind: 'keyFile', filename: 'id_ed25519' } } };
 const overview: HostOverview = { collectedAt: 123, elevated: false, supported: true, sections: [
@@ -22,6 +24,24 @@ describe('HostDetail', () => {
     await TestBed.configureTestingModule({ imports: [HostDetail], providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { paramMap: params } }, { provide: HostsService, useValue: service }] }).compileComponents();
   });
   afterEach(() => vi.useRealTimers());
+  it('displays the shared quick action results without changing routes', async () => {
+    const runner = TestBed.inject(AutomationRunner);
+    const reboot = TestBed.inject(QuickReboot);
+    runner.selection.rememberPing({ id: 'ping', active: false, elapsedMs: 1, targetLabel: 'Debian', message: '',
+      results: [{ host, outcome: 'successful', diagnostics: '' }] }, true);
+    reboot.rebootHost.set(host);
+    reboot.rebootPending.set(true);
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('Ping · Passed');
+    expect(fixture.nativeElement.textContent).toContain('Rebooting');
+    reboot.rebootPending.set(false);
+    reboot.rowReboot.set({ id: 'reboot', phase: 'finished', active: false, stopRequested: false, targetLabel: 'Debian',
+      results: [{ host, state: 'successful', rebootRequired: false, plan: null, logs: '', message: '' }] });
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('Reboot verified');
+    expect(fixture.componentInstance.host()?.id).toBe(host.id);
+  });
   it('selecting a host inspects without launching or requesting privileges', async () => {
     const fixture = TestBed.createComponent(HostDetail); await fixture.whenStable();
     expect(service.inspect).toHaveBeenCalledWith('one');

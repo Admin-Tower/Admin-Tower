@@ -1,4 +1,4 @@
-import { RebootRun, RebootsService } from '../automation/reboot/reboots.service';
+import { QuickReboot } from '../automation/reboot/quick-reboot.service';
 import { AutomationRunner } from '../automation/automation-runner.service';
 import { InventorySelection } from './inventory-selection.service';
 import { AutomationService, HostGroup, PingRun } from '../automation/automation.service';
@@ -17,6 +17,22 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { connectionKey, Host, HostsService, HostSystemInfo, IdentityOptions, Terminal } from './hosts.service';
 
 const SYSTEM_INSPECTION_LIMIT = 4;
+const INVENTORY_WINDOW = 40;
+const INVENTORY_PREFERENCES = 'admin-tower.inventory-view.v1';
+
+function inventoryPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(INVENTORY_PREFERENCES) ?? '{}');
+    return {
+      layout: saved?.layout === 'cards' ? 'cards' as const : 'list' as const,
+      sort: saved?.sort === 'address' || saved?.sort === 'username' ? saved.sort as string : 'name',
+      search: typeof saved?.search === 'string' ? saved.search.slice(0, 256) : '',
+      attentionOnly: saved?.attentionOnly === true,
+    };
+  } catch {
+    return { layout: 'list' as const, sort: 'name', search: '', attentionOnly: false };
+  }
+}
 
 @Component({
   selector: 'tower-hosts',
@@ -31,6 +47,7 @@ export class Hosts implements OnInit {
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly preferences = inventoryPreferences();
   private systemQueue: Host[] = [];
   private activeInspections = 0;
   private readonly activeSystemRequests = new Set<string>();
@@ -103,81 +120,17 @@ export class Hosts implements OnInit {
     if (this.busy()) return;
     await this.runner.runPing(host.id);
   }
-  private readonly reboots = inject(RebootsService);
-  readonly rowReboot = signal<RebootRun | null>(null);
-  readonly rebootHost = signal<Host | null>(null);
-  readonly rebootPending = signal(false);
-  readonly rebootError = signal('');
-  readonly rebootFeedback = computed(() => {
-    const run = this.rowReboot();
-    const result = run?.results.find(result => result.host.id === this.rebootHost()?.id);
-    if (this.rebootError()) return { label: 'Status unavailable', busy: false, attention: true, detail: this.rebootError() };
-    const state = result?.state;
-    if (state === 'successful') return { label: result?.rebootRequired ? 'Reboot verified · reboot still required' : 'Reboot verified', busy: false, attention: !!result?.rebootRequired, detail: '' };
-    if (state === 'failed' || state === 'unknown' || state === 'skipped') return {
-      label: state === 'unknown' ? 'Reboot unconfirmed' : state === 'skipped' ? 'Reboot not started' : 'Reboot needs attention',
-      busy: false, attention: true, detail: result?.message ?? '',
-    };
-    return { label: 'Rebooting',
-      busy: this.rebootPending() || !!run?.active, attention: false, detail: '' };
-  });
-  private rebootTimer?: ReturnType<typeof setTimeout>;
+  readonly quickReboots = inject(QuickReboot);
+  readonly rowReboot = this.quickReboots.rowReboot;
+  readonly rebootHost = this.quickReboots.rebootHost;
+  readonly rebootPending = this.quickReboots.rebootPending;
+  readonly rebootError = this.quickReboots.rebootError;
+  readonly rebootFeedback = this.quickReboots.rebootFeedback;
   async quickReboot(host: Host) {
-    if (!this.service.desktop || this.busy() || this.rebootPending() || this.rowReboot()?.active) return;
-    clearTimeout(this.rebootTimer);
-    this.rebootHost.set(host); this.rowReboot.set(null);
-    await this.rebootOperation(async () => {
-      let run = await this.reboots.preview({ hostIds: [host.id], groupIds: [] });
-      const reviewId = run.id;
-      while (run.active && run.phase === 'preview' && !this.destroyRef.destroyed) {
-        this.rowReboot.set(run);
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        if (this.destroyRef.destroyed) return run;
-        const latest = await this.reboots.latest();
-        if (!latest || latest.id !== reviewId) throw new Error('Reboot review changed. No reboot submitted.');
-        run = latest;
-      }
-      if (this.destroyRef.destroyed) return run;
-      this.rowReboot.set(run);
-      if (run.phase !== 'review' || run.active || run.results.length !== 1
-          || run.results[0].host.id !== host.id || run.results[0].state !== 'ready') return run;
-      // The row click authorizes this one fresh review only. Polling never retries apply.
-      return this.reboots.apply(reviewId);
-    });
+    if (!this.busy()) await this.quickReboots.quickReboot(host);
   }
-  async refreshReboot() {
-    const run = this.rowReboot();
-    if (!run || this.rebootPending()) return;
-    await this.rebootOperation(() => this.reboots.refresh(run.id));
-  }
-  async pollReboot() {
-    const expected = this.rowReboot()?.id;
-    if (!expected || this.destroyRef.destroyed) return;
-    await this.rebootOperation(async () => {
-      const run = await this.reboots.latest();
-      if (!run || run.id !== expected) throw new Error('Reboot review changed. Review this host again.');
-      return run;
-    });
-  }
-  private async rebootOperation(operation: () => Promise<RebootRun>) {
-    clearTimeout(this.rebootTimer);
-    this.rebootPending.set(true); this.rebootError.set('');
-    try {
-      const run = await operation();
-      if (!this.destroyRef.destroyed) {
-        const previous = this.rowReboot();
-        this.rowReboot.set(run);
-        if (run.results[0]?.state === 'successful' && previous?.results[0]?.state !== 'successful') {
-          const host = this.hosts().find(host => host.id === run.results[0].host.id);
-          if (host) this.queueSystemInfo([host]);
-        }
-      }
-    } catch (error) { this.rebootError.set(String(error)); }
-    finally { this.rebootPending.set(false); }
-    if (!this.destroyRef.destroyed && this.rowReboot()?.active && !this.rebootError()) {
-      this.rebootTimer = setTimeout(() => void this.pollReboot(), 1500);
-    }
-  }
+  refreshReboot() { return this.quickReboots.refreshReboot(); }
+  pollReboot() { return this.quickReboots.pollReboot(); }
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   readonly groups = this.selection.groups;
@@ -312,8 +265,9 @@ export class Hosts implements OnInit {
     }
   }
   private systemTimer?: ReturnType<typeof setInterval>;
-  readonly sort = signal('name');
-  readonly layout = signal<'cards' | 'list'>('list');
+  readonly sort = signal(this.preferences.sort);
+  readonly layout = signal<'cards' | 'list'>(this.preferences.layout);
+  readonly inventoryPage = signal(0);
   readonly expandedInfo = signal<ReadonlySet<string>>(new Set());
 
   toggleInfo(id: string) {
@@ -336,7 +290,7 @@ export class Hosts implements OnInit {
   readonly identities = signal<IdentityOptions>({ agentIdentities: [], keyFiles: [], agentError: null, keyError: null });
   readonly terminals = signal<Terminal[]>([]);
   readonly terminal = signal('');
-  readonly search = signal('');
+  readonly search = signal(this.preferences.search);
   readonly busy = signal(false);
   readonly loaded = signal(false);
   readonly error = signal('');
@@ -344,7 +298,7 @@ export class Hosts implements OnInit {
   readonly editing = signal(false);
   readonly editId = signal<string | null>(null);
   readonly deleting = signal<Host | null>(null);
-  readonly attentionOnly = signal(false);
+  readonly attentionOnly = signal(this.preferences.attentionOnly);
   private readonly healthClock = signal(Date.now());
   readonly healthByHost = computed(() => new Map(this.hosts().map(host => {
     const info = this.systemInfo()[host.id];
@@ -374,6 +328,17 @@ export class Hosts implements OnInit {
       return a.settings[key].localeCompare(b.settings[key], undefined, { numeric: true, sensitivity: 'base' });
     });
   });
+  readonly inventoryLastPage = computed(() => Math.max(0, Math.ceil(this.filtered().length / INVENTORY_WINDOW) - 1));
+  readonly inventoryPageIndex = computed(() => Math.min(this.inventoryPage(), this.inventoryLastPage()));
+  readonly inventoryFirst = computed(() => this.inventoryPageIndex() * INVENTORY_WINDOW);
+  readonly mountedHosts = computed(() => this.filtered().slice(this.inventoryFirst(), this.inventoryFirst() + INVENTORY_WINDOW));
+
+  moveInventoryPage(step: number) {
+    this.inventoryPage.set(Math.max(0, Math.min(this.inventoryLastPage(), this.inventoryPageIndex() + step)));
+    afterNextRender(() => {
+      this.element.nativeElement.querySelector<HTMLElement>('.host-list')?.focus();
+    }, { injector: this.injector });
+  }
   readonly checkKind = signal<'' | 'service' | 'http'>('');
   readonly checkTarget = signal('');
   readonly form = this.fb.nonNullable.group({
@@ -386,6 +351,23 @@ export class Hosts implements OnInit {
   });
 
   constructor() {
+    effect(() => {
+      const saved = {
+        sort: this.sort(), layout: this.layout(), search: this.search().slice(0, 256),
+        attentionOnly: this.attentionOnly(),
+      };
+      try { localStorage.setItem(INVENTORY_PREFERENCES, JSON.stringify(saved)); }
+      catch { /* The current view remains usable with storage disabled. */ }
+    });
+    effect(() => {
+      const result = this.rowReboot()?.results[0];
+      if (result?.state === 'successful') {
+        untracked(() => {
+          const host = this.hosts().find(item => item.id === result.host.id);
+          if (host) this.queueSystemInfo([host]);
+        });
+      }
+    });
     const seen = new Map<string, string>();
     effect(() => {
       const results = this.selection.pingResults();
@@ -399,7 +381,7 @@ export class Hosts implements OnInit {
         }
       });
     });
-    this.destroyRef.onDestroy(() => { this.systemQueue = []; clearInterval(this.systemTimer); clearTimeout(this.rebootTimer); clearTimeout(this.pingTimer); ++this.pingRevision; });
+    this.destroyRef.onDestroy(() => { this.systemQueue = []; clearInterval(this.systemTimer); clearTimeout(this.pingTimer); ++this.pingRevision; });
   }
 
   copyInfo(host: Host, label: string, value: string | number) {

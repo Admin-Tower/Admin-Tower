@@ -115,7 +115,7 @@
       @if (selection.groupIds().length && !groupEditing()) { <p class="text-sm text-[var(--tower-muted)]">{{ selection.groupIds().length }} groups also selected · {{ selection.selectedHosts().length }} unique hosts in total. <a routerLink="/groups">Manage selected groups</a></p> }
       <div class="sticky top-0 z-20 my-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-[var(--tower-border)] bg-[var(--mat-sys-surface)] px-3 py-2">
         <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--tower-muted)]">
-          <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="size-4 accent-blue-600" aria-label="Select visible hosts" [checked]="allVisibleSelected()" [indeterminate]="someVisibleSelected() && !allVisibleSelected()" [disabled]="busy() || !filtered().length" (change)="selectVisible($any($event.target).checked)">Select visible</label>
+          <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="size-4 accent-blue-600" [attr.aria-label]="inventoryLastPage() ? 'Select all matching hosts' : 'Select visible hosts'" [checked]="allVisibleSelected()" [indeterminate]="someVisibleSelected() && !allVisibleSelected()" [disabled]="busy() || !filtered().length" (change)="selectVisible($any($event.target).checked)">{{ inventoryLastPage() ? 'Select all matching' : 'Select visible' }}</label>
           @if (rowIds().length || (!groupEditing() && selection.hasSelection())) {
             <span role="status" aria-live="polite">{{ rowIds().length }} hosts selected@if (hiddenSelectionCount()) { · {{ hiddenSelectionCount() }} hidden by filters }</span>
             @if (!groupEditing()) {
@@ -131,8 +131,10 @@
         <button matButton [attr.aria-pressed]="layout() === 'list'" (click)="layout.set('list')"><ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01'}" />List</button>
       </div>
       </div>
-      <ul class="host-list" [class.card-view]="layout() === 'cards'" aria-label="Saved hosts">
-        @for (host of filtered(); track host.id) {
+      <ul class="host-list" [class.card-view]="layout() === 'cards'" aria-label="Saved hosts" tabindex="-1"
+        (keydown.pageup)="$event.preventDefault(); moveInventoryPage(-1)"
+        (keydown.pagedown)="$event.preventDefault(); moveInventoryPage(1)">
+        @for (host of mountedHosts(); track host.id) {
           <li [attr.data-inventory-host]="host.id" [class.ring-2]="selectedIds().has(host.id)" [class.ring-blue-200]="selectedIds().has(host.id)">
             <label class="flex cursor-pointer items-center gap-2">
               <input type="checkbox" class="size-4 shrink-0 cursor-pointer accent-blue-600" [attr.aria-label]="'Select ' + host.settings.name + ' (' + host.settings.address + ':' + host.settings.port + ')'" [checked]="selectedIds().has(host.id)" [disabled]="busy()" (change)="toggleHostSelection(host.id, $any($event.target).checked)">
@@ -347,6 +349,13 @@
           </li>
         }
       </ul>
+      @if (inventoryLastPage()) {
+        <nav class="mt-4 flex flex-wrap items-center gap-2" aria-label="Inventory pages">
+          <button matButton (click)="moveInventoryPage(-1)" [disabled]="!inventoryPageIndex()">Previous hosts</button>
+          <span aria-live="polite">{{ inventoryFirst() + 1 }}–{{ inventoryFirst() + mountedHosts().length }} of {{ filtered().length }}</span>
+          <button matButton (click)="moveInventoryPage(1)" [disabled]="inventoryPageIndex() === inventoryLastPage()">Next hosts</button>
+        </nav>
+      }
     }
   }
 </section>

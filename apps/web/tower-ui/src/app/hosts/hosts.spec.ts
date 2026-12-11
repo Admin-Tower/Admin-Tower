@@ -33,6 +33,11 @@ describe('Hosts', () => {
   };
 
   beforeEach(async () => {
+    const savedPreferences = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => savedPreferences.get(key) ?? null,
+      setItem: (key: string, value: string) => savedPreferences.set(key, value),
+    });
     service = {
       systemInfo: signal<Record<string, HostSystemInfo>>({}),
       system: vi.fn(), review: vi.fn(), start: vi.fn(), operation: vi.fn(),
@@ -53,6 +58,30 @@ describe('Hosts', () => {
     vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture = TestBed.createComponent(Hosts);
     component = fixture.componentInstance;
+    await fixture.whenStable();
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('restores view preferences and ignores unsupported saved options', async () => {
+    component.search.set('production');
+    component.sort.set('address');
+    component.layout.set('cards');
+    component.attentionOnly.set(true);
+    await fixture.whenStable();
+    fixture.destroy();
+    fixture = TestBed.createComponent(Hosts);
+    component = fixture.componentInstance;
+    expect([component.search(), component.sort(), component.layout(), component.attentionOnly()])
+      .toEqual(['production', 'address', 'cards', true]);
+    fixture.destroy();
+    localStorage.setItem('admin-tower.inventory-view.v1', JSON.stringify({
+      sort: 'unsupported', layout: 'grid', search: 4, attentionOnly: 'true',
+    }));
+    fixture = TestBed.createComponent(Hosts);
+    component = fixture.componentInstance;
+    expect([component.search(), component.sort(), component.layout(), component.attentionOnly()])
+      .toEqual(['', 'name', 'list', false]);
     await fixture.whenStable();
   });
 

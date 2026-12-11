@@ -9,7 +9,9 @@ import { LiveHtop } from './live-htop/live-htop';
 import { Accounts } from './accounts/accounts';
 import { Firewall } from './firewall/firewall';
 import { InspectionTable } from './inspection-table/inspection-table';
-import { ActionReview, Host, HostAction, HostOperation, HostOverview, HostsService, Terminal } from '../hosts/hosts.service';
+import { ActionReview, connectionKey, Host, HostAction, HostOperation, HostOverview, HostsService, Terminal } from '../hosts/hosts.service';
+import { AutomationRunner } from '../automation/automation-runner.service';
+import { QuickReboot } from '../automation/reboot/quick-reboot.service';
 
 interface MaintenanceEntry {
   id: string;
@@ -25,6 +27,8 @@ interface MaintenanceEntry {
 })
 export class HostDetail {
   readonly service = inject(HostsService);
+  readonly runner = inject(AutomationRunner);
+  readonly quickReboots = inject(QuickReboot);
   private readonly destroyRef = inject(DestroyRef);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -37,6 +41,21 @@ export class HostDetail {
   readonly connectionStatus = signal('');
   private returnFocus: HTMLElement | null = null;
   readonly host = signal<Host | null>(null);
+  readonly quickPingStatus = computed(() => {
+    const host = this.host();
+    if (!host) return null;
+    if (this.runner.quickPending().has(host.id)) return 'Checking';
+    const result = this.runner.selection.pingResults().get(host.id);
+    if (!result || connectionKey(result.host) !== connectionKey(host)) return null;
+    return ({ successful: 'Passed', unreachable: 'Unreachable', failed: 'Failed',
+      cancelled: 'Cancelled', waiting: 'Waiting', 'timed-out': 'Timed out' })[result.outcome];
+  });
+  readonly quickRebootStatus = computed(() => {
+    const host = this.host();
+    const target = this.quickReboots.rebootHost();
+    return host && target?.id === host.id && connectionKey(target) === connectionKey(host)
+      ? this.quickReboots.rebootFeedback() : null;
+  });
   readonly maintenance = signal<MaintenanceEntry[]>([]);
   readonly maintenanceError = signal('');
   readonly maintenanceLoading = signal(false);
