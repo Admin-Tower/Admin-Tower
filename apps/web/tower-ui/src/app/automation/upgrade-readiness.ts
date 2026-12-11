@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { HostsService } from '../hosts/hosts.service';
 import { InventorySelection } from '../hosts/inventory-selection.service';
 import { AutomationService, AutomationTargets } from './automation.service';
+import { HealthOutcomeView, HealthOutcomes } from './health-outcomes';
 
 interface Assessment {
   hostId: string;
@@ -21,7 +22,7 @@ interface Assessment {
 
 interface ReleaseUpgrade {
   id: string;
-  host: { settings: { name: string } };
+  host: { settings: { name: string; maintenanceCheck?: { target: string } } };
   current: string;
   target: string;
   state: 'upgrading' | 'rebooting' | 'successful' | 'failed' | 'unknown' | 'restored';
@@ -32,6 +33,7 @@ interface ReleaseUpgrade {
   lastResponseAt: number | null;
   connectionLost: boolean;
   recoveryRequired: boolean;
+  healthOutcomes?: HealthOutcomes;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -59,7 +61,7 @@ class ReadinessRun {
 
 @Component({
   selector: 'tower-upgrade-readiness',
-  imports: [DatePipe, MatButtonModule, RouterLink],
+  imports: [DatePipe, MatButtonModule, RouterLink, HealthOutcomeView],
   templateUrl: './upgrade-readiness.html',
 })
 export class UpgradeReadiness implements OnInit {

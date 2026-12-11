@@ -13,6 +13,10 @@
         </div>
         <p>{{ job.current }} → Ubuntu {{ job.target }}</p>
         <p role="status">{{ job.message }}</p>
+        @if (job.host.settings.maintenanceCheck; as check) {
+          <p class="text-xs">Application check · {{ check.target }}</p>
+          <tower-health-outcomes [outcomes]="job.healthOutcomes" />
+        }
         <dl class="grid gap-2 text-sm sm:grid-cols-2">
           <div><dt class="font-medium">Last confirmed step</dt><dd>{{ upgradeSteps[job.lastConfirmedStep ?? ''] ?? 'Awaiting confirmation' }}</dd></div>
           <div><dt class="font-medium">Last host response</dt><dd>{{ job.lastResponseAt ? (job.lastResponseAt * 1000 | date:'medium') : 'Unavailable' }}</dd></div>

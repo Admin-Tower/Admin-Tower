@@ -61,6 +61,27 @@ impl Check {
     }
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Outcomes {
+    pub baseline: Option<String>,
+    pub postflight: Option<String>,
+}
+
+pub(crate) fn outcome(error: &str) -> &'static str {
+    let detail = error.to_ascii_lowercase();
+    if detail.contains("timed out") || detail.contains("timeout") {
+        "timed-out"
+    } else if detail.contains("permission denied")
+        || detail.contains("access denied")
+        || detail.contains("authentication")
+    {
+        "access-denied"
+    } else {
+        "failed"
+    }
+}
+
 /// A failed application probe is a known maintenance failure, not an ambiguous dispatch.
 pub fn verify(
     host: &Host,
@@ -82,11 +103,14 @@ fn verify_with(
     if matches!(action, "preview" | "apply") {
         if let Err(error) = check() {
             return Ok(
-                json!({"state": "failed", "message": format!("Application health check before maintenance failed. No change was submitted. {error}")}),
+                json!({"state": "failed", "healthOutcomes": {"baseline": outcome(&error)}, "message": format!("Application health check before maintenance failed. No change was submitted. {error}")}),
             );
         }
     }
     let mut result = run()?;
+    if matches!(action, "preview" | "apply") {
+        result["healthOutcomes"]["baseline"] = json!("passed");
+    }
     if action == "preview" && matches!(result["state"].as_str(), Some("ready")) {
         result["plan"]["applicationBaseline"] = json!("passed");
         let previous = result["message"].as_str().unwrap_or_default();
@@ -94,9 +118,11 @@ fn verify_with(
     }
     if result["state"] == "successful" {
         if let Err(error) = check() {
+            result["healthOutcomes"]["postflight"] = json!(outcome(&error));
             result["state"] = json!("failed");
             result["message"] = json!(format!("Maintenance completed, but the application health check failed. Remaining hosts were stopped. {error}"));
         } else {
+            result["healthOutcomes"]["postflight"] = json!("passed");
             let previous = result["message"].as_str().unwrap_or_default();
             result["message"] = json!(format!("{previous} Application health check passed."));
         }
@@ -147,6 +173,16 @@ mod tests {
         assert_eq!(result["state"], "failed");
         assert_eq!(result["rebootRequired"], true);
         assert!(result["message"].as_str().unwrap().contains("HTTP 503"));
+    }
+
+    #[test]
+    fn health_outcomes_distinguish_permissions_and_timeout() {
+        let denied = verify_with("preview", || Err("Permission denied".into()), || unreachable!()).unwrap();
+        assert_eq!(denied["healthOutcomes"]["baseline"], "access-denied");
+        let timed_out = verify_with("status", || Err("Operation timed out".into()),
+            || Ok(json!({"state": "successful"}))).unwrap();
+        assert_eq!(timed_out["healthOutcomes"]["postflight"], "timed-out");
+        assert!(timed_out["healthOutcomes"]["baseline"].is_null());
     }
 
     #[test]

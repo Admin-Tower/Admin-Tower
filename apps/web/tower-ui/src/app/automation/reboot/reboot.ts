@@ -1,4 +1,5 @@
 import { RunLog } from '../run-log/run-log';
+import { HealthOutcomeView } from '../health-outcomes';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -11,7 +12,7 @@ import { RebootRun, RebootsService } from './reboots.service';
 
 @Component({
   selector: 'tower-reboot',
-  imports: [RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule],
+  imports: [RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView],
   templateUrl: './reboot.html',
 })
 export class Reboot implements OnInit {

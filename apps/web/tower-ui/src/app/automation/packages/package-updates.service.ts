@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import { Host } from '../../hosts/hosts.service';
 import { AutomationTargets } from '../automation.service';
+import { HealthOutcomes } from '../health-outcomes';
 
 export type DeferredReason = 'held' | 'protected' | 'phased' | 'dependencies';
 
@@ -22,6 +23,7 @@ export interface PackageRun {
   active: boolean;
   stopRequested: boolean;
   results: {
+    healthOutcomes?: HealthOutcomes;
     host: Host;
     state: 'waiting' | 'ready' | 'launching' | 'running' | 'unknown' | 'successful' | 'failed' | 'skipped';
     message: string;

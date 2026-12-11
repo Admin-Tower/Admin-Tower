@@ -37,6 +37,8 @@ pub struct Run {
     logs: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     log_summary: String,
+    #[serde(default)]
+    health_outcomes: crate::maintenance_health::Outcomes,
 }
 
 fn now() -> u64 {
@@ -225,12 +227,16 @@ impl Run {
                 self.accept(result)?;
                 if self.state == "successful" {
                     if let Err(error) = check() {
+                        self.health_outcomes.postflight =
+                            Some(crate::maintenance_health::outcome(&error).into());
                         self.state = "failed".into();
                         self.last_confirmed_step = Some("booted".into());
                         self.recovery_required = true;
                         self.message = format!(
                             "Ubuntu upgraded, but the application health check failed. {error}"
                         );
+                    } else if self.host.settings.maintenance_check.is_some() {
+                        self.health_outcomes.postflight = Some("passed".into());
                     }
                 }
             }
@@ -299,6 +305,7 @@ pub fn start(
     {
         return Err("The saved host changed. Check readiness again.".into());
     }
+    let host_has_health_check = host.settings.maintenance_check.is_some();
     let mut run = Run {
         id: uuid::Uuid::new_v4().to_string(),
         host,
@@ -309,6 +316,10 @@ pub fn start(
         message: "Dispatch is unconfirmed. Refresh status.".into(),
         logs: String::new(),
         log_summary: String::new(),
+        health_outcomes: crate::maintenance_health::Outcomes {
+            baseline: host_has_health_check.then(|| "passed".into()),
+            postflight: None,
+        },
         last_confirmed_step: None,
         last_response_at: None,
         connection_lost: false,

@@ -1,4 +1,5 @@
 import { RunLog } from '../run-log/run-log';
+import { HealthOutcomeView } from '../health-outcomes';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
@@ -11,7 +12,7 @@ import { DeferredReason, PackageRun, PackageUpdatesService } from './package-upd
 
 @Component({
   selector: 'tower-packages',
-  imports: [RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule],
+  imports: [RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView],
   templateUrl: './packages.html',
 })
 export class Packages implements OnInit {

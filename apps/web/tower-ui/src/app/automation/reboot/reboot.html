@@ -56,7 +56,8 @@
                 }
               }
               @if (result.host.settings.maintenanceCheck; as check) {
-                <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}@if (result.plan?.applicationBaseline === 'passed') { <span> · Passed before maintenance</span> }</p>
+                <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}</p>
+                <tower-health-outcomes [outcomes]="result.healthOutcomes ?? { baseline: result.plan?.applicationBaseline }" />
               }
               @if (result.message) { <p class="whitespace-pre-wrap break-words text-sm text-[var(--tower-muted)]">{{ result.message }}</p> }
               <tower-run-log [text]="result.logs" [label]="'Live logs · ' + result.host.settings.name" />

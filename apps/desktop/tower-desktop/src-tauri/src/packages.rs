@@ -45,6 +45,8 @@ pub struct Plan {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostResult {
+    #[serde(default)]
+    pub(crate) health_outcomes: crate::maintenance_health::Outcomes,
     pub host: Host,
     pub state: String,
     pub message: String,
@@ -234,6 +236,7 @@ impl Packages {
             results: hosts
                 .into_iter()
                 .map(|host| HostResult {
+                    health_outcomes: Default::default(),
                     host,
                     state: "waiting".into(),
                     message: String::new(),
@@ -500,6 +503,12 @@ fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> R
             {
                 return Err("Unexpected remote result state.".into());
             }
+            if let Some(baseline) = value["healthOutcomes"]["baseline"].as_str() {
+                host.health_outcomes.baseline = Some(baseline.into());
+            }
+            if let Some(postflight) = value["healthOutcomes"]["postflight"].as_str() {
+                host.health_outcomes.postflight = Some(postflight.into());
+            }
             host.message = value["message"]
                 .as_str()
                 .unwrap_or_default()
@@ -757,6 +766,7 @@ mod tests {
             stop_requested: false,
             results: (1..=2)
                 .map(|i| HostResult {
+                    health_outcomes: Default::default(),
                     host: Host {
                         id: uuid::Uuid::new_v4().to_string(),
                         settings: inventory::HostInput {

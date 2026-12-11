@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { invoke } from '@tauri-apps/api/core';
 import { Host } from '../../hosts/hosts.service';
 import { AutomationTargets } from '../automation.service';
+import { HealthOutcomes } from '../health-outcomes';
 
 export interface BootObservation {
   bootId: string; sshStartup?: string; os: string; createdAt: number; requestedBy: string[];
@@ -15,6 +16,7 @@ export interface RebootRun {
   active: boolean;
   stopRequested: boolean;
   results: {
+    healthOutcomes?: HealthOutcomes;
     host: Host;
     state: 'waiting' | 'ready' | 'launching' | 'running' | 'unknown' | 'successful' | 'failed' | 'skipped';
     message: string;
