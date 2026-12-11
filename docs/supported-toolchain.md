@@ -39,3 +39,11 @@ persistently enabled and active. Run the existing
 [workspace verification targets](../README.md#verification) for development
 changes. Treat other desktop distributions, architectures, and tool versions
 as candidates for validation until a corresponding rehearsal is recorded.
+
+## Maintenance cadence
+
+The release maintainer reviews dependency advisories weekly and schedules a coordinated toolchain review monthly. Address fixable security advisories promptly. Use separate changes for Angular and Nx migrations, Rust and Tauri updates, and Ansible compatibility changes so each group can be validated and reverted independently.
+
+Record the old and new versions in the change. Verify the frozen pnpm install, Rust toolchain, native and Angular Nx gates, Chromium, and the Debian installer smoke. Changes to remote contracts also need the relevant loopback Ansible target and disposable guest rehearsal. Use the supported matrix above and record which exact runner, package and guest were exercised.
+
+Hold promotion when tests, installer compatibility, or required guest checks fail. If rollback is needed, revert the affected dependency change and rebuild the previous verified combination. Follow the [release runbook](releasing.md) for installer and profile recovery.
