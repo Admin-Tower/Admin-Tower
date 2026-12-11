@@ -498,7 +498,7 @@ export class Hosts implements OnInit {
         const settings = connectionKey(host);
         const previous = current[host.id]?.settings === settings ? current[host.id] : undefined;
         return [host.id, { name: previous?.name ?? '', hostname: previous?.hostname ?? '', kernel: previous?.kernel ?? '',
-          updatedAt: previous?.updatedAt ?? 0, settings, health: previous?.health, pending: true, error: previous?.error ?? '' }];
+          updatedAt: previous?.updatedAt ?? 0, settings, health: previous?.health, kernelInventory: previous?.kernelInventory, pending: true, error: previous?.error ?? '' }];
       })),
     }));
     const ids = new Set(hosts.map(host => host.id));
@@ -556,7 +556,7 @@ export class Hosts implements OnInit {
       this.healthClock.set(Date.now());
       this.systemInfo.update(info => ({ ...info, [host.id]: { ...pending, name,
         hostname: value('Hostname:') || pending.hostname, kernel: value('Kernel:') || pending.kernel,
-        updatedAt: Date.now(), health: overview.health, pending: false, error: '' } }));
+        updatedAt: Date.now(), health: overview.health, kernelInventory: overview.kernelInventory ?? pending.kernelInventory, pending: false, error: '' } }));
     } catch (error) {
       if (current()) this.systemInfo.update(info => ({ ...info, [host.id]: {
         ...pending, pending: false,

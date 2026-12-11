@@ -337,6 +337,14 @@
                   @if (systemInfo()[host.id]; as system) {
                     <dt>Operating system</dt><dd>@if (system.name) { <ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Operating system', value: system.name}" /> } @else { {{ system.pending ? 'Detecting…' : 'Unavailable' }} }</dd>
                     @if (system.kernel) { <dt>Kernel</dt><dd><ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Kernel', value: system.kernel}" /></dd> }
+                    @if (system.kernelInventory; as kernels) {
+                      <dt>Kernel packages</dt><dd>
+                        <div>Running {{ kernels.running }}</div>
+                        <div>Observed {{ kernels.collectedAt * 1000 | date:'short' }} · local APT index</div>
+                        @for (image of kernels.installed; track image[0]) { <div>Installed {{ image[0] }} {{ image[1] }}</div> }
+                        @for (image of kernels.candidates; track image[0]) { <div>Candidate {{ image[0] }} {{ image[1] }}</div> }
+                      </dd>
+                    }
                     @if (system.error) { <dt>Inspection</dt><dd>{{ system.error }} Retrying automatically.</dd> }
                   }
                   <dt>Address</dt><dd><ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Address', value: host.settings.address}" /></dd>

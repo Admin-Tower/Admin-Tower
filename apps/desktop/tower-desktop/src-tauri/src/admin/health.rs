@@ -12,8 +12,45 @@ pub struct SystemInfo {
     collected_at: u64,
     sections: Vec<Section>,
     health: Health,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kernel_inventory: Option<KernelInventory>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KernelInventory {
+    running: String,
+    installed: Vec<(String, String)>,
+    candidates: Vec<(String, String)>,
+    collected_at: u64,
+}
+
+fn kernel_inventory(text: &str, collected_at: u64) -> Option<KernelInventory> {
+    let running = text.lines().next()?.strip_prefix("running ")?.to_owned();
+    let rows = |kind: &str| {
+        text.lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                if fields.next()? != kind {
+                    return None;
+                }
+                let name = fields.next()?;
+                let version = fields.next()?;
+                if !name.starts_with("linux-image-") || fields.next().is_some() {
+                    return None;
+                }
+                Some((name.to_owned(), version.to_owned()))
+            })
+            .take(40)
+            .collect()
+    };
+    Some(KernelInventory {
+        running,
+        installed: rows("installed"),
+        candidates: rows("candidate"),
+        collected_at,
+    })
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Health {
@@ -115,6 +152,9 @@ pub(super) fn parse(bytes: &[u8], host: Host, collected_at: u64) -> Result<Syste
             failed_services,
             reboot_required,
         },
+        kernel_inventory: fields
+            .get("kernel")
+            .and_then(|text| kernel_inventory(text, collected_at)),
     })
 }
 
@@ -122,6 +162,15 @@ pub(super) fn parse(bytes: &[u8], host: Host, collected_at: u64) -> Result<Syste
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn kernel_versions_distinguish_running_installed_and_candidates() {
+        let report = kernel_inventory("running 6.8.0-1-generic\ninstalled linux-image-generic 6.8.0.49\ncandidate linux-image-generic 6.8.0.53\n", 42).unwrap();
+        assert_eq!(report.running, "6.8.0-1-generic");
+        assert_eq!(report.installed[0].1, "6.8.0.49");
+        assert_eq!(report.candidates[0].1, "6.8.0.53");
+        assert_eq!(report.collected_at, 42);
+    }
 
     #[test]
     fn disk_checks_thresholds_and_shared_filesystems() {

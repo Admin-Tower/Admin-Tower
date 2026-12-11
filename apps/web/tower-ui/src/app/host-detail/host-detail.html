@@ -117,6 +117,20 @@
   @if (overview(); as snapshot) {
     @if (!snapshot.supported) { <p class="notice">Account and service changes require Ubuntu or Debian. Available inspection results are shown below.</p> }
     @if (tab() === 'system') { <dl class="facts">@for (fact of facts(); track fact.label) { <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div> }</dl> }
+    @if (tab() === 'system' && snapshot.capabilities?.distro === 'ubuntu') {
+      <details class="notice" (toggle)="$any($event.target).open && loadKernels()">
+        <summary>Kernel versions</summary>
+        @if (kernelBusy()) { <p role="status">Reading kernel versions…</p> }
+        @if (kernelError()) { <p role="alert">{{ kernelError() }}</p> }
+        @if (kernels(); as observed) {
+          <p>Running {{ observed.running }} · {{ observed.collectedAt * 1000 | date:'medium' }}</p>
+          <ul class="max-h-64 overflow-auto pl-5 text-sm">
+            @for (image of observed.installed; track image[0]) { <li>Installed {{ image[0] }} {{ image[1] }}</li> }
+            @for (image of observed.candidates; track image[0]) { <li>APT candidate {{ image[0] }} {{ image[1] }}</li> }
+          </ul>
+        }
+      </details>
+    }
     @if (tab() === 'accounts') {
       <div class="section-actions"><span>Accounts & access</span><button matButton="tonal" (click)="openAccount('username')" [disabled]="!canChange()">New user</button><button matButton (click)="openAccount('group')" [disabled]="!canChange()">New group</button></div>
       <button matButton (click)="loadEvidence('sudo')">Inspect effective sudo policy</button>

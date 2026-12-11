@@ -55,7 +55,8 @@ export interface FleetHealth {
   rebootRequired: boolean | null;
 }
 
-type InventorySystemResponse = Pick<HostOverview, 'target' | 'collectedAt' | 'sections'> & { health?: FleetHealth };
+export interface KernelInventory { running: string; installed: [string, string][]; candidates: [string, string][]; collectedAt: number }
+type InventorySystemResponse = Pick<HostOverview, 'target' | 'collectedAt' | 'sections'> & { health?: FleetHealth; kernelInventory?: KernelInventory };
 
 export function connectionKey({ settings }: Host) {
   const { address, port, username, authentication, jumpHost } = settings;
@@ -67,6 +68,7 @@ export interface HostSystemInfo {
   name: string; hostname: string; kernel: string; pending: boolean; error: string;
   settings: string; updatedAt: number;
   health?: FleetHealth;
+  kernelInventory?: KernelInventory;
 }
 
 export interface PortSnapshot {

@@ -25,6 +25,18 @@ emit services sh -c '
   printf "ok\n%s" "$result"
 '
 if sed -n 's/^ID=//p' /etc/os-release | tr -d '\"' | grep -qx ubuntu; then
+  emit kernel sh -c '
+    running=$(uname -r) || exit 1
+    printf "running %s\n" "$running"
+    installed=$(dpkg-query -W -f="\${db:Status-Abbrev} \${binary:Package} \${Version}\n" "linux-image-*" 2>/dev/null |
+      awk "\$1 == \"ii\" {print \$2, \$3}")
+    if [ -n "$installed" ]; then
+      printf "%s\n" "$installed" | sed "s/^/installed /"
+      printf "%s\n" "$installed" | awk "{print \$1}" |
+        xargs -r apt-cache policy 2>/dev/null |
+        awk "/^linux-image-/ {name=\$1; sub(/:$/, \"\", name)} /Candidate:/ && \$2 != \"(none)\" {print \"candidate\", name, \$2}"
+    fi
+  '
   emit reboot sh -c '
     [ -d /run ] && [ -x /run ] || exit 1
     if [ -e /run/reboot-required ]; then printf "yes"; else printf "no"; fi

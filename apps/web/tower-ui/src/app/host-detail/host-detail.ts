@@ -87,6 +87,20 @@ export class HostDetail {
   readonly tab = signal('system');
   readonly accountActions = signal(false);
   readonly serviceActions = signal(false);
+  readonly kernels = signal<import('../hosts/hosts.service').KernelInventory | null>(null);
+  readonly kernelBusy = signal(false);
+  readonly kernelError = signal('');
+  async loadKernels() {
+    const host = this.host();
+    if (!host || this.kernelBusy()) return;
+    this.kernelBusy.set(true); this.kernelError.set('');
+    try {
+      const observed = await this.service.system(host);
+      if (this.host()?.id === host.id) this.kernels.set(observed.kernelInventory ?? null);
+    } catch (error) {
+      if (this.host()?.id === host.id) this.kernelError.set(this.message(error));
+    } finally { this.kernelBusy.set(false); }
+  }
   readonly evidence = signal<{ hostId: string; kind: 'sudo' | 'service' | 'storage'; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
   async loadEvidence(kind: 'sudo' | 'service' | 'storage', unit?: string) {
     const host = this.host();
@@ -162,7 +176,7 @@ export class HostDetail {
       const generation = ++this.generation;
       clearTimeout(this.timer); clearTimeout(this.refreshTimer); ++this.refreshRevision; this.refreshing.set(false);
       this.visited.set(new Set([this.tab()]));
-      this.host.set(null); this.overview.set(null); this.review.set(null); this.operation.set(null); this.error.set(''); this.connectionStatus.set('');
+      this.host.set(null); this.overview.set(null); this.review.set(null); this.operation.set(null); this.error.set(''); this.connectionStatus.set(''); this.kernels.set(null); this.kernelError.set('');
       this.journal.set(null);
       this.cancelDiskUsage();
       this.diskUsage.set(null);
