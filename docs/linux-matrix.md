@@ -26,3 +26,12 @@ ADMIN_TOWER_VM_SSH_USER=debian ADMIN_TOWER_EXPECT_DISTRO=debian NX_DAEMON=false 
   bash apps/desktop/tower-desktop/tests/with-ubuntu-vm.sh /path/to/verified-trixie.qcow2 -- \
   bash apps/desktop/tower-desktop/tests/rehearse-debian-maintenance.sh
 ```
+
+## Fedora and RHEL inspection evaluation
+
+| Fixture | Observed | Remaining evidence |
+| --- | --- | --- |
+| Fedora Cloud Base 45 amd64, build 45-1.4 | Native SSH inventory and administration snapshots passed for OS, accounts, groups, services and storage. Write actions stayed disabled. | No package, account, service, or reboot writes were evaluated. |
+| Red Hat UBI 9.9 amd64, image digest `sha256:b53a088876cc7b894a4facb45f9e9833bd13f33c017208932ad24d263314c7b9` | The inventory collector read the OS and filesystem data. The hostname tool is absent and systemd service evidence is unavailable in this container. | A full RHEL VM is needed for SSH, host kernel, systemd, storage, and SELinux acceptance. |
+
+Fedora was verified against its signed [cloud image manifest](https://fedoraproject.org/cloud/download/). Reuse the Debian inspection command with `ADMIN_TOWER_VM_SSH_USER=fedora` and `ADMIN_TOWER_EXPECT_DISTRO=fedora` on the verified Fedora image. The Red Hat userspace probe used the vendor's [Universal Base Image](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/building_running_and_managing_containers/index) without network access.
