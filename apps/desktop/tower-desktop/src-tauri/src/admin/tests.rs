@@ -156,6 +156,59 @@ fn shell_quoting_round_trips_without_execution() {
     }
 }
 #[test]
+#[ignore = "requires a disposable cloud-image VM with loopback SSH"]
+fn live_linux_read_only_inspection() {
+    let (_dir, store, mut host) = fixture();
+    let home = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let ssh_dir = home.path().join(".ssh");
+    inventory::private_dir(&ssh_dir).unwrap();
+    for (variable, name) in [
+        ("ADMIN_TOWER_VM_KEY", "id_ed25519"),
+        ("ADMIN_TOWER_VM_KNOWN_HOSTS", "known_hosts"),
+    ] {
+        fs::copy(std::env::var(variable).unwrap(), ssh_dir.join(name)).unwrap();
+        fs::set_permissions(ssh_dir.join(name), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    host.settings.address = "127.0.0.1".into();
+    host.settings.username = std::env::var("ADMIN_TOWER_VM_SSH_USER").unwrap();
+    host.settings.port = std::env::var("ADMIN_TOWER_VM_SSH_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let host = store.save(Some(host.id), host.settings).unwrap();
+    let environment = Environment {
+        home: home.path().to_owned(),
+        agent_socket: None,
+    };
+    let info = system_info(&store, &environment, &host.id).unwrap();
+    let info = serde_json::to_value(info).unwrap();
+    let result = inspect(&store, &environment, &host.id).unwrap();
+    let capabilities = result.capabilities.unwrap();
+    assert_eq!(
+        capabilities.distro,
+        std::env::var("ADMIN_TOWER_EXPECT_DISTRO").unwrap()
+    );
+    assert!(capabilities.inspect);
+    for section in ["system", "users", "groups", "services", "storage"] {
+        assert!(
+            result
+                .sections
+                .iter()
+                .any(|entry| entry.id == section && entry.status == "ok"),
+            "Missing {section}"
+        );
+    }
+    println!(
+        "Verified {}: {}",
+        capabilities.distro,
+        info["sections"][0]["output"].as_str().unwrap()
+    );
+}
+
+#[test]
 fn capabilities_distinguish_ubuntu_debian_and_unsupported_writes() {
     let ubuntu = capabilities("ID=ubuntu\nID_LIKE=debian");
     assert!(ubuntu.package_updates && ubuntu.reboot && ubuntu.release_upgrade);

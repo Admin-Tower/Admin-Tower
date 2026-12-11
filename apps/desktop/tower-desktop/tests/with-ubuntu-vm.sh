@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Run a local test command with SSH access to a disposable Ubuntu Server VM.
+# Run a local test command with SSH access to a disposable cloud-image VM.
 set -euo pipefail
 umask 077
 
 if [[ $# -lt 3 || $2 != -- || ! -r $1 ]]; then
-  echo "Usage: $0 VERIFIED_UBUNTU_CLOUD_IMAGE -- TEST_COMMAND [ARG ...]" >&2
+  echo "Usage: $0 VERIFIED_CLOUD_IMAGE -- TEST_COMMAND [ARG ...]" >&2
   exit 2
 fi
 
@@ -65,6 +65,8 @@ genisoimage -quiet -output "$guest/seed.iso" -volid cidata -joliet -rock "$guest
 qemu-img create -f qcow2 -F qcow2 -b "$image" "$guest/guest.qcow2" 22G
 
 ssh_port=${ADMIN_TOWER_VM_SSH_PORT:-42229}
+ssh_user=${ADMIN_TOWER_VM_SSH_USER:-ubuntu}
+[[ $ssh_user =~ ^[a-z][a-z0-9_-]*$ ]] || exit 2
 printf '[127.0.0.1]:%s %s\n' "$ssh_port" "$(cut -d' ' -f1-2 "$guest/host.pub")" > "$guest/known_hosts"
 monitor_args=()
 if [[ ${ADMIN_TOWER_VM_SNAPSHOT:-} == 1 ]]; then
@@ -93,7 +95,7 @@ vm_pid=$!
 
 ssh_args=(-n -F /dev/null -p "$ssh_port" -i "$guest/client" -o BatchMode=yes
           -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$guest/known_hosts"
-          -o ConnectTimeout=3 ubuntu@127.0.0.1)
+          -o ConnectTimeout=3 "$ssh_user@127.0.0.1")
 for ((attempt = 0; attempt < 60; attempt++)); do
   kill -0 "$vm_pid"
   if ssh "${ssh_args[@]}" true 2>/dev/null; then
@@ -101,9 +103,10 @@ for ((attempt = 0; attempt < 60; attempt++)); do
   fi
   sleep 2
 done
-ssh "${ssh_args[@]}" 'cloud-init status --wait; result=$?; test "$result" = 0 || test "$result" = 2 || exit "$result"; lsb_release -ds' | tee "$evidence/guest-version.log"
+ssh "${ssh_args[@]}" 'cloud-init status --wait; result=$?; test "$result" = 0 || test "$result" = 2 || exit "$result"; cat /etc/os-release' | tee "$evidence/guest-version.log"
 
 export ADMIN_TOWER_VM_SSH_PORT="$ssh_port"
+export ADMIN_TOWER_VM_SSH_USER="$ssh_user"
 export ADMIN_TOWER_VM_KEY="$guest/client"
 export ADMIN_TOWER_VM_KNOWN_HOSTS="$guest/known_hosts"
 export ADMIN_TOWER_VM_EVIDENCE="$evidence"

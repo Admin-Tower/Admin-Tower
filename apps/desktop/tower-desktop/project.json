@@ -18,6 +18,13 @@
         "command": "cargo test"
       }
     },
+    "test-linux-inspection": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "apps/desktop/tower-desktop/src-tauri",
+        "command": "cargo test live_linux_read_only_inspection -- --ignored --nocapture"
+      }
+    },
     "test-ssh": {
       "executor": "nx:run-commands",
       "options": {
