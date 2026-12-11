@@ -52,14 +52,14 @@ def assess():
         if audit.stdout.strip():
             issue("blocked", "dpkg reports incomplete package configuration.",
                   "Review dpkg --audit and repair the package database.")
-        holds = command("/usr/bin/apt-mark", "showhold")
+        holds = command("/usr/bin/apt-mark", "showhold", limit=20)
         if holds.returncode:
             raise OSError("apt-mark failed")
         held = holds.stdout.split()
         if held:
             issue("blocked", f"{len(held)} held packages: " + ", ".join(held[:8]),
                   "Review the package holds before planning an upgrade.")
-        simulation = command("/usr/bin/apt-get", "-s", "dist-upgrade", limit=10)
+        simulation = command("/usr/bin/apt-get", "-s", "dist-upgrade", limit=20)
         if simulation.returncode:
             issue("blocked", "APT could not simulate an upgrade on the current release.",
                   "Inspect the APT resolver and repair any broken dependencies.")

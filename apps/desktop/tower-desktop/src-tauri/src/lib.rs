@@ -21,6 +21,8 @@ mod port_scans;
 #[cfg(target_os = "linux")]
 mod upgrade_readiness;
 #[cfg(target_os = "linux")]
+mod release_upgrades;
+#[cfg(target_os = "linux")]
 mod ssh;
 
 /// Return before initializing the webview when launched by a terminal adapter.
@@ -59,6 +61,9 @@ pub fn run() {
         commands::latest_ping,
         commands::cancel_ping,
         commands::check_upgrade_readiness,
+        commands::start_release_upgrade,
+        commands::latest_release_upgrade,
+        commands::refresh_release_upgrade,
         commands::preview_packages,
         commands::latest_packages,
         commands::apply_packages,
@@ -91,10 +96,18 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             {
                 use tauri::Manager;
+                let directory = app.path().app_data_dir()?;
+                // WebKit can create this directory before the first inventory read.
+                // Initialize it first while retaining the inventory's permission checks.
+                if matches!(std::fs::symlink_metadata(&directory),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+                {
+                    if let Err(error) = inventory::private_dir(&directory) {
+                        log::warn!("Could not initialize private inventory directory: {error}");
+                    }
+                }
                 let backend = std::sync::Arc::new(commands::Backend {
-                    store: inventory::Store {
-                        directory: app.path().app_data_dir()?,
-                    },
+                    store: inventory::Store { directory },
                     environment: ssh::Environment::current().map_err(std::io::Error::other)?,
                     operations: std::sync::Mutex::new(()),
                     htop: Default::default(),
@@ -121,6 +134,9 @@ pub fn run() {
                         .level(log::LevelFilter::Info)
                         .build(),
                 )?;
+            }
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app, window)?.build()?;
             }
             Ok(())
         })

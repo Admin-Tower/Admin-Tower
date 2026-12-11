@@ -252,6 +252,24 @@ An unconfirmed target or failed observation prevents a Ready result. A Ready
 result indicates suitability for pilot review. Review release notes, current
 package indexes, backups and recovery access before attempting an upgrade.
 
+### Single-host release upgrade pilot
+
+Select one host, run the readiness check, then choose **Review release
+upgrade**. Confirm that you have a backup or snapshot and access to the
+recovery console before approving the named release. The host needs root
+or non-interactive sudo and persistently enabled SSH service or socket.
+
+The pilot refreshes APT indexes and checks readiness again before running
+Ubuntu's release upgrader in a host-side systemd job. The job continues if
+the app closes. On reopening the readiness page, Admin-Tower resumes
+monitoring the existing run and shows the latest remote output. A successful
+result requires a new boot, the approved Ubuntu version, SSH and systemd
+readiness, and any configured application health check.
+
+For an unresolved result, refresh status and inspect the recovery console
+and `/var/log/dist-upgrade/`. Recovery uses the snapshot or backup you
+prepared before approving the upgrade.
+
 ## Ubuntu Server package updates
 
 **Automation → Ubuntu package updates** uses the existing host/group selection.

@@ -5,6 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 #[derive(Deserialize, Serialize)]
@@ -28,10 +29,40 @@ struct Report {
 pub struct Assessment {
     host_id: String,
     host_name: String,
+    host_revision: String,
     current: Option<String>,
     target: Option<String>,
     state: &'static str,
     issues: Vec<Issue>,
+}
+
+pub(crate) fn host_revision(host: &Host) -> String {
+    use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+    STANDARD_NO_PAD.encode(Sha256::digest(
+        serde_json::to_vec(host).expect("serializable host"),
+    ))
+}
+
+impl Assessment {
+    pub(crate) fn matches_review(&self, current: &str, target: &str) -> bool {
+        self.state == "ready"
+            && self.current.as_deref() == Some(current)
+            && self.target.as_deref() == Some(target)
+    }
+
+    pub(crate) fn review_failure(&self) -> String {
+        let detail = self.issues.first().map_or_else(
+            || {
+                format!(
+                    "Current release: {}. Offered target: {}.",
+                    self.current.as_deref().unwrap_or("unknown"),
+                    self.target.as_deref().unwrap_or("unconfirmed")
+                )
+            },
+            |issue| format!("{} {}", issue.message, issue.next_step),
+        );
+        format!("The reviewed upgrade is no longer ready. {detail}")
+    }
 }
 
 fn inspect(host: &Host, env: &Environment) -> Result<Report> {
@@ -42,7 +73,7 @@ fn inspect(host: &Host, env: &Environment) -> Result<Report> {
         automation::host_variables(host, &prepared),
         "ansible.builtin.command",
         json!({"argv": ["/usr/bin/python3", "-c", include_str!("upgrade_readiness.py")]}),
-        Duration::from_secs(85),
+        Duration::from_secs(105),
         &mut |_| {},
     )?;
     serde_json::from_str(
@@ -74,6 +105,7 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
             return Assessment {
                 host_id: host.id.clone(),
                 host_name: host.settings.name.clone(),
+                host_revision: host_revision(host),
                 current: None,
                 target: None,
                 state: "unknown",
@@ -101,6 +133,7 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
     Assessment {
         host_id: host.id.clone(),
         host_name: host.settings.name.clone(),
+        host_revision: host_revision(host),
         state: state(&report),
         current: Some(report.current),
         target: report.target,
@@ -111,6 +144,55 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a disposable Ubuntu upgrade VM with trusted loopback SSH"]
+    fn disposable_ubuntu_upgrade_readiness() {
+        let fixture = std::path::PathBuf::from(
+            std::env::var_os("ADMIN_TOWER_UPGRADE_FIXTURE")
+                .expect("set the private fixture directory"),
+        );
+        let host = Host {
+            id: uuid::Uuid::new_v4().to_string(),
+            settings: crate::inventory::HostInput {
+                name: "Disposable Ubuntu upgrade VM".into(),
+                address: "127.0.0.1".into(),
+                username: "ubuntu".into(),
+                port: std::env::var("ADMIN_TOWER_UPGRADE_SSH_PORT")
+                    .expect("set the VM SSH forwarding port")
+                    .parse()
+                    .expect("valid SSH port"),
+                authentication: crate::inventory::Authentication::KeyFile {
+                    filename: "pilot".into(),
+                },
+                maintenance_check: None,
+            },
+        };
+        let environment = Environment {
+            home: fixture,
+            agent_socket: None,
+        };
+        let report = assess(&host, &environment);
+        let result = serde_json::to_value(report).unwrap();
+        println!("{result:#}");
+        assert_eq!(
+            result["state"],
+            std::env::var("ADMIN_TOWER_UPGRADE_EXPECT_STATE").expect("set the expected state"),
+        );
+        assert_eq!(
+            result["target"],
+            std::env::var("ADMIN_TOWER_UPGRADE_EXPECT_TARGET").expect("set the expected target"),
+        );
+        if let Ok(blocker) = std::env::var("ADMIN_TOWER_UPGRADE_EXPECT_BLOCKER") {
+            assert!(result["issues"].as_array().unwrap().iter().any(|issue| {
+                issue["severity"] == "blocked"
+                    && issue["message"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains(&blocker)
+            }));
+        }
+    }
 
     #[test]
     fn assessment_requires_a_confirmed_target_and_no_failed_checks() {

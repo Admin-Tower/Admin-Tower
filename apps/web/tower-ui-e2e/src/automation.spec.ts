@@ -34,6 +34,7 @@ test('a single-host readiness assessment requires an explicit check and reports 
       invoke: async (command: string, args: unknown) => {
         if (command === 'list_hosts') return [host];
         if (command === 'list_host_groups') return [];
+        if (command === 'latest_release_upgrade') return null;
         if (command === 'check_upgrade_readiness') {
           sessionStorage.setItem('test-readiness-targets', JSON.stringify(args));
           return [{ hostId: 'alpha', hostName: 'Alpha', current: 'Ubuntu 24.04 LTS', target: '26.04 LTS',
@@ -51,8 +52,54 @@ test('a single-host readiness assessment requires an explicit check and reports 
   await expect(results).toContainText('Blocked');
   await expect(results).toContainText('26.04 LTS');
   await expect(results).toContainText('Complete a reviewed reboot first.');
+  await expect(page.getByRole('button', { name: 'Review release upgrade' })).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-readiness-targets') ?? '{}')))
     .toEqual({ targets: { hostIds: ['alpha'], groupIds: [] } });
+});
+
+test('release upgrade requires recovery approval and restores progress after reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const host = { id: 'alpha', settings: { name: 'Alpha', address: '192.0.2.1', username: 'admin',
+      port: 22, authentication: { kind: 'keyFile', filename: 'id_ed25519' } } };
+    const current = 'Ubuntu 24.04.5 LTS';
+    const target = '26.04.1 LTS';
+    const job = { id: 'pilot', host, current, target, state: 'upgrading', message: 'Upgrade submitted.', logs: '' };
+    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
+      invoke: async (command: string, args: unknown) => {
+        switch (command) {
+          case 'list_hosts': return [host];
+          case 'list_host_groups': return [];
+          case 'latest_release_upgrade': return sessionStorage.getItem('pilot-approval') ? job : null;
+          case 'check_upgrade_readiness':
+            return [{ hostId: host.id, hostName: host.settings.name, hostRevision: 'reviewed-host', current, target, state: 'ready', issues: [] }];
+          case 'start_release_upgrade':
+            sessionStorage.setItem('pilot-approval', JSON.stringify(args));
+            return job;
+          case 'refresh_release_upgrade':
+            return { ...job, state: 'successful', message: 'Ubuntu 26.04 verified after reboot.', logs: 'Checking startup' };
+          default: throw new Error('Unexpected command ' + command);
+        }
+      },
+    } });
+  });
+  await page.goto('/automation/upgrade-readiness?host=alpha');
+  await page.getByRole('button', { name: 'Check upgrade readiness' }).click();
+  await page.getByRole('button', { name: 'Review release upgrade' }).click();
+  const start = page.getByRole('button', { name: 'Start upgrade to 26.04.1 LTS' });
+  await expect(start).toBeDisabled();
+  expect(await page.evaluate(() => sessionStorage.getItem('pilot-approval'))).toBeNull();
+  await page.getByRole('checkbox', { name: /recovery snapshot/ }).check();
+  await start.click();
+  await expect(page.getByRole('heading', { name: 'Alpha · Upgrading' })).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('pilot-approval') ?? '{}'))).toEqual({
+    hostId: 'alpha', hostRevision: 'reviewed-host', current: 'Ubuntu 24.04.5 LTS',
+    target: '26.04.1 LTS', recoveryConfirmed: true,
+  });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Alpha · Upgrading' })).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh upgrade status' }).click();
+  await expect(page.getByRole('heading', { name: 'Alpha · Verified' })).toBeVisible();
+  await expect(page.getByLabel('Upgrade logs')).toContainText('Checking startup');
 });
 
 test('desktop package workflow requires review and preserves results across navigation', async ({ page }, testInfo) => {

@@ -5,6 +5,47 @@
   @if (!desktop) {
     <p>Open Admin-Tower for Linux to check saved hosts.</p>
   } @else {
+    @if (upgrade(); as job) {
+      <section class="my-4 rounded-xl border border-[var(--tower-border)] p-4" aria-labelledby="release-job-title">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="release-job-title" class="m-0 text-base">{{ job.host.settings.name }} · {{ upgradeLabels[job.state] }}</h2>
+          <button matButton type="button" [disabled]="upgradeBusy()" (click)="refreshUpgrade()">Refresh upgrade status</button>
+        </div>
+        <p>{{ job.current }} → Ubuntu {{ job.target }}</p>
+        <p role="status">{{ job.message }}</p>
+        @if (job.logs) {
+          <details open>
+            <summary>Upgrade logs</summary>
+            <pre aria-label="Upgrade logs" class="max-h-80 overflow-auto whitespace-pre-wrap text-xs">{{ job.logs }}</pre>
+          </details>
+        }
+      </section>
+    }
+    @if (upgradeError()) {
+      <p role="alert">{{ upgradeError() }}</p>
+      @if (!upgrade()) {
+        <button matButton type="button" [disabled]="upgradeBusy()" (click)="refreshUpgrade()">Refresh upgrade status</button>
+      }
+    }
+    @if (approval(); as review) {
+      <section class="my-4 rounded-xl border border-[var(--tower-border)] p-4" aria-labelledby="release-approval-title">
+        <h2 id="release-approval-title">Approve a single-host release upgrade</h2>
+        <p>{{ review.hostName }} · {{ review.current }} → Ubuntu {{ review.target }}</p>
+        @if (approvalHost(); as host) {
+          <p>SSH {{ host.settings.username }}@{{ host.settings.address }} · port {{ host.settings.port }}</p>
+        }
+        <p>The upgrader can install or remove packages, restart services, and reboot the host. Review Ubuntu’s release notes before starting.</p>
+        <label class="block">
+          <input type="checkbox" [checked]="recoveryConfirmed()" (change)="recoveryConfirmed.set($any($event.target).checked)">
+          I have a recovery snapshot or backup and can access the host console.
+        </label>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button matButton="filled" type="button" [disabled]="!recoveryConfirmed() || !canReview(review)" (click)="startUpgrade()">Start upgrade to {{ review.target }}</button>
+          <button matButton type="button" (click)="cancelApproval()">Cancel</button>
+        </div>
+      </section>
+    }
+    @if (submitting()) { <p role="status">Rechecking readiness and submitting the approved upgrade…</p> }
     <div class="my-4 rounded-xl border border-[var(--tower-border)] p-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="m-0 text-base">{{ hosts().length }} {{ hosts().length === 1 ? 'host' : 'hosts' }} selected</h2>
@@ -40,6 +81,9 @@
               </ul>
             } @else {
               <p class="text-sm">Review the target release notes and confirm backup and console access before planning a pilot upgrade.</p>
+              @if (canReview(result)) {
+                <button matButton type="button" (click)="review(result)">Review release upgrade</button>
+              }
             }
           </li>
         }

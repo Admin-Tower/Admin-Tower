@@ -17,6 +17,56 @@ pub struct Backend {
 }
 
 #[tauri::command]
+pub async fn start_release_upgrade(
+    state: State<'_, Arc<Backend>>,
+    host_id: String,
+    host_revision: String,
+    current: String,
+    target: String,
+    recovery_confirmed: bool,
+) -> Result<crate::release_upgrades::Run> {
+    if !recovery_confirmed {
+        return Err("Confirm the recovery checkpoint and console before approval.".into());
+    }
+    let backend = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::release_upgrades::start(
+            &backend.store,
+            &backend.environment,
+            &host_id,
+            &host_revision,
+            &current,
+            &target,
+            || {
+                backend.ensure_packages_idle()?;
+                backend.ensure_reboots_idle()
+            },
+        )
+    })
+    .await
+    .map_err(|_| "Upgrade dispatch is unconfirmed. Refresh its status.".to_owned())?
+}
+
+#[tauri::command]
+pub fn latest_release_upgrade(
+    state: State<'_, Arc<Backend>>,
+) -> Result<Option<crate::release_upgrades::Run>> {
+    crate::release_upgrades::latest(&state.store)
+}
+
+#[tauri::command]
+pub async fn refresh_release_upgrade(
+    state: State<'_, Arc<Backend>>,
+) -> Result<Option<crate::release_upgrades::Run>> {
+    let backend = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::release_upgrades::refresh(&backend.store, &backend.environment)
+    })
+    .await
+    .map_err(|_| "Upgrade status could not be refreshed.".to_owned())?
+}
+
+#[tauri::command]
 pub async fn check_upgrade_readiness(
     state: State<'_, Arc<Backend>>,
     targets: crate::inventory::AutomationTargets,
@@ -354,6 +404,7 @@ pub async fn preview_packages(
     targets: crate::inventory::AutomationTargets,
 ) -> Result<crate::packages::Run> {
     blocking(state.inner().clone(), move |b| {
+        let _upgrade_guard = b.ensure_release_upgrade_idle()?;
         b.ensure_reboots_idle()?;
         b.packages.preview(&b.store, &b.environment, &targets)
     })
@@ -371,6 +422,7 @@ pub async fn apply_packages(
     run_id: String,
 ) -> Result<crate::packages::Run> {
     blocking(state.inner().clone(), move |b| {
+        let _upgrade_guard = b.ensure_release_upgrade_idle()?;
         b.ensure_reboots_idle()?;
         b.packages.apply(&b.store, &b.environment, &run_id)
     })
@@ -395,6 +447,17 @@ pub async fn stop_packages(state: State<'_, Arc<Backend>>, run_id: String) -> Re
 }
 
 impl Backend {
+    fn ensure_release_upgrade_idle(&self) -> Result<std::fs::File> {
+        let guard = crate::release_upgrades::lock(&self.store)?;
+        if crate::release_upgrades::latest(&self.store)?.is_some_and(|run| !run.terminal()) {
+            return Err(
+                "A release upgrade is active or unconfirmed. Refresh its status before maintenance."
+                    .into(),
+            );
+        }
+        Ok(guard)
+    }
+
     fn ensure_reboots_idle(&self) -> Result<()> {
         if self
             .reboots
@@ -424,6 +487,7 @@ pub async fn preview_reboots(
     targets: crate::inventory::AutomationTargets,
 ) -> Result<crate::reboots::Run> {
     blocking(state.inner().clone(), move |b| {
+        let _upgrade_guard = b.ensure_release_upgrade_idle()?;
         b.ensure_packages_idle()?;
         b.reboots.preview(&b.store, &b.environment, &targets)
     })
@@ -439,6 +503,7 @@ pub async fn apply_reboots(
     run_id: String,
 ) -> Result<crate::reboots::Run> {
     blocking(state.inner().clone(), move |b| {
+        let _upgrade_guard = b.ensure_release_upgrade_idle()?;
         b.ensure_packages_idle()?;
         b.reboots.apply(&b.store, &b.environment, &run_id)
     })
@@ -469,7 +534,11 @@ mod maintenance_tests {
 
     #[test]
     fn unresolved_maintenance_blocks_the_other_action_in_both_directions() {
-        for journal in ["package-updates.json", "reboots.json"] {
+        for journal in [
+            "package-updates.json",
+            "reboots.json",
+            "release-upgrade.json",
+        ] {
             for (state, active) in [("unknown", false), ("launching", false), ("running", true)] {
                 let directory = tempfile::tempdir().unwrap();
                 let store = Store {
@@ -491,10 +560,20 @@ mod maintenance_tests {
                     )
                     .unwrap();
                 let mut file = tempfile::NamedTempFile::new_in(&store.directory).unwrap();
-                file.write_all(&serde_json::to_vec(&serde_json::json!({
-                    "id": uuid::Uuid::new_v4().to_string(), "targetLabel":"Ubuntu", "phase":"apply", "active":active, "stopRequested":false,
-                    "results":[{"host":host,"state":state,"message":"","plan":null,"digest":"","bootId":"","rebootRequired":false}]
-                })).unwrap()).unwrap();
+                let record = if journal == "release-upgrade.json" {
+                    serde_json::json!({
+                        "id": uuid::Uuid::new_v4().to_string(), "host": host,
+                        "current": "Ubuntu 24.04.5 LTS", "target": "26.04.1 LTS",
+                        "approvedAt": 0, "state": state, "message": "",
+                    })
+                } else {
+                    serde_json::json!({
+                        "id": uuid::Uuid::new_v4().to_string(), "targetLabel":"Ubuntu", "phase":"apply", "active":active, "stopRequested":false,
+                        "results":[{"host":host,"state":state,"message":"","plan":null,"digest":"","bootId":"","rebootRequired":false}]
+                    })
+                };
+                file.write_all(&serde_json::to_vec(&record).unwrap())
+                    .unwrap();
                 file.persist(store.directory.join(journal)).unwrap();
                 let backend = Backend {
                     store,
@@ -509,12 +588,11 @@ mod maintenance_tests {
                     reboots: Default::default(),
                     port_scans: Default::default(),
                 };
-                let error = if journal == "package-updates.json" {
-                    backend.ensure_packages_idle()
-                } else {
-                    backend.ensure_reboots_idle()
-                }
-                .unwrap_err();
+                let error = match journal {
+                    "package-updates.json" => backend.ensure_packages_idle().unwrap_err(),
+                    "reboots.json" => backend.ensure_reboots_idle().unwrap_err(),
+                    _ => backend.ensure_release_upgrade_idle().unwrap_err(),
+                };
                 assert!(error.contains("active or unconfirmed"), "{error}");
             }
         }

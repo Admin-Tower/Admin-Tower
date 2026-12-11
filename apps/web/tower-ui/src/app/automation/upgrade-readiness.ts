@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, Injectable, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, Injectable, OnInit, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { invoke } from '@tauri-apps/api/core';
@@ -10,10 +10,21 @@ import { AutomationService, AutomationTargets } from './automation.service';
 interface Assessment {
   hostId: string;
   hostName: string;
+  hostRevision: string;
   current: string | null;
   target: string | null;
   state: 'ready' | 'blocked' | 'unknown';
   issues: { message: string; nextStep: string }[];
+}
+
+interface ReleaseUpgrade {
+  id: string;
+  host: { settings: { name: string } };
+  current: string;
+  target: string;
+  state: 'upgrading' | 'rebooting' | 'successful' | 'failed' | 'unknown';
+  message: string;
+  logs: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -27,6 +38,7 @@ class ReadinessRun {
     if (this.pending()) return;
     this.pending.set(true);
     this.error.set('');
+    this.completed.set(null);
     try {
       this.results.set(await invoke<Assessment[]>('check_upgrade_readiness', { targets }));
       this.completed.set(Date.now());
@@ -48,9 +60,30 @@ export class UpgradeReadiness implements OnInit {
   private readonly automation = inject(AutomationService);
   readonly run = inject(ReadinessRun);
   readonly selection = inject(InventorySelection);
+  private readonly destroy = inject(DestroyRef);
   readonly desktop = this.inventory.desktop;
   readonly loading = signal(true);
   readonly error = signal('');
+  readonly upgrade = signal<ReleaseUpgrade | null>(null);
+  readonly upgradeError = signal('');
+  readonly upgradeBusy = signal(false);
+  readonly submitting = signal(false);
+  readonly upgradeLoaded = signal(false);
+  readonly approval = signal<Assessment | null>(null);
+  readonly approvalHost = computed(() => {
+    const approval = this.approval();
+    return this.hosts().find(host => host.id === approval?.hostId);
+  });
+  readonly recoveryConfirmed = signal(false);
+  readonly upgradeLabels = {
+    upgrading: 'Upgrading', rebooting: 'Rebooting', successful: 'Verified',
+    failed: 'Needs attention', unknown: 'Outcome unconfirmed',
+  };
+  readonly unresolved = computed(() => {
+    const upgrade = this.upgrade();
+    return !!upgrade && upgrade.state !== 'successful' && upgrade.state !== 'failed';
+  });
+  private timer?: ReturnType<typeof setTimeout>;
   readonly hostId = inject(ActivatedRoute).snapshot.queryParamMap.get('host');
   readonly hosts = computed(() => this.hostId === null
     ? this.selection.selectedHosts()
@@ -59,8 +92,13 @@ export class UpgradeReadiness implements OnInit {
     && this.hosts().length > 0 && this.hosts().length <= 32 && (this.hostId !== null || !this.selection.missingCount()));
   readonly labels = { ready: 'Ready for pilot review', blocked: 'Blocked', unknown: 'Unknown' };
 
+  constructor() {
+    this.destroy.onDestroy(() => clearTimeout(this.timer));
+  }
+
   async ngOnInit() {
     if (!this.desktop) return;
+    void this.loadUpgrade();
     try {
       const [hosts, groups] = await Promise.all([this.inventory.list(), this.automation.groups()]);
       this.selection.hosts.set(hosts);
@@ -74,7 +112,82 @@ export class UpgradeReadiness implements OnInit {
 
   check() {
     if (!this.canCheck()) return;
+    this.cancelApproval();
     return this.run.check(this.hostId === null
       ? this.selection.snapshot() : { hostIds: [this.hostId], groupIds: [] });
+  }
+
+  canReview(result: Assessment) {
+    const completed = this.run.completed();
+    const [host] = this.hosts();
+    return this.upgradeLoaded() && !this.upgradeBusy() && !this.unresolved() && !this.run.pending()
+      && this.hosts().length === 1 && host?.id === result.hostId && result.state === 'ready'
+      && completed !== null && Date.now() - completed < 15 * 60 * 1000;
+  }
+
+  review(result: Assessment) {
+    if (this.canReview(result)) this.approval.set(result);
+  }
+
+  cancelApproval() {
+    this.approval.set(null);
+    this.recoveryConfirmed.set(false);
+  }
+
+  async startUpgrade() {
+    const result = this.approval();
+    if (!result || !this.canReview(result) || !this.recoveryConfirmed()) return;
+    this.cancelApproval();
+    this.upgradeBusy.set(true);
+    this.submitting.set(true);
+    this.upgradeError.set('');
+    try {
+      this.upgrade.set(await invoke<ReleaseUpgrade>('start_release_upgrade', {
+        hostId: result.hostId, hostRevision: result.hostRevision, current: result.current,
+        target: result.target, recoveryConfirmed: true,
+      }));
+    } catch (error) {
+      this.upgradeError.set(String(error));
+      await this.loadUpgrade();
+    } finally {
+      this.submitting.set(false);
+      this.upgradeBusy.set(false);
+      this.schedule();
+    }
+  }
+
+  async refreshUpgrade() {
+    if (this.upgradeBusy()) return;
+    clearTimeout(this.timer);
+    this.upgradeBusy.set(true);
+    this.upgradeError.set('');
+    try {
+      const next = await invoke<ReleaseUpgrade | null>('refresh_release_upgrade');
+      if (next && !next.logs && this.upgrade()?.id === next.id) next.logs = this.upgrade()?.logs ?? '';
+      this.upgrade.set(next);
+      this.upgradeLoaded.set(true);
+    } catch (error) {
+      this.upgradeError.set(String(error));
+    } finally {
+      this.upgradeBusy.set(false);
+      this.schedule();
+    }
+  }
+
+  private async loadUpgrade() {
+    try {
+      this.upgrade.set(await invoke<ReleaseUpgrade | null>('latest_release_upgrade'));
+      this.upgradeLoaded.set(true);
+      this.schedule();
+    } catch (error) {
+      this.upgradeError.set(String(error));
+    }
+  }
+
+  private schedule() {
+    clearTimeout(this.timer);
+    if (!this.destroy.destroyed && this.unresolved()) {
+      this.timer = setTimeout(() => void this.refreshUpgrade(), 4000);
+    }
   }
 }
