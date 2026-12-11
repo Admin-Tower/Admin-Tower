@@ -97,7 +97,7 @@ class RebootTests(unittest.TestCase):
                     patch.object(helper, 'PACKAGE_ROOT', self.directory / 'packages'), \
                     patch.object(helper, 'private_directory', side_effect=lambda path: path.mkdir(exist_ok=True)), \
                     patch('builtins.open', side_effect=mapped_open), patch.object(helper, 'command') as command:
-                with self.assertRaisesRegex(RuntimeError, 'Package maintenance is running'):
+                with self.assertRaisesRegex(RuntimeError, r'Package maintenance is running.*lock-frontend.*preview again'):
                     helper.dispatch(self.directory, BOOT, int(time.time()))
                 command.assert_not_called()
         finally:

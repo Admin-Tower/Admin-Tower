@@ -100,13 +100,15 @@ def maintenance_locks():
     private_directory(PACKAGE_ROOT)
     with contextlib.ExitStack() as stack:
         lock = stack.enter_context((PACKAGE_ROOT / 'update.lock').open('a'))
+        name = 'Admin-Tower package maintenance'
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            for name in ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock']:
-                file = stack.enter_context(open(name, 'r+'))
+            for name in ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock',
+                         '/var/lib/apt/lists/lock', '/var/cache/apt/archives/lock']:
+                file = stack.enter_context(open(name, 'a'))
                 fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise RuntimeError('Package maintenance is running. Wait for it to finish before rebooting.') from error
+            raise RuntimeError(f'Package maintenance is running ({name}). Wait for it to finish, then preview again.') from error
         audit = command(['/usr/bin/dpkg', '--audit'])
         if audit:
             raise RuntimeError('Repair the package database before rebooting: ' + audit)

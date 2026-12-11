@@ -89,7 +89,8 @@ class PackageTests(unittest.TestCase):
 
     def test_launch_is_idempotent_and_does_not_retry_uncertain_dispatch(self):
         review = self.review()
-        with patch.object(helper, 'command', side_effect=TimeoutError('lost response')) as execute:
+        with patch.object(helper, 'check_package_locks'), \
+                patch.object(helper, 'command', side_effect=TimeoutError('lost response')) as execute:
             self.assertEqual(helper.launch(self.directory, self.identifier, review['digest'])['state'], 'unknown')
             self.assertTrue((self.directory / 'result.json').exists())
             execute.assert_called_once()
@@ -99,6 +100,27 @@ class PackageTests(unittest.TestCase):
         with patch.object(helper, 'command', return_value='active') as execute:
             self.assertEqual(helper.launch(self.directory, self.identifier, review['digest'])['state'], 'running')
             self.assertEqual(execute.call_args.args[0][0], '/usr/bin/systemctl')
+
+    def test_external_apt_transaction_blocks_preview_and_dispatch(self):
+        frontend = self.directory / 'lock-frontend'
+        frontend.touch()
+        holder = subprocess.Popen([sys.executable, '-c',
+            "import fcntl,sys; f=open(sys.argv[1], 'r+'); fcntl.lockf(f, fcntl.LOCK_EX); print('locked', flush=True); sys.stdin.read()",
+            str(frontend)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), 'locked')
+            review = self.review()
+            with patch.object(helper, 'ROOT', self.directory), \
+                    patch.object(helper, 'open', side_effect=lambda name, *args: frontend.open('a'), create=True), \
+                    patch.object(helper, 'command') as execute:
+                with self.assertRaisesRegex(RuntimeError, r'lock-frontend.*then preview again'):
+                    helper.preview(self.directory)
+                result = helper.launch(self.directory, self.identifier, review['digest'])
+                self.assertEqual(result['state'], 'failed')
+                self.assertIn('lock-frontend', result['message'])
+                execute.assert_not_called()
+        finally:
+            holder.communicate('', timeout=5)
 
     def test_interrupted_service_never_implies_success(self):
         helper.write_json(self.directory / 'result.json', {'state': 'running'})
@@ -171,6 +193,7 @@ class PackageTests(unittest.TestCase):
 
     def test_repository_failure_does_not_produce_an_applicable_preview(self):
         with patch.dict('sys.modules', {'apt': SimpleNamespace(), 'apt_pkg': SimpleNamespace()}), \
+                patch.object(helper, 'check_package_locks'), \
                 patch.object(helper, 'preflight', return_value='Ubuntu'), \
                 patch.object(helper, 'command', side_effect=RuntimeError('repository unavailable')):
             with self.assertRaisesRegex(RuntimeError, 'repository'):

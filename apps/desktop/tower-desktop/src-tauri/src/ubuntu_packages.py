@@ -147,9 +147,23 @@ def space_for(cache):
             raise RuntimeError('Insufficient space for downloads and installation on ' + path)
 
 
+def check_package_locks():
+    name = 'Admin-Tower package maintenance'
+    try:
+        with (ROOT / 'update.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for name in ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock',
+                         '/var/lib/apt/lists/lock', '/var/cache/apt/archives/lock']:
+                with open(name, 'a') as package_lock:
+                    fcntl.lockf(package_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        raise RuntimeError(f'Package maintenance is running ({name}). Wait for it to finish, then preview again.') from error
+
+
 def preview(directory):
     import apt
     import apt_pkg
+    check_package_locks()
     os_name = preflight()
     # Errors from any repository abort the preview rather than using stale indexes.
     command(['/usr/bin/apt-get', '-o', 'APT::Update::Error-Mode=any', 'update'])
@@ -211,6 +225,7 @@ def launch(directory, identifier, expected_digest):
         review = json.loads((directory / 'preview.json').read_text())
         try:
             validate_plan(review, expected_digest)
+            check_package_locks()
         except Exception as error:
             result = {'state': 'failed', 'message': str(error)}
             write_json(directory / 'result.json', result)
