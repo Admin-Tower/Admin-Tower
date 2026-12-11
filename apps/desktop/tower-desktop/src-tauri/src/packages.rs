@@ -58,9 +58,30 @@ pub struct HostResult {
     #[serde(default)]
     pub log_error: String,
 }
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BatchPolicy {
+    size: usize,
+    failure_limit: usize,
+}
+
+impl BatchPolicy {
+    fn validate(self) -> Result<()> {
+        if !(2..=4).contains(&self.size) || !(1..=self.size).contains(&self.failure_limit) {
+            return Err(
+                "Choose two to four hosts per batch and a failure limit within the batch size."
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) batch_policy: Option<BatchPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) canary_host_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,6 +253,7 @@ impl Packages {
             }
         }
         let run = Run {
+            batch_policy: None,
             canary_host_id: None,
             window: None,
             id: uuid::Uuid::new_v4().to_string(),
@@ -271,6 +293,7 @@ impl Packages {
         id: &str,
         window: Option<crate::maintenance_window::Window>,
         canary_host_id: Option<String>,
+        batch_policy: Option<BatchPolicy>,
     ) -> Result<Run> {
         let mut session = self
             .session
@@ -310,6 +333,26 @@ impl Packages {
                 return Err("Choose one canary from a review with at least two hosts.".into());
             }
         }
+        if let Some(policy) = batch_policy {
+            policy.validate()?;
+            let targets: Vec<_> = run
+                .results
+                .iter()
+                .filter(|result| {
+                    result.state == "ready"
+                        && canary_host_id.as_deref() != Some(result.host.id.as_str())
+                })
+                .map(|result| result.host.clone())
+                .collect();
+            if targets.chunks(policy.size).any(|batch| {
+                batch
+                    .iter()
+                    .enumerate()
+                    .any(|(index, host)| host.shares_endpoint_with(&batch[..index]))
+            }) {
+                return Err("Hosts in the same batch must use distinct SSH endpoints.".into());
+            }
+        }
         for result in &run.results {
             if result.state == "successful" {
                 continue;
@@ -336,6 +379,7 @@ impl Packages {
             window.require_open()?;
         }
         run.window = window;
+        run.batch_policy = batch_policy;
         if !continuing {
             run.canary_host_id = canary_host_id;
         }
@@ -398,9 +442,15 @@ impl Packages {
         if thread::Builder::new()
             .name("ubuntu-packages".into())
             .spawn(move || {
-                let execution = execute(&shared, &directory, &env, mode, |host, env, action, id, digest| {
+                let remote = |host: &Host, env: &Environment, action: &str, id: &str, digest: &str| {
                     crate::maintenance_health::verify(host, env, action, || remote_logged(&shared, host, env, action, id, digest))
-                });
+                };
+                let batch_policy = session_batch_policy(&shared, mode);
+                let execution = match batch_policy {
+                    Ok(Some(policy)) => execute_batches(&shared, &directory, &env, policy, remote),
+                    Ok(None) => execute(&shared, &directory, &env, mode, remote),
+                    Err(error) => Err(error),
+                };
                 let mut session = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(run) = &mut session.run {
                     if let Err(error) = execution {
@@ -461,6 +511,111 @@ impl Packages {
     }
 }
 
+fn session_batch_policy(shared: &Mutex<Session>, mode: &str) -> Result<Option<BatchPolicy>> {
+    let session = shared.lock().map_err(|_| "Run unavailable.")?;
+    let run = session.run.as_ref().ok_or("No run.")?;
+    Ok(run.batch_policy.filter(|_| mode == "apply"))
+}
+
+fn execute_batches(
+    shared: &Arc<Mutex<Session>>,
+    directory: &Path,
+    env: &Environment,
+    policy: BatchPolicy,
+    remote: impl Fn(&Host, &Environment, &str, &str, &str) -> Result<Value> + Sync,
+) -> Result<()> {
+    policy.validate()?;
+    let snapshot = shared
+        .lock()
+        .map_err(|_| "Run unavailable.")?
+        .run
+        .clone()
+        .ok_or("No run.")?;
+    let ready: Vec<_> = snapshot
+        .results
+        .iter()
+        .enumerate()
+        .filter_map(|(index, result)| (result.state == "ready").then_some(index))
+        .collect();
+    for batch in ready.chunks(policy.size) {
+        {
+            let mut session = shared.lock().map_err(|_| "Run unavailable.")?;
+            if session.closing {
+                break;
+            }
+            let run = session.run.as_mut().ok_or("No run.")?;
+            if run.stop_requested {
+                break;
+            }
+            if let Some(window) = &snapshot.window {
+                if let Err(error) = window.require_open() {
+                    for result in run
+                        .results
+                        .iter_mut()
+                        .filter(|result| result.state == "ready")
+                    {
+                        result.state = "skipped".into();
+                        result.message = error.clone();
+                    }
+                    save(directory, run)?;
+                    break;
+                }
+            }
+            for &index in batch {
+                run.results[index].state = "launching".into();
+            }
+            save(directory, run)?;
+        }
+        thread::scope(|scope| {
+            let workers: Vec<_> = batch
+                .iter()
+                .map(|&index| {
+                    let snapshot = &snapshot;
+                    let remote = &remote;
+                    scope.spawn(move || {
+                        monitor_host(shared, directory, env, "apply", snapshot, index, remote)
+                    })
+                })
+                .collect();
+            let mut result = Ok(());
+            for worker in workers {
+                let outcome = worker
+                    .join()
+                    .unwrap_or_else(|_| Err("A package worker exited unexpectedly.".into()));
+                result = result.and(outcome);
+            }
+            result
+        })?;
+        let mut session = shared.lock().map_err(|_| "Run unavailable.")?;
+        let run = session.run.as_mut().ok_or("No run.")?;
+        let failures = batch
+            .iter()
+            .filter(|&&index| run.results[index].state == "failed")
+            .count();
+        let unconfirmed = batch
+            .iter()
+            .any(|&index| !matches!(run.results[index].state.as_str(), "successful" | "failed"));
+        if unconfirmed || failures >= policy.failure_limit {
+            let reason = if unconfirmed {
+                "Not started; an earlier batch has an unconfirmed outcome."
+            } else {
+                "Not started; an earlier batch reached its failure limit."
+            };
+            for result in run
+                .results
+                .iter_mut()
+                .filter(|result| result.state == "ready")
+            {
+                result.state = "skipped".into();
+                result.message = reason.into();
+            }
+            save(directory, run)?;
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn execute<F>(
     shared: &Arc<Mutex<Session>>,
     directory: &Path,
@@ -517,50 +672,67 @@ where
                 save(directory, run)?;
             }
         }
-        let mut result = remote(
-            &original.host,
+        monitor_host(
+            shared,
+            directory,
             env,
             remote_mode,
+            &snapshot,
+            index,
+            &mut remote,
+        )?;
+        let session = shared.lock().map_err(|_| "Run unavailable.")?;
+        let run = session.run.as_ref().ok_or("No run.")?;
+        halt = !matches!(run.results[index].state.as_str(), "successful" | "ready");
+    }
+    Ok(())
+}
+
+fn monitor_host(
+    shared: &Arc<Mutex<Session>>,
+    directory: &Path,
+    env: &Environment,
+    mode: &str,
+    snapshot: &Run,
+    index: usize,
+    mut remote: impl FnMut(&Host, &Environment, &str, &str, &str) -> Result<Value>,
+) -> Result<()> {
+    let original = &snapshot.results[index];
+    let mut result = remote(&original.host, env, mode, &snapshot.id, &original.digest);
+    let started = Instant::now();
+    loop {
+        let state = match &result {
+            Ok(value) => value["state"].as_str().unwrap_or("unknown"),
+            Err(_) => {
+                if mode == "preview" {
+                    "failed"
+                } else {
+                    "unknown"
+                }
+            }
+        };
+        let mut session = shared.lock().map_err(|_| "Run unavailable.")?;
+        let closing = session.closing;
+        let run = session.run.as_mut().ok_or("No run.")?;
+        update_result(&mut run.results[index], &result, mode)?;
+        save(directory, run)?;
+        let keep_polling = state == "running"
+            && mode == "apply"
+            && !closing
+            && started.elapsed() < Duration::from_secs(7200);
+        if !keep_polling {
+            return Ok(());
+        }
+        drop(session);
+        thread::sleep(Duration::from_secs(3));
+        result = remote(
+            &original.host,
+            env,
+            "status",
             &snapshot.id,
             &original.digest,
         );
-        let started = Instant::now();
-        loop {
-            let state = match &result {
-                Ok(value) => value["state"].as_str().unwrap_or("unknown"),
-                Err(_) => {
-                    if mode == "preview" {
-                        "failed"
-                    } else {
-                        "unknown"
-                    }
-                }
-            };
-            let mut session = shared.lock().map_err(|_| "Run unavailable.")?;
-            let closing = session.closing;
-            let run = session.run.as_mut().ok_or("No run.")?;
-            update_result(&mut run.results[index], &result, remote_mode)?;
-            save(directory, run)?;
-            let keep_polling = state == "running"
-                && remote_mode == "apply"
-                && !closing
-                && started.elapsed() < Duration::from_secs(7200);
-            halt = !matches!(state, "successful" | "ready");
-            if !keep_polling {
-                break;
-            }
-            drop(session);
-            thread::sleep(Duration::from_secs(3));
-            result = remote(
-                &original.host,
-                env,
-                "status",
-                &snapshot.id,
-                &original.digest,
-            );
-        }
     }
-    Ok(())
 }
 fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> Result<()> {
     match result {
@@ -840,6 +1012,7 @@ mod tests {
     }
     fn fixture() -> Run {
         Run {
+            batch_policy: None,
             canary_host_id: None,
             window: None,
             id: uuid::Uuid::new_v4().to_string(),
@@ -883,6 +1056,47 @@ mod tests {
                 .collect(),
         }
     }
+    #[test]
+    fn rolling_batches_wait_for_all_active_hosts_and_honor_failure_limit() {
+        let directory = test_directory();
+        let env = Environment {
+            home: directory.path().to_owned(),
+            agent_socket: None,
+        };
+        for (limit, expected) in [(1, "skipped"), (2, "successful")] {
+            let mut run = fixture();
+            let mut third = run.results[0].clone();
+            third.host.id = uuid::Uuid::new_v4().to_string();
+            third.host.settings.name = "Host 3".into();
+            third.host.settings.address = "192.0.2.3".into();
+            run.results.push(third);
+            let shared = Arc::new(Mutex::new(Session {
+                run: Some(run),
+                ..Session::default()
+            }));
+            let first_batch_started = std::sync::atomic::AtomicUsize::new(0);
+            let first_batch_finished = std::sync::atomic::AtomicUsize::new(0);
+            use std::sync::atomic::Ordering::SeqCst;
+            execute_batches(&shared, directory.path(), &env, BatchPolicy { size: 2, failure_limit: limit }, |host, _, mode, _, _| {
+                assert_eq!(mode, "apply");
+                if host.settings.name == "Host 3" {
+                    assert_eq!(first_batch_finished.load(SeqCst), 2);
+                } else {
+                    first_batch_started.fetch_add(1, SeqCst);
+                    let deadline = Instant::now() + Duration::from_secs(2);
+                    while first_batch_started.load(SeqCst) < 2 {
+                        assert!(Instant::now() < deadline, "Expected two concurrent workers");
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    first_batch_finished.fetch_add(1, SeqCst);
+                }
+                Ok(serde_json::json!({"state": if host.settings.name == "Host 1" { "failed" } else { "successful" }}))
+            }).unwrap();
+            let session = shared.lock().unwrap();
+            assert_eq!(session.run.as_ref().unwrap().results[2].state, expected);
+        }
+    }
+
     #[test]
     fn interrupted_launch_is_unknown_and_queued_hosts_never_resume() {
         let mut run = fixture();
@@ -1087,7 +1301,7 @@ mod tests {
             agent_socket: None,
         };
         assert!(packages
-            .apply(&store, &env, "anything", None, None)
+            .apply(&store, &env, "anything", None, None, None)
             .is_err());
         let mut run = fixture();
         run.phase = "review".into();
@@ -1098,7 +1312,7 @@ mod tests {
         let id = run.id.clone();
         packages.session.lock().unwrap().run = Some(run);
         assert!(packages
-            .apply(&store, &env, &id, None, None)
+            .apply(&store, &env, &id, None, None, None)
             .unwrap_err()
             .contains("expired"));
         assert!(!packages.latest(&store).unwrap().unwrap().active);

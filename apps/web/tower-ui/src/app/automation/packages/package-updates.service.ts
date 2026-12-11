@@ -6,6 +6,7 @@ import { HealthOutcomes } from '../health-outcomes';
 import { MaintenanceWindow } from '../maintenance-window';
 
 export type DeferredReason = 'held' | 'protected' | 'phased' | 'dependencies';
+export interface BatchPolicy { size: number; failureLimit: number }
 
 export interface PackagePlan {
   os: string;
@@ -22,6 +23,7 @@ export interface PackageRun {
   targetLabel: string;
   phase: 'preview' | 'review' | 'apply' | 'canary-review' | 'finished';
   canaryHostId?: string;
+  batchPolicy?: BatchPolicy;
   active: boolean;
   stopRequested: boolean;
   results: {
@@ -39,8 +41,8 @@ export interface PackageRun {
 export class PackageUpdatesService {
   preview(targets: AutomationTargets) { return invoke<PackageRun>('preview_packages', { targets }); }
   latest() { return invoke<PackageRun | null>('latest_packages'); }
-  apply(runId: string, window?: MaintenanceWindow, canaryHostId?: string) {
-    return invoke<PackageRun>('apply_packages', { runId, ...(window ? { window } : {}), ...(canaryHostId ? { canaryHostId } : {}) });
+  apply(runId: string, window?: MaintenanceWindow, canaryHostId?: string, batchPolicy?: BatchPolicy) {
+    return invoke<PackageRun>('apply_packages', { runId, ...(window ? { window } : {}), ...(canaryHostId ? { canaryHostId } : {}), ...(batchPolicy ? { batchPolicy } : {}) });
   }
   refresh(runId: string) { return invoke<PackageRun>('refresh_packages', { runId }); }
   stop(runId: string) { return invoke<void>('stop_packages', { runId }); }

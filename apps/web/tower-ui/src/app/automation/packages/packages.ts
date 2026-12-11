@@ -30,6 +30,14 @@ export class Packages implements OnInit {
   readonly pending = signal(false);
   readonly maintenanceWindow = signal<MaintenanceWindow | null | undefined>(null);
   readonly canaryHostId = signal('');
+  readonly batchSize = signal(1);
+  readonly failureLimit = signal(1);
+  readonly reviewedBatches = computed(() => {
+    const remaining = this.run()?.results.filter(result => result.state === 'ready') ?? [];
+    const size = this.batchSize();
+    return Array.from({ length: Math.ceil(remaining.length / size) }, (_, index) =>
+      remaining.slice(index * size, (index + 1) * size));
+  });
   readonly error = signal('');
   readonly targetsError = signal('');
   readonly pollError = signal('');
@@ -111,6 +119,8 @@ export class Packages implements OnInit {
     await this.perform(async () => {
       const run = await this.service.preview(targets);
       this.canaryHostId.set('');
+      this.batchSize.set(1);
+      this.failureLimit.set(1);
       this.selection.consume(targets);
       return run;
     });
@@ -120,7 +130,15 @@ export class Packages implements OnInit {
     const window = this.maintenanceWindow();
     if (!run || !this.canApply() || window === undefined) return;
     const canary = run.phase === 'review' ? this.canaryHostId() || undefined : undefined;
-    await this.perform(() => window || canary ? this.service.apply(run.id, window ?? undefined, canary) : this.service.apply(run.id));
+    const size = this.batchSize();
+    const batch = !canary && size > 1 ? { size, failureLimit: this.failureLimit() } : undefined;
+    await this.perform(() => batch ? this.service.apply(run.id, window ?? undefined, canary, batch)
+      : window || canary ? this.service.apply(run.id, window ?? undefined, canary)
+      : this.service.apply(run.id));
+  }
+  changeBatchSize(size: number) {
+    this.batchSize.set(size);
+    this.failureLimit.update(limit => Math.min(size, limit));
   }
   async refresh() {
     const run = this.run();

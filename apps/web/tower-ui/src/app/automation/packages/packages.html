@@ -36,7 +36,7 @@
             <p role="status" class="mb-0 mt-1 text-sm text-[var(--tower-muted)]">{{ latest.active ? (latest.phase === 'preview' ? 'Inspecting hosts…' : 'Checking update progress…') : (emptyPreview() ? 'Preview complete · nothing to apply' : (latest.phase === 'review' ? 'Review your updates' : 'Latest results')) }}</p>
           </div>
           @if (latest.active && latest.phase !== 'finished') {
-            <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after current host' : 'Stop after current host' }}</button>
+            <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after active hosts' : 'Stop after active hosts' }}</button>
           }
           @if (unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh remote status</button> }
         </header>
@@ -114,7 +114,7 @@
         @if ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review') {
           <footer class="border-t border-[var(--tower-border)] bg-slate-50 p-5">
             <p class="mt-0 text-sm">Updates may restart services. Existing configuration files are retained. No package removals, new packages, release upgrades, or automatic reboots. Kernel and common boot packages are deferred.</p>
-            <p class="text-xs text-[var(--tower-muted)]">Previews expire after 15 minutes and are checked again before installation. The rollout stops if a host fails or its outcome cannot be confirmed.</p>
+            <p class="text-xs text-[var(--tower-muted)]">Previews expire after 15 minutes and are checked again before installation.</p>
             <tower-maintenance-window [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
             @if (latest.phase === 'review' && latest.results.length > 1) {
               <label class="block text-sm">Canary host
@@ -128,6 +128,35 @@
             }
             @if (latest.phase === 'canary-review') {
               <p role="status">Canary verified. Review the result and approve the remaining hosts to continue.</p>
+            }
+            @if ((latest.phase === 'canary-review' || !canaryHostId()) && latest.results.length > 1) {
+              <fieldset class="my-4 rounded-md border border-[var(--tower-border)] p-3" [disabled]="pending()">
+                <legend class="px-1 text-sm font-medium">Rollout batches</legend>
+                <label class="block text-sm">Concurrent hosts
+                  <select [value]="batchSize()" (change)="changeBatchSize(+$any($event.target).value)">
+                    @for (size of [1, 2, 3, 4]; track size) { <option [value]="size">{{ size }}</option> }
+                  </select>
+                </label>
+                @if (batchSize() > 1) {
+                  <label class="block text-sm">Stop after failures in one batch
+                    <select [value]="failureLimit()" (change)="failureLimit.set(+$any($event.target).value)">
+                      @for (limit of [1, 2, 3, 4]; track limit) {
+                        @if (limit <= batchSize()) { <option [value]="limit">{{ limit }}</option> }
+                      }
+                    </select>
+                  </label>
+                }
+                <p class="text-xs">An unconfirmed outcome always stops the rollout before the next batch.</p>
+                <ol class="mb-0 grid gap-1 pl-5 text-xs" aria-label="Reviewed batches">
+                  @for (batch of reviewedBatches(); track $index) {
+                    <li>
+                      @for (result of batch; track result.host.id) {
+                        {{ result.host.settings.name }}{{ $last ? '' : ', ' }}
+                      }
+                    </li>
+                  }
+                </ol>
+              </fieldset>
             }
             <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">
               @if (latest.phase === 'canary-review') { Approve remaining hosts }

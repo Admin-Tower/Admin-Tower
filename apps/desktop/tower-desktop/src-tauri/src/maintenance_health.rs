@@ -120,7 +120,7 @@ fn verify_with(
         if let Err(error) = check() {
             result["healthOutcomes"]["postflight"] = json!(outcome(&error));
             result["state"] = json!("failed");
-            result["message"] = json!(format!("Maintenance completed, but the application health check failed. Remaining hosts were stopped. {error}"));
+            result["message"] = json!(format!("Maintenance completed, but the application health check failed. {error}"));
         } else {
             result["healthOutcomes"]["postflight"] = json!("passed");
             let previous = result["message"].as_str().unwrap_or_default();
