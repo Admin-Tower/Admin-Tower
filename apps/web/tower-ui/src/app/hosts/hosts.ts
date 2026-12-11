@@ -14,7 +14,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { connectionKey, Host, HostsService, IdentityOptions, Terminal } from './hosts.service';
+import { connectionKey, Host, HostsService, HostSystemInfo, IdentityOptions, Terminal } from './hosts.service';
 
 @Component({
   selector: 'tower-hosts',
@@ -354,6 +354,12 @@ export class Hosts implements OnInit {
   })));
   readonly attentionCount = computed(() => [...this.healthByHost().values()].filter(item => item.attention).length);
   readonly unknownHealthCount = computed(() => [...this.healthByHost().values()].filter(item => item.unknown).length);
+  observationStatus(system: HostSystemInfo) {
+    if (system.pending) return system.updatedAt ? 'Refreshing' : 'Detecting';
+    if (!system.updatedAt) return 'Unavailable';
+    if (system.error || this.healthClock() - system.updatedAt >= 120_000) return 'Stale';
+    return 'Verified';
+  }
 
   readonly filtered = computed(() => {
     const search = this.search().trim().toLowerCase();
@@ -442,7 +448,9 @@ export class Hosts implements OnInit {
       const name = value('PRETTY_NAME=') || [value('NAME='), value('VERSION_ID=')].filter(Boolean).join(' ');
       if (!name) throw new Error('The host did not report an OS name. Open Overview for details.');
       this.healthClock.set(Date.now());
-      this.systemInfo.update(info => ({ ...info, [host.id]: { ...pending, name, hostname: value('Hostname:'), kernel: value('Kernel:'), updatedAt: Date.now(), health: overview.health, pending: false, error: '' } }));
+      this.systemInfo.update(info => ({ ...info, [host.id]: { ...pending, name,
+        hostname: value('Hostname:') || pending.hostname, kernel: value('Kernel:') || pending.kernel,
+        updatedAt: Date.now(), health: overview.health, pending: false, error: '' } }));
     } catch (error) {
       if (current()) this.systemInfo.update(info => ({ ...info, [host.id]: {
         ...pending, pending: false,

@@ -175,6 +175,12 @@
                   <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M4 4h16v12H4z M8 20h8 M12 16v4'}" />
                   <span class="sr-only">Operating system: </span>@if (system.name) { <ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Operating system', value: system.name}" /> } @else { {{ system.pending ? 'Detecting OS…' : 'OS not yet detected' }} }
                 </p>
+                <p class="my-1 text-xs text-[var(--tower-muted)]">
+                  {{ observationStatus(system) }}
+                  @if (system.updatedAt) {
+                    · Last verified <time [attr.datetime]="system.updatedAt | date:'yyyy-MM-ddTHH:mm:ssZZZZZ'">{{ system.updatedAt | date:'medium' }}</time>
+                  }
+                </p>
               }
               <div class="my-1 flex min-w-0 flex-wrap items-center gap-1 text-xs">
                 <span class="text-[var(--tower-muted)]">Hostname:</span>

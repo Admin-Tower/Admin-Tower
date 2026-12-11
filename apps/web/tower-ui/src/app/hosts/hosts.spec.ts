@@ -357,10 +357,14 @@ describe('Hosts', () => {
     await component.refresh();
     await fixture.whenStable();
     expect(component.systemInfo()[saved.id]).toMatchObject({ name: 'Ubuntu 24.04.1 LTS', hostname: 'ubuntu-server', pending: false, error: 'SSH authentication required.' });
+    expect(fixture.nativeElement.textContent).toContain('Stale');
+    expect(fixture.nativeElement.textContent).toContain('Last verified');
     expect(component.error()).toBe('');
+    service.inspect.mockResolvedValueOnce({ ...overview, sections: overview.sections.map(section =>
+      section.id === 'system' ? { ...section, output: 'PRETTY_NAME="Ubuntu 26.04 LTS"\n' } : section) });
     await component.refresh();
     await fixture.whenStable();
-    expect(component.systemInfo()[saved.id].name).toBe('Ubuntu 24.04.1 LTS');
+    expect(component.systemInfo()[saved.id]).toMatchObject({ name: 'Ubuntu 26.04 LTS', hostname: 'ubuntu-server' });
   });
 
   it('keeps cached OS visible while refreshing and across navigation', async () => {
@@ -368,6 +372,7 @@ describe('Hosts', () => {
     service.inspect.mockImplementationOnce(() => new Promise<HostOverview>(resolve => { finish = resolve; }));
     await component.refresh(); fixture.detectChanges();
     expect(component.systemInfo()[saved.id].pending).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Refreshing');
     expect(fixture.nativeElement.querySelector('.os-summary').textContent).toContain('Ubuntu 24.04.1 LTS');
     finish(overview); await fixture.whenStable();
     fixture.destroy();
