@@ -29,6 +29,11 @@ available during maintenance.
   run. Use [the filtered health report](inventory-transfer.md#filtered-health-report)
   to export cached observations for a handover.
 
+Enable **Maintenance notifications** in the sidebar to receive status updates
+while the desktop app is running. On Ubuntu or Debian the `libnotify-bin`
+package provides `notify-send`. The desktop notification service must support
+actions for **Open run** to bring the app forward and open the result.
+
 A package fixture example is the [Debian rehearsal](linux-matrix.md).
 For Ubuntu 24.04 → 26.04, the
 [pilot prerelease](https://github.com/Admin-Tower/Admin-Tower/releases/tag/v0.0.0-pilot.1)

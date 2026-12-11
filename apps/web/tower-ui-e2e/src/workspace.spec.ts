@@ -100,3 +100,37 @@ test('searches typed workspace records with the keyboard and opens the exact run
   expect(await page.evaluate(() => sessionStorage.getItem('dispatchedWorkspaceAction'))).toBeNull();
   expect(errors).toEqual([]);
 });
+
+test('maintenance notifications are opt-in and open the reported run', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const host = { id: 'alpha', settings: { name: 'Alpha', address: 'alpha.example.com', username: 'admin', port: 22,
+      authentication: { kind: 'agent', fingerprint: 'SHA256:fixture' } } };
+    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string, args: unknown) => {
+      if (command === 'list_hosts') return [host];
+      if (command === 'latest_ping' || command === 'latest_reboots' || command === 'latest_release_upgrade') return null;
+      if (command === 'latest_packages') {
+        return { id: 'fixture-packages', targetLabel: 'Alpha', phase: 'finished', active: false, results: [
+          { host, state: sessionStorage.getItem('package-state') ?? 'running', plan: null, rebootRequired: false },
+        ] };
+      }
+      if (command === 'notify_maintenance') {
+        sessionStorage.setItem('notification', JSON.stringify(args));
+        return true;
+      }
+      return [];
+    } } });
+  });
+  await page.goto('/hosts');
+  const preference = page.getByRole('checkbox', { name: 'Maintenance notifications' });
+  await expect(preference).not.toBeChecked();
+  await page.clock.fastForward(7000);
+  expect(await page.evaluate(() => sessionStorage.getItem('notification'))).toBeNull();
+  await preference.check();
+  await expect(preference).toBeChecked();
+  await page.evaluate(() => sessionStorage.setItem('package-state', 'successful'));
+  await page.clock.fastForward(7000);
+  await expect(page).toHaveURL(/\/automation\/packages\?host=alpha$/);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('notification') ?? '{}')))
+    .toEqual({ action: 'packages', outcome: 'completed' });
+});

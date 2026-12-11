@@ -130,10 +130,66 @@ def rehearse():
         api('DELETE', f'/session/{sid}')
 
 
-write_inventory()
+def rehearse_first_host():
+    sid = session()
+    try:
+        wait_for(lambda: 'Set up your first host' in read_page(sid))
+        assert execute(sid, 'return [...document.links].some(link => link.href.endsWith("/docs/first-host.md"));')
+        click(sid, button(sid, 'Check Ansible'))
+        wait_for(lambda: 'ansible [core' in read_page(sid))
+        click(sid, button(sid, 'Add host'))
+
+        values = {
+            'name': 'New fixture',
+            'address': '127.0.0.1',
+            'username': os.environ.get('ADMIN_TOWER_VM_SSH_USER', 'ubuntu'),
+            'port': os.environ['ADMIN_TOWER_VM_SSH_PORT'],
+        }
+        for field, value in values.items():
+            assert execute(sid, """
+                const input = document.querySelector('[formcontrolname="' + arguments[0] + '"]');
+                if (!input) return false;
+                input.value = arguments[1];
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            """, field, value), field
+
+        def select(field, label):
+            assert execute(sid, """
+                const select = document.querySelector('mat-select[formcontrolname="' + arguments[0] + '"]');
+                if (!select) return false;
+                select.click();
+                return true;
+            """, field)
+            wait_for(lambda: execute(sid, """
+                const option = [...document.querySelectorAll('mat-option')].find(el => el.textContent.trim() === arguments[0]);
+                if (!option) return false;
+                option.click();
+                return true;
+            """, label))
+
+        select('kind', 'Key file in ~/.ssh')
+        select('identity', 'pilot')
+        click(sid, button(sid, 'Save host'))
+        wait_for(lambda: 'Host saved.' in read_page(sid))
+        click(sid, wait_for(lambda: execute(sid, """return document.querySelector('button[aria-label="Ping New fixture"]');""")))
+        wait_for(lambda: execute(sid, 'return document.querySelector("[data-ping-status=successful]") !== null;'))
+        inventory = json.loads((ROOT / 'hosts.json').read_text())
+        assert len(inventory['hosts']) == 1
+        print('Fresh installed profile saved one host and passed real Ansible Quick Ping.', flush=True)
+    finally:
+        api('DELETE', f'/session/{sid}')
+
+
+first_host = os.environ.get('ADMIN_TOWER_REHEARSAL_MODE') == 'first-host'
+if not first_host:
+    write_inventory()
 with subprocess.Popen(['WebKitWebDriver', '--host=127.0.0.1', f'--port={DRIVER_PORT}']) as driver:
     try:
         wait_for(driver_ready)
-        rehearse()
+        if first_host:
+            rehearse_first_host()
+        else:
+            rehearse()
     finally:
         driver.terminate()

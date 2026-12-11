@@ -28,3 +28,18 @@ If it fails, check server reachability, SSH trust, the selected identity and
 server-side Python. The **Automation → Ping** view can run a selected host
 again and show detailed diagnostics. Ping does not update packages or reboot
 the host.
+
+## Disposable fixture rehearsal
+
+From the repository root, run the installed desktop against a disposable
+Ubuntu cloud image and the locally verified amd64 Debian installer. The
+rehearsal needs KVM, Docker and the VM wrapper's dependencies.
+
+```bash
+bash apps/desktop/tower-desktop/tests/rehearse-installed-upgrade.sh \
+  VERIFIED_UBUNTU_CLOUD_IMAGE VERIFIED_PACKAGE.deb first-host
+```
+
+The wrapper uses the fixture VM's generated host key as its trusted reference.
+The desktop starts with no saved hosts, checks Ansible, saves the fixture and
+runs the same Quick Ping control described above.
