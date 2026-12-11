@@ -78,3 +78,11 @@ The test reopens the app during installation, checks that the journal keeps
 the same run ID, and verifies the guest release, SSH socket, and configured
 network service after reboot. The evidence directory retains the desktop
 test output and guest console.
+
+To check app data compatibility across Debian package builds, mount the
+previous and candidate installers in a disposable Ubuntu 26.04 amd64
+container. Run `tests/smoke-desktop-package-upgrade.sh` from the desktop
+project as root inside the container with the previous and candidate
+package paths. It verifies the installed candidate executable and checks
+that the host, group, and unresolved journal identities and stored bytes
+match across package replacement.
