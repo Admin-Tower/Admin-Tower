@@ -82,6 +82,12 @@ for (const size of [10, 50, 200]) {
       await expect(list.getByRole('heading', { name: 'Server 120' })).toBeVisible();
     }
     const report = { size, firstRowMs, allFactsMs, refreshFactsMs, quickPingMs };
+    if (process.env['AT_INVENTORY_PERF_GATE'] === '1') {
+      expect(firstRowMs, 'first inventory row').toBeLessThan(4000);
+      expect(allFactsMs, 'all inventory facts').toBeLessThan(12000);
+      expect(refreshFactsMs, 'manual refresh').toBeLessThan(12000);
+      expect(quickPingMs, 'quick ping visibility').toBeLessThan(2500);
+    }
     console.log(`Inventory latency ${JSON.stringify(report)}`);
     await testInfo.attach('inventory-latency', { body: JSON.stringify(report), contentType: 'application/json' });
   });

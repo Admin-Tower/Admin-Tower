@@ -19,8 +19,16 @@ env:
 
 jobs:
   validate:
-    name: Linux workspace checks
-    runs-on: ubuntu-24.04
+    name: Linux workspace checks (${{ matrix.deb-arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            deb-arch: amd64
+          - runner: ubuntu-24.04-arm
+            deb-arch: arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -54,13 +62,21 @@ jobs:
         run: pnpm nx run-many -t test check -p tower-desktop --parallel=1 --output-style=static
 
       - name: Install Chromium and its dependencies
+        if: matrix.deb-arch == 'amd64'
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Chromium end-to-end tests
+        if: matrix.deb-arch == 'amd64'
         # Playwright's webServer starts and waits for Angular.
         run: pnpm nx run tower-ui-e2e:e2e --excludeTaskDependencies --args=--project=chromium --output-style=static
 
-      - name: Build the amd64 Debian installer
+      - name: Inventory latency regression thresholds
+        if: matrix.deb-arch == 'amd64'
+        env:
+          AT_INVENTORY_PERF_GATE: '1'
+        run: pnpm nx run tower-ui-e2e:e2e --excludeTaskDependencies --args="--project=chromium --workers=1 inventory-latency.spec.ts" --output-style=static
+
+      - name: Build the Debian installer
         if: github.event_name == 'push'
         run: |
           pnpm nx run tower-desktop:build --output-style=static
@@ -69,11 +85,13 @@ jobs:
       - name: Verify the Debian package and write its checksum
         if: github.event_name == 'push'
         working-directory: apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb
+        env:
+          PACKAGE_ARCH: ${{ matrix.deb-arch }}
         run: |
           shopt -s nullglob
-          packages=(*_amd64.deb)
+          packages=(*_"$PACKAGE_ARCH".deb)
           test "${#packages[@]}" -eq 1
-          test "$(dpkg-deb --field "${packages[0]}" Architecture)" = amd64
+          test "$(dpkg-deb --field "${packages[0]}" Architecture)" = "$PACKAGE_ARCH"
           printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT
           sha256sum "${packages[0]}" SOURCE_COMMIT > SHA256SUMS
           sha256sum --check SHA256SUMS
@@ -82,9 +100,9 @@ jobs:
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
-          name: admin-tower-linux-amd64-${{ github.sha }}
+          name: admin-tower-linux-${{ matrix.deb-arch }}-${{ github.sha }}
           path: |
-            apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/*_amd64.deb
+            apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/*_${{ matrix.deb-arch }}.deb
             apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/SHA256SUMS
             apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/SOURCE_COMMIT
           if-no-files-found: error
@@ -96,4 +114,54 @@ jobs:
           docker run --rm --shm-size=256m \
             --mount "type=bind,src=$bundle,dst=/artifact,readonly" \
             --mount "type=bind,src=$PWD/apps/desktop/tower-desktop/tests/smoke-debian-installer.sh,dst=/tmp/smoke.sh,readonly" \
-            ubuntu:26.04 bash -c 'set -e; cd /artifact; sha256sum --check SHA256SUMS; bash /tmp/smoke.sh ./*_amd64.deb'
+            ubuntu:26.04 bash -c 'set -e; cd /artifact; sha256sum --check SHA256SUMS; bash /tmp/smoke.sh ./*.deb'
+
+  attest:
+    name: Sign and verify Linux installer provenance
+    if: github.event_name == 'push'
+    needs: validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download installers from the successful build matrix
+        uses: actions/download-artifact@v8
+        with:
+          pattern: admin-tower-linux-*-${{ github.sha }}
+          path: installers
+
+      - name: Sign artifact provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: installers/*/*.deb
+          create-storage-record: false
+
+      - name: Verify the trusted workflow and reject altered bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(installers/*/*.deb)
+          test "${#packages[@]}" -eq 2
+          verify() {
+            gh attestation verify "$1" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/validate.yml" \
+              --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+          }
+          for package in "${packages[@]}"; do
+            verified=false
+            for attempt in 1 2 3; do
+              if verify "$package"; then verified=true; break; fi
+              sleep 3
+            done
+            test "$verified" = true
+            cp -- "$package" "$RUNNER_TEMP/tampered.deb"
+            printf '\0' >> "$RUNNER_TEMP/tampered.deb"
+            if verify "$RUNNER_TEMP/tampered.deb"; then
+              echo "Tampered installer passed provenance verification"
+              exit 1
+            fi
+          done

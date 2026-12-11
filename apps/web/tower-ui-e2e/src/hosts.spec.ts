@@ -45,7 +45,10 @@ test.describe('inventory with mocked native IPC', () => {
                 sections: [{ id: 'system', status: 'ok', truncated: false, output: 'Hostname: ' + localStorage.getItem('test-hostname') }],
               } };
               case 'list_hosts': return hosts;
+              case 'ansible_availability': return 'ansible [core 2.19.0]';
               case 'list_host_groups': return [];
+              case 'start_quick_ping':
+                return { id: 'first-ping', active: false, results: [{ host: hosts.find(h => h.id === args.hostId), outcome: 'successful', diagnostics: '' }] };
               case 'latest_ping':
               case 'latest_reboots': return null;
               case 'preview_reboots':
@@ -87,6 +90,10 @@ test.describe('inventory with mocked native IPC', () => {
   });
 
   test('adds, persists, filters, edits, launches and confirms deletion', async ({ page }, testInfo) => {
+    await expect(page.getByRole('heading', { name: 'Set up your first host' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'First host setup guide' })).toHaveAttribute('href', /docs\/first-host\.md$/);
+    await page.getByRole('button', { name: 'Check Ansible' }).click();
+    await expect(page.getByText('ansible [core 2.19.0]', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Add host', exact: true }).click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Production');
     await page.getByRole('textbox', { name: 'Hostname or IP address' }).fill('server.example.com');
@@ -98,9 +105,11 @@ test.describe('inventory with mocked native IPC', () => {
     await page.getByLabel('Maintenance health check', { exact: true }).selectOption('service');
     await page.getByRole('textbox', { name: 'Service unit', exact: true }).fill('my-app.service');
     await page.getByRole('button', { name: 'Save host', exact: true }).click();
-    await expect(page.getByRole('status')).toHaveText('Host saved.');
+    await expect(page.getByRole('status').first()).toHaveText('Host saved.');
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Production', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Ping Production' }).click();
+    await expect(page.locator('[data-ping-status="successful"]')).toBeVisible();
     await page.getByRole('searchbox', { name: 'Search hosts' }).fill('missing');
     await expect(page.getByRole('heading', { name: 'No matching hosts' })).toBeVisible();
     await page.getByRole('searchbox', { name: 'Search hosts' }).fill('');
@@ -121,9 +130,39 @@ test.describe('inventory with mocked native IPC', () => {
     await expect(page.getByRole('heading', { name: 'Production', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Delete Production', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm delete', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'No hosts yet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Set up your first host' })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'No hosts yet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Set up your first host' })).toBeVisible();
+  });
+
+  test('compares selected hosts and exports only the filtered health report', async ({ page }) => {
+    await page.evaluate(() => {
+      const hosts = [
+        { id: 'production', settings: { name: 'Production', address: 'prod.example.net', username: 'admin', port: 22,
+          authentication: { kind: 'keyFile', filename: 'id_ed25519' } } },
+        { id: 'staging', settings: { name: 'Staging', address: 'stage.example.net', username: 'admin', port: 22,
+          authentication: { kind: 'keyFile', filename: 'id_ed25519' } } },
+      ];
+      localStorage.setItem('test-hosts', JSON.stringify(hosts));
+    });
+    await page.reload();
+    await page.getByRole('checkbox', { name: /Select visible hosts/ }).check();
+    await page.getByRole('button', { name: 'Compare selected' }).click();
+    const comparison = page.getByRole('table', { name: 'Selected hosts comparison' });
+    await expect(comparison.getByRole('row', { name: /Production/ })).toContainText('Ubuntu');
+    await expect(comparison.getByRole('row', { name: /Staging/ })).toContainText('Unavailable');
+    await page.getByRole('searchbox', { name: 'Search hosts' }).fill('Production');
+    await page.getByText('Export filtered health report', { exact: true }).click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download health JSON' }).click();
+    const download = await downloadPromise;
+    const stream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(chunk as Buffer);
+    const report = Buffer.concat(chunks).toString('utf8');
+    expect(JSON.parse(report).hosts.map((host: { name: string }) => host.name)).toEqual(['Production']);
+    expect(report).not.toContain('prod.example.net');
+    expect(report).not.toContain('id_ed25519');
   });
 
   test('shows automatic port results without expansion and retains cached results on failure', async ({ page }) => {

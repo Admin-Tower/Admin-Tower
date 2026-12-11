@@ -139,8 +139,7 @@ impl Run {
     }
 
     pub(crate) fn terminal(&self) -> bool {
-        matches!(self.state.as_str(), "successful" | "restored")
-            || (self.state == "failed" && !self.recovery_required)
+        crate::maintenance_state::verified(&self.state) || (self.state == "failed" && !self.recovery_required)
     }
 
     fn remote(&self, env: &Environment, action: &str) -> Result<Value> {
@@ -243,21 +242,12 @@ impl Run {
             }
             Err(error) => {
                 self.connection_lost = true;
-                let diagnostic = error.to_ascii_lowercase();
-                self.message = if diagnostic.contains("permission denied (")
-                    || diagnostic.contains("authentication failed")
-                    || diagnostic.contains("no supported authentication methods")
-                    || diagnostic.contains("too many authentication failures")
-                {
-                    "SSH authentication was rejected. Check the saved username, key or agent identity, then refresh status."
-                } else if diagnostic.contains("host key verification failed")
-                    || diagnostic.contains("remote host identification has changed")
-                {
-                    "SSH could not verify the host key. Verify the host key through the recovery console, then refresh status."
-                } else if diagnostic.contains("timed out") {
-                    "The upgrade status request timed out. Check network connectivity and whether the host is rebooting, then refresh status."
-                } else {
-                    "The upgrade status could not be confirmed. Check SSH connectivity or the recovery console, then refresh status."
+                use crate::ansible::TransportFailure;
+                self.message = match crate::ansible::classify_transport(&error) {
+                    TransportFailure::Authentication => "SSH authentication was rejected. Check the saved username, key or agent identity, then refresh status.",
+                    TransportFailure::Trust => "SSH could not verify the host key. Verify the host key through the recovery console, then refresh status.",
+                    TransportFailure::Timeout => "The upgrade status request timed out. Check network connectivity and whether the host is rebooting, then refresh status.",
+                    TransportFailure::Other => "The upgrade status could not be confirmed. Check SSH connectivity or the recovery console, then refresh status.",
                 }.into();
             }
         }
@@ -361,6 +351,10 @@ pub fn start(
 }
 
 pub fn refresh(store: &Store, env: &Environment) -> Result<Option<Run>> {
+    observe(store, env, true)
+}
+
+pub(crate) fn observe(store: &Store, env: &Environment, include_logs: bool) -> Result<Option<Run>> {
     let _guard = lock(store)?;
     let Some(mut run) = latest(store)? else {
         return Ok(None);
@@ -371,7 +365,7 @@ pub fn refresh(store: &Store, env: &Environment) -> Result<Option<Run>> {
         let reviewed = run.clone();
         run.accept_status(run.remote(env, "status"), || reviewed.check_health(env))?;
     }
-    if let Ok(result) = run.remote(env, "logs") {
+    if let Some(result) = include_logs.then(|| run.remote(env, "logs").ok()).flatten() {
         run.logs = result["logs"].as_str().unwrap_or_default().into();
         let summary = crate::diagnostics::release_summary(&run.logs);
         if !summary.is_empty() {

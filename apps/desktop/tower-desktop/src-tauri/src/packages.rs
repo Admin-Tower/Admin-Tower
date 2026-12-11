@@ -108,8 +108,7 @@ pub struct Run {
 impl Run {
     pub(crate) fn conflicts_with(&self, targets: &[Host]) -> bool {
         self.results.iter().any(|result| {
-            let reserved = matches!(result.state.as_str(), "launching" | "running" | "unknown")
-                || (self.active && (result.state == "waiting" || result.state == "ready"));
+            let reserved = crate::maintenance_state::reserves_host(&result.state, self.active);
             reserved && result.host.shares_endpoint_with(targets)
         })
     }
@@ -117,7 +116,7 @@ impl Run {
     pub(crate) fn unresolved(&self) -> bool {
         self.results
             .iter()
-            .any(|r| matches!(r.state.as_str(), "launching" | "running" | "unknown"))
+            .any(|r| crate::maintenance_state::unresolved(&r.state))
     }
     fn recover(&mut self) {
         if !self.active {
@@ -126,20 +125,15 @@ impl Run {
         self.active = false;
         self.stop_requested = true;
         for result in &mut self.results {
-            match result.state.as_str() {
-                "launching" | "running" => {
-                    result.state = "unknown".into();
-                    result.message = "The desktop stopped monitoring. Refresh remote status before further updates.".into();
-                }
-                "waiting" => {
-                    result.state = "failed".into();
-                    result.message = "Preview interrupted. Preview again.".into();
-                }
-                "ready" if self.phase == "apply" => {
-                    result.state = "skipped".into();
-                    result.message = "Not started; rollout interrupted.".into();
-                }
-                _ => {}
+            if let Some((state, message)) =
+                crate::maintenance_state::after_interruption(&result.state, self.phase == "apply")
+            {
+                result.state = state.into();
+                result.message = if state == "unknown" {
+                    format!("{message} Refresh remote status before further updates.")
+                } else {
+                    message.into()
+                };
             }
         }
         self.phase = "finished".into();
@@ -1097,13 +1091,10 @@ fn invoke_script(
             }
         }
         if let Some(message) = value["msg"].as_str() {
-            return Err(message.chars().take(8000).collect());
+            return Err(crate::ansible::operator_diagnostic(message));
         }
     }
-    Err(automation::read_output(output)?
-        .chars()
-        .take(8000)
-        .collect())
+    Err(crate::ansible::operator_diagnostic(&automation::read_output(output)?))
 }
 
 #[cfg(test)]

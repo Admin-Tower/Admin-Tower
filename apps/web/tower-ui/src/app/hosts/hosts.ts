@@ -7,6 +7,7 @@ import { PortScans } from './port-scans.service';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Clipboard } from '@angular/cdk/clipboard';
 import { afterNextRender, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -16,7 +17,7 @@ import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltipModule } from '@angular/material
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { connectionKey, Host, HostsService, HostSystemInfo, IdentityOptions, InventoryImportRow, InventoryRestorePreview, Terminal } from './hosts.service';
 import { TriageViews } from './triage-views';
-import { downloadJson } from '../download-json';
+import { downloadBlob, downloadJson } from '../download-json';
 
 const SYSTEM_INSPECTION_LIMIT = 4;
 const INVENTORY_WINDOW = 40;
@@ -179,6 +180,16 @@ export class Hosts implements OnInit {
       this.pingError.set(error instanceof Error ? error.message : String(error));
     }
     if (this.pingRun()?.active) this.pingTimer = setTimeout(() => void this.refreshPing(), 1000);
+  }
+  readonly setupAnsible = signal('');
+  readonly setupBusy = signal(false);
+  async checkSetupAnsible() {
+    this.setupBusy.set(true);
+    try {
+      this.setupAnsible.set(await this.automation.availability());
+    } catch (error) {
+      this.setupAnsible.set(error instanceof Error ? error.message : String(error));
+    } finally { this.setupBusy.set(false); }
   }
   readonly selection = inject(InventorySelection);
   readonly runner = inject(AutomationRunner);
@@ -381,6 +392,7 @@ export class Hosts implements OnInit {
   readonly deleting = signal<Host | null>(null);
   readonly attentionOnly = signal(this.preferences.attentionOnly);
   private readonly healthClock = signal(Date.now());
+  readonly comparing = signal(false);
   readonly healthByHost = computed(() => new Map(this.hosts().map(host => {
     const info = this.systemInfo()[host.id];
     const health = info?.settings === connectionKey(host) ? info.health : undefined;
@@ -409,6 +421,39 @@ export class Hosts implements OnInit {
       return a.settings[key].localeCompare(b.settings[key], undefined, { numeric: true, sensitivity: 'base' });
     });
   });
+  readonly comparison = computed(() => this.selection.selectedHosts().map(host => this.observation(host)));
+
+  private observation(host: Host) {
+    const cached = this.systemInfo()[host.id];
+    const info = cached?.settings === connectionKey(host) ? cached : undefined;
+    const health = this.healthByHost().get(host.id);
+    return {
+      name: host.settings.name,
+      os: info?.name || null,
+      kernel: info?.kernel || null,
+      uptimeSeconds: info?.uptimeSeconds ?? null,
+      observedAt: info?.updatedAt ? new Date(info.updatedAt).toISOString() : null,
+      freshness: info ? this.observationStatus(info) : 'Unavailable',
+      health: health?.stale ? 'Stale' : health?.attention ? 'Needs attention' : !health || health.unknown ? 'Unavailable' : 'Healthy',
+      healthObservedAt: health?.health ? new Date(health.health.collectedAt * 1000).toISOString() : null,
+    };
+  }
+
+  exportHealth(format: 'json' | 'csv') {
+    const hosts = this.filtered().map(host => this.observation(host));
+    if (format === 'json') {
+      downloadJson('admin-tower-inventory-health.json', { schemaVersion: 1, exportedAt: new Date().toISOString(), hosts });
+      return;
+    }
+    const columns = ['name', 'os', 'kernel', 'uptimeSeconds', 'observedAt', 'freshness', 'health', 'healthObservedAt'] as const;
+    const quote = (value: string | number | null) => {
+      const field = String(value ?? '');
+      const safe = /^\s*[=+@-]|^[\t\r\n]/.test(field) ? "'" + field : field;
+      return '"' + safe.replace(/"/g, '""') + '"';
+    };
+    const rows = [columns.join(','), ...hosts.map(host => columns.map(column => quote(host[column])).join(','))];
+    downloadBlob('admin-tower-inventory-health.csv', new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
+  }
   readonly inventoryLastPage = computed(() => Math.max(0, Math.ceil(this.filtered().length / INVENTORY_WINDOW) - 1));
   readonly inventoryPageIndex = computed(() => Math.min(this.inventoryPage(), this.inventoryLastPage()));
   readonly inventoryFirst = computed(() => this.inventoryPageIndex() * INVENTORY_WINDOW);
@@ -495,6 +540,10 @@ export class Hosts implements OnInit {
         }
       });
     });
+    this.route.queryParamMap?.pipe(takeUntilDestroyed()).subscribe(params => {
+      this.groupId.set(params.get('group') ?? '');
+      this.overlapId.set(params.get('overlap') ?? '');
+    });
     this.destroyRef.onDestroy(() => { this.systemQueue = []; clearInterval(this.systemTimer); clearTimeout(this.pingTimer); ++this.pingRevision; });
   }
 
@@ -512,7 +561,7 @@ export class Hosts implements OnInit {
         const settings = connectionKey(host);
         const previous = current[host.id]?.settings === settings ? current[host.id] : undefined;
         return [host.id, { name: previous?.name ?? '', hostname: previous?.hostname ?? '', kernel: previous?.kernel ?? '',
-          updatedAt: previous?.updatedAt ?? 0, settings, health: previous?.health, kernelInventory: previous?.kernelInventory, pending: true, error: previous?.error ?? '' }];
+          uptimeSeconds: previous?.uptimeSeconds, updatedAt: previous?.updatedAt ?? 0, settings, health: previous?.health, kernelInventory: previous?.kernelInventory, pending: true, error: previous?.error ?? '' }];
       })),
     }));
     const ids = new Set(hosts.map(host => host.id));
@@ -567,10 +616,13 @@ export class Hosts implements OnInit {
       const value = (prefix: string) => system.output.split('\n').find(line => line.startsWith(prefix))?.slice(prefix.length).trim().replace(/^["']|["']$/g, '') ?? '';
       const name = value('PRETTY_NAME=') || [value('NAME='), value('VERSION_ID=')].filter(Boolean).join(' ');
       if (!name) throw new Error('The host did not report an OS name. Open Overview for details.');
+      const rawUptime = value('UptimeSeconds:');
+      const uptime = rawUptime ? Number(rawUptime) : NaN;
       this.healthClock.set(Date.now());
       this.systemInfo.update(info => ({ ...info, [host.id]: { ...pending, name,
         hostname: value('Hostname:') || pending.hostname, kernel: value('Kernel:') || pending.kernel,
-        updatedAt: Date.now(), health: overview.health, kernelInventory: overview.kernelInventory ?? pending.kernelInventory, pending: false, error: '' } }));
+        uptimeSeconds: Number.isFinite(uptime) && uptime >= 0 ? Math.floor(uptime) : undefined,
+        updatedAt: overview.collectedAt ? overview.collectedAt * 1000 : Date.now(), health: overview.health, kernelInventory: overview.kernelInventory ?? pending.kernelInventory, pending: false, error: '' } }));
     } catch (error) {
       if (current()) this.systemInfo.update(info => ({ ...info, [host.id]: {
         ...pending, pending: false,

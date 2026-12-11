@@ -13,6 +13,7 @@ emit system sh -c '
   cat /etc/os-release || exit 1
   printf "\nHostname: "; hostname
   printf "Kernel: "; uname -srmo
+  awk "{print \$1}" /proc/uptime | sed "s/^/UptimeSeconds: /"
 '
 for mount in / /var /boot; do
   emit "$mount" sh -c '

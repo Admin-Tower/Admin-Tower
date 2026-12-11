@@ -93,7 +93,9 @@ test('release upgrade requires recovery approval and restores progress after rel
   const start = page.getByRole('button', { name: 'Start upgrade to 26.04.1 LTS' });
   await expect(start).toBeDisabled();
   expect(await page.evaluate(() => sessionStorage.getItem('pilot-approval'))).toBeNull();
-  await page.getByRole('checkbox', { name: /recovery snapshot/ }).press('Space');
+  const recovery = page.getByRole('checkbox', { name: /recovery snapshot/ });
+  await recovery.check();
+  await expect(start).toBeEnabled();
   await start.press('Enter');
   await expect(page.getByRole('heading', { name: 'Alpha · Upgrading' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Alpha · Upgrading' })).toBeFocused();
@@ -108,46 +110,55 @@ test('release upgrade requires recovery approval and restores progress after rel
   await expect(page.getByLabel('Upgrade logs')).toContainText('Checking startup');
 });
 
-test('an interrupted upgrade retains its last step and requires explicit recovery verification', async ({ page }) => {
-  await page.addInitScript(() => {
-    const host = { id: 'alpha', settings: { name: 'Alpha' } };
-    const job = {
-      id: 'pilot', host, current: 'Ubuntu 24.04.5 LTS', target: '26.04.1 LTS',
-      state: 'rebooting', connectionLost: true, lastConfirmedStep: 'reboot',
-      lastResponseAt: 1797000000, message: 'Waiting for the new boot.', logs: '',
-    };
-    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
-      invoke: async (command: string, args: unknown) => {
-        switch (command) {
-          case 'list_hosts': return [host];
-          case 'list_host_groups': return [];
-          case 'latest_release_upgrade':
-          case 'refresh_release_upgrade': return job;
-          case 'recover_release_upgrade':
-            sessionStorage.setItem('pilot-recovery', JSON.stringify(args));
-            return { ...job, connectionLost: false, state: 'restored', lastConfirmedStep: 'restored',
-              message: 'Ubuntu 24.04.5 LTS verified. The interrupted upgrade is closed.' };
-          default: throw new Error('Unexpected command ' + command);
-        }
-      },
-    } });
+test.describe('Narrow high-DPI recovery', () => {
+  test.use({ viewport: { width: 540, height: 820 }, deviceScaleFactor: 2 });
+
+  test('an interrupted upgrade retains its last step and requires explicit recovery verification', async ({ page }) => {
+    await page.addInitScript(() => {
+      const host = { id: 'alpha', settings: { name: 'Alpha', address: 'alpha.example.com', username: 'admin',
+        port: 22, authentication: { kind: 'keyFile', filename: 'fixture' } } };
+      const job = {
+        id: 'pilot', host, current: 'Ubuntu 24.04.5 LTS', target: '26.04.1 LTS',
+        state: 'rebooting', connectionLost: true, lastConfirmedStep: 'reboot',
+        lastResponseAt: 1797000000, message: 'Waiting for the new boot.', logs: '',
+      };
+      Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
+        invoke: async (command: string, args: unknown) => {
+          switch (command) {
+            case 'list_hosts': return [host];
+            case 'list_host_groups': return [];
+            case 'latest_release_upgrade':
+            case 'refresh_release_upgrade': return job;
+            case 'recover_release_upgrade':
+              sessionStorage.setItem('pilot-recovery', JSON.stringify(args));
+              return { ...job, connectionLost: false, state: 'restored', lastConfirmedStep: 'restored',
+                message: 'Ubuntu 24.04.5 LTS verified. The interrupted upgrade is closed.' };
+            default: throw new Error('Unexpected command ' + command);
+          }
+        },
+      } });
+    });
+    await page.goto('/hosts');
+    await expect(page.getByRole('heading', { name: 'Hosts', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.goto('/automation/upgrade-readiness?host=alpha');
+    await expect(page.getByRole('heading', { name: 'Alpha · Host response unavailable' })).toBeVisible();
+    await expect(page.getByText('Reboot requested', { exact: true })).toBeVisible();
+    await expect(page.getByText('Last host response', { exact: true })).toBeVisible();
+    const recover = page.getByRole('button', { name: 'Verify restored host' });
+    await recover.press('Enter');
+    await expect(page.locator('#release-recovery-prompt')).toBeFocused();
+    expect(await page.evaluate(() => sessionStorage.getItem('pilot-recovery'))).toBeNull();
+    await page.getByRole('button', { name: 'Cancel recovery review' }).press('Enter');
+    await expect(recover).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Verify and close upgrade' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Alpha · Recovery verified' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Alpha · Recovery verified' })).toBeFocused();
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('pilot-recovery') ?? '{}')))
+      .toEqual({ runId: 'pilot' });
   });
-  await page.goto('/automation/upgrade-readiness?host=alpha');
-  await expect(page.getByRole('heading', { name: 'Alpha · Host response unavailable' })).toBeVisible();
-  await expect(page.getByText('Reboot requested', { exact: true })).toBeVisible();
-  await expect(page.getByText('Last host response', { exact: true })).toBeVisible();
-  const recover = page.getByRole('button', { name: 'Verify restored host' });
-  await recover.press('Enter');
-  await expect(page.locator('#release-recovery-prompt')).toBeFocused();
-  expect(await page.evaluate(() => sessionStorage.getItem('pilot-recovery'))).toBeNull();
-  await page.getByRole('button', { name: 'Cancel recovery review' }).press('Enter');
-  await expect(recover).toBeFocused();
-  await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Verify and close upgrade' }).press('Enter');
-  await expect(page.getByRole('heading', { name: 'Alpha · Recovery verified' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Alpha · Recovery verified' })).toBeFocused();
-  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('pilot-recovery') ?? '{}')))
-    .toEqual({ runId: 'pilot' });
 });
 
 test('desktop package workflow requires review and preserves results across navigation', async ({ page }, testInfo) => {

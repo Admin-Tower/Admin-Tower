@@ -1,3 +1,4 @@
+import { MAINTENANCE_ACTIONS, MaintenanceEntry } from '../automation/maintenance-entry';
 import { afterNextRender, Component, HostListener, DestroyRef, Injector, computed, effect, inject, signal } from '@angular/core';
 import { DOCUMENT, DatePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -14,12 +15,6 @@ import { listenerEvidence } from './firewall/firewall-data';
 import { AutomationRunner } from '../automation/automation-runner.service';
 import { QuickReboot } from '../automation/reboot/quick-reboot.service';
 
-interface MaintenanceEntry {
-  id: string;
-  action: 'packages' | 'reboot' | 'release-upgrade' | 'ping' | 'hostname';
-  state: string;
-  archivedAt: number | null;
-}
 interface DiskUsage {
   entries: { name: string; bytes: number }[];
   partial: boolean;
@@ -68,7 +63,12 @@ export class HostDetail {
   readonly journal = signal<{ unit: string; loading: boolean; data?: HostSection; error?: string } | null>(null);
   readonly journalFilter = signal({ unit: '', minutes: 60, priority: null as number | null, text: '' });
   readonly diskUsage = signal<{ mount: string; requestId?: string; result?: DiskUsage; error?: string } | null>(null);
-  readonly maintenanceActions = { packages: 'Package updates', reboot: 'Reboot', 'release-upgrade': 'Release upgrade', ping: 'Ping', hostname: 'Hostname change' };
+  readonly maintenanceActions = MAINTENANCE_ACTIONS;
+  readonly maintenanceRun = signal<string | null>(null);
+  readonly displayedMaintenance = computed(() => {
+    const run = this.maintenanceRun();
+    return run ? this.maintenance().filter(entry => entry.id === run) : this.maintenance();
+  });
   readonly maintenanceRoutes = { packages: '/automation/packages', reboot: '/automation/reboot',
     'release-upgrade': '/automation/upgrade-readiness', ping: '/automation/ping', hostname: null };
   readonly maintenanceStates: Record<string, string> = {
@@ -169,6 +169,7 @@ export class HostDetail {
     this.destroyRef.onDestroy(() => { ++this.generation; clearTimeout(this.timer); clearTimeout(this.refreshTimer); this.cancelDiskUsage(); });
     effect(() => { const tab = this.tab(); this.visited.update(tabs => tabs.has(tab) ? tabs : new Set([...tabs, tab])); });
     this.route.queryParamMap?.pipe(takeUntilDestroyed()).subscribe(params => {
+      this.maintenanceRun.set(params.get('run'));
       const tab = params.get('tab');
       this.tab.set(this.tabs.some(t => t.id === tab) ? tab! : 'system');
     });

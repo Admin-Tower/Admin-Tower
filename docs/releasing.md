@@ -121,3 +121,28 @@ The desktop keeps up to 4 KiB of release upgrade progress in its private
 journal. It records fixed event descriptions such as downloading,
 configuring, and rebooting. The live view displays the remote installer output
 while the desktop can reach the guest.
+
+## Linux installer architecture and provenance
+
+The workspace workflow builds native Debian installers for amd64 and arm64.
+Download the artifact for your architecture from a successful workflow run.
+Each build checks the Debian architecture field and runs the installer under
+Xvfb in a matching Ubuntu container. The Chromium suite runs on amd64.
+See the [GitHub-hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+
+The signing job publishes Sigstore build provenance for each installer.
+Verify the downloaded package before running the installer. Use the expected
+source commit and source ref for the release or pilot you selected.
+
+```bash
+sha256sum --check SHA256SUMS
+gh attestation verify ./admin-tower_0.0.0_amd64.deb \
+  --repo Admin-Tower/Admin-Tower \
+  --signer-workflow Admin-Tower/Admin-Tower/.github/workflows/validate.yml \
+  --source-digest EXPECTED_SOURCE_COMMIT --source-ref refs/heads/dev
+```
+
+Substitute the downloaded filename and the source commit from the associated
+GitHub release or workflow run. The workflow verifies each original installer
+and requires verification to fail for a copy with changed bytes. The earlier
+pilot predates this signing workflow. See [GitHub's artifact attestation guide](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).

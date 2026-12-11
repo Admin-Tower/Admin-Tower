@@ -20,6 +20,10 @@ mod ansible;
 mod maintenance_health;
 #[cfg(target_os = "linux")]
 mod maintenance_history;
+#[cfg(all(test, target_os = "linux"))]
+mod ipc_compatibility;
+#[cfg(target_os = "linux")]
+mod maintenance_state;
 #[cfg(target_os = "linux")]
 mod maintenance_window;
 #[cfg(target_os = "linux")]
@@ -72,6 +76,9 @@ pub fn run() {
         commands::refresh_release_upgrade,
         commands::recover_release_upgrade,
         commands::maintenance_history,
+        commands::search_maintenance_history,
+        commands::notify_maintenance,
+        commands::observe_release_upgrade,
         commands::preview_packages,
         commands::latest_packages,
         commands::apply_packages,

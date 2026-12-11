@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run inside a disposable Ubuntu amd64 environment. This installs the package.
+# Run inside a disposable Ubuntu environment matching the package architecture. This installs the package.
 set -euo pipefail
 
 if [[ $# != 1 || ! -f $1 || $EUID != 0 ]]; then
@@ -88,6 +88,12 @@ with subprocess.Popen(['WebKitWebDriver', '--host=127.0.0.1', '--port=4444']) as
         try:
             wait_for(lambda: root.is_dir())
             assert root.stat().st_mode & 0o777 == 0o700
+            wait_for(lambda: 'Set up your first host' in
+                     script(sid, 'return document.body?.innerText || "";'))
+            assert script(sid, '''
+                return [...document.querySelectorAll('a')].some(link =>
+                    link.href.endsWith('/docs/first-host.md'));
+            ''')
         finally:
             api('DELETE', f'/session/{sid}')
 

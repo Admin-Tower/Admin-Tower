@@ -10,7 +10,13 @@
             <a mat-list-item routerLink="/groups" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="compact() && drawer.close()">Groups</a>
             <a mat-list-item routerLink="/automation" routerLinkActive="active" ariaCurrentWhenActive="page" (click)="compact() && drawer.close()">Automation</a>
         </mat-nav-list>
-        <div class="nav-footer"><strong>SSH administration</strong><span>Local identities · Verified host trust</span></div>
+        <div class="nav-footer">
+            @if (desktop) {
+                <label><input type="checkbox" [checked]="notifications.enabled()" (change)="notifications.toggle()" /> Maintenance notifications</label>
+                @if (notifications.warning()) { <span role="status">{{ notifications.warning() }}</span> }
+            }
+            <strong>SSH administration</strong><span>Local identities · Verified host trust</span>
+        </div>
         <mat-divider class="absolute inset-y-0 end-0 pointer-events-none" [vertical]="true"></mat-divider>
     </mat-sidenav>
     <mat-sidenav-content>
@@ -28,10 +34,35 @@
                 </mat-icon>
             </button>
             <span class="workspace-label">Infrastructure workspace</span>
-            <span class="workspace-hint">Admin Tower</span>
+            <button type="button" class="workspace-search" matButton aria-keyshortcuts="Control+k Meta+k"
+                    (click)="openSearch()">Search</button>
         </mat-toolbar>
         <main id="workspace-content">
             <ng-content></ng-content>
         </main>
     </mat-sidenav-content>
 </mat-sidenav-container>
+
+<dialog #palette tabindex="-1" aria-labelledby="workspace-search-title" (close)="closeSearch()" (cancel)="cancelSearch($event)">
+    <header>
+        <h2 id="workspace-search-title">Search workspace</h2>
+        <button type="button" matButton (click)="palette.close()">Close</button>
+    </header>
+    <input #search aria-label="Search hosts, groups, tasks and runs" type="search" autocapitalize="off"
+           placeholder="Hosts, groups, tasks and runs" (input)="updateQuery($event)" (keydown)="moveSearchFocus($event)" />
+    @if (pending()) { <p role="status">Loading inventory and runs…</p> }
+    @if (warning()) { <p role="status">Some records are unavailable.</p> }
+    <ul class="search-results">
+        @for (result of results(); track result.id) {
+            <li>
+                <button type="button" class="search-result" (click)="openResult(result)" (keydown)="moveSearchFocus($event)">
+                    <small>{{ result.type }}</small>
+                    <strong>{{ result.label }}</strong>
+                    @if (result.detail) { <span>{{ result.detail }}</span> }
+                </button>
+            </li>
+        } @empty {
+            @if (!pending()) { <li>No matching records.</li> }
+        }
+    </ul>
+</dialog>

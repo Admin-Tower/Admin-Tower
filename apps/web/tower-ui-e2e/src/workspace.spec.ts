@@ -50,3 +50,53 @@ test('keeps context, reviews row actions in place and switches hosts directly', 
   await page.screenshot({ path: testInfo.outputPath('services-workspace-narrow.png') });
   expect(errors).toEqual([]);
 });
+
+test('searches typed workspace records with the keyboard and opens the exact run', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    const host = { id: 'alpha', settings: { name: 'Alpha', address: 'alpha.example.com', username: 'admin', port: 22,
+      authentication: { kind: 'agent', fingerprint: 'SHA256:fixture' } } };
+    const release = { id: 'example-upgrade', action: 'release-upgrade', state: 'restored', archivedAt: 1 };
+    const reboot = { id: 'example-reboot', action: 'reboot', state: 'successful', archivedAt: 2 };
+    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string) => {
+      if (/^(apply_|start_)/.test(command)) sessionStorage.setItem('dispatchedWorkspaceAction', command);
+      if (command === 'list_hosts') return [host];
+      if (command === 'list_host_groups') return [{ id: 'linux', name: 'Linux', memberIds: ['alpha'] }];
+      if (command === 'search_maintenance_history') return { alpha: [release, reboot] };
+      if (command === 'maintenance_history') return [release, reboot];
+      if (command === 'inspect_host' || command === 'host_system_info') return {
+        collectedAt: 2, supported: true, elevated: false, sections: [
+          { id: 'system', status: 'ok', truncated: false, output: 'PRETTY_NAME="Debian GNU/Linux"' },
+        ],
+      };
+      return [];
+    } } });
+  });
+  await page.goto('/hosts');
+  const opener = page.getByRole('button', { name: 'Search', exact: true });
+  await opener.focus();
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Search workspace' });
+  const input = palette.getByRole('searchbox');
+  await expect(input).toBeFocused();
+  await expect(palette.getByRole('button', { name: /Group Linux/ })).toBeVisible();
+  await input.pressSequentially('group linux');
+  await expect(palette.getByRole('button', { name: /Task Ping/ })).toHaveCount(0);
+  await expect(palette.getByRole('button', { name: /Group Linux/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await expect(palette.getByRole('button', { name: /Group Linux/ })).toBeVisible();
+  await input.pressSequentially('run example-upgrade');
+  const match = palette.getByRole('button', { name: /Run Release upgrade Alpha/ });
+  await expect(match).toBeVisible();
+  await input.press('ArrowDown');
+  await expect(match).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/hosts\/alpha\?run=example-upgrade$/);
+  await expect(page.getByText('Run example-upgrade')).toBeVisible();
+  await expect(page.getByText('Run example-reboot')).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('dispatchedWorkspaceAction'))).toBeNull();
+  expect(errors).toEqual([]);
+});

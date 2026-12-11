@@ -49,6 +49,54 @@ fn transient_transport(error: &str) -> bool {
     .any(|reason| message.contains(reason))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransportFailure {
+    Trust,
+    Authentication,
+    Timeout,
+    Other,
+}
+
+pub(crate) fn classify_transport(detail: &str) -> TransportFailure {
+    if crate::ssh::trust_guidance(detail).is_some() {
+        return TransportFailure::Trust;
+    }
+    let diagnostic = detail.to_ascii_lowercase();
+    if [
+        "permission denied (",
+        "authentication failed",
+        "no supported authentication methods",
+        "too many authentication failures",
+    ]
+    .iter()
+    .any(|marker| diagnostic.contains(marker))
+    {
+        TransportFailure::Authentication
+    } else if diagnostic.contains("timed out") {
+        TransportFailure::Timeout
+    } else {
+        TransportFailure::Other
+    }
+}
+
+pub(crate) fn operator_diagnostic(detail: &str) -> String {
+    let guidance = match classify_transport(detail) {
+        TransportFailure::Trust => crate::ssh::trust_guidance(detail),
+        TransportFailure::Authentication => Some("SSH authentication was rejected. Check the saved username, key or agent identity."),
+        TransportFailure::Timeout => Some("The transport timed out. Check connectivity and refresh the host status before retrying."),
+        TransportFailure::Other => None,
+    };
+    guidance
+        .map_or_else(
+            || detail.to_owned(),
+            |message| format!("{message}\n{detail}"),
+        )
+        .trim()
+        .chars()
+        .take(8000)
+        .collect()
+}
+
 pub(crate) fn invoke(
     root: &Path,
     variables: Value,
@@ -149,13 +197,7 @@ pub(crate) fn invoke_cancellable(
             .unwrap_or("Ansible operation could not be verified. Refresh the host.");
         let stderr = value["stderr"].as_str().unwrap_or_default();
         let detail = format!("{message}\n{stderr}");
-        let guidance = crate::ssh::trust_guidance(&detail);
-        return Err(guidance
-            .map_or(detail.clone(), |guidance| format!("{guidance}\n{detail}"))
-            .trim()
-            .chars()
-            .take(8000)
-            .collect());
+        return Err(operator_diagnostic(&detail));
     }
     Ok(value)
 }
@@ -163,6 +205,22 @@ pub(crate) fn invoke_cancellable(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_trust_authentication_timeout_and_remote_permissions() {
+        for (detail, category) in [
+            ("Host key verification failed.", TransportFailure::Trust),
+            (
+                "operator@server: Permission denied (publickey).",
+                TransportFailure::Authentication,
+            ),
+            ("SSH connection timed out", TransportFailure::Timeout),
+            ("mkdir: Permission denied", TransportFailure::Other),
+        ] {
+            assert!(classify_transport(detail) == category, "{detail}");
+            assert!(operator_diagnostic(detail).ends_with(detail));
+        }
+    }
 
     #[test]
     fn retries_only_transient_pre_dispatch_probes_once() {

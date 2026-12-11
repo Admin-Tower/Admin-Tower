@@ -183,6 +183,12 @@
       }
       <div class="inventory-summary"><span>{{ filtered().length }} of {{ hosts().length }} hosts</span><label>Sort by <select [value]="sort()" (change)="sort.set($any($event.target).value)"><option value="name">Name</option><option value="address">Address</option><option value="username">SSH user</option></select></label>@if (search()) { <button matButton (click)="search.set('')">Clear search</button> }</div>
       <details class="my-3">
+        <summary>Export filtered health report</summary>
+        <p>Exports {{ filtered().length }} matching hosts with their latest system and health observations.</p>
+        <button matButton type="button" (click)="exportHealth('json')">Download health JSON</button>
+        <button matButton type="button" (click)="exportHealth('csv')">Download health CSV</button>
+      </details>
+      <details class="my-3">
         <summary>Saved inventory views</summary>
         <div class="mt-2 flex flex-wrap items-end gap-3">
           <label>View <select [value]="currentTriageView()" (change)="applyTriageView($any($event.target).value)">
@@ -196,7 +202,21 @@
         @if (triageViewError()) { <p role="alert">{{ triageViewError() }}</p> }
       </details>
       @if (!terminals().length) { <p class="hint">Install GNOME Terminal, Konsole, or xterm to open SSH connections.</p> }
-      @if (!hosts().length) { <div class="notice"><h2>No hosts yet</h2><p>Add a host and choose its SSH identity to get started.</p></div> }
+      @if (!hosts().length) {
+        <section class="notice" aria-labelledby="first-host-setup">
+          <h2 id="first-host-setup">Set up your first host</h2>
+          <ol class="mt-2 grid list-decimal gap-2 pl-5">
+            <li>Install OpenSSH and Ansible on this workstation. Install Python 3 on the server for Ansible Ping.</li>
+            <li>Get the server’s SSH host-key fingerprint from its console or administrator. Verify it and establish trust in your OpenSSH terminal.</li>
+            <li>Add the host with its SSH user, port, and local identity. Run <strong>Quick Ping</strong> on the saved host to verify SSH and Python.</li>
+          </ol>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button type="button" matButton (click)="checkSetupAnsible()" [disabled]="setupBusy()">Check Ansible</button>
+            <a matButton href="https://github.com/Admin-Tower/Admin-Tower/blob/dev/docs/first-host.md" target="_blank" rel="noopener noreferrer">First host setup guide</a>
+          </div>
+          @if (setupAnsible()) { <p role="status">{{ setupAnsible() }}</p> }
+        </section>
+      }
       @else if (!filtered().length) { <div class="notice"><h2>No matching hosts</h2><p>Try changing the active filters.</p><button matButton (click)="search.set(''); chooseGroup(''); attentionOnly.set(false)">Show all hosts</button></div> }
       @if (runner.error()) { <p role="alert" class="error">{{ runner.error() }}</p> }
       @if (selection.groupIds().length && !groupEditing()) { <p class="text-sm text-[var(--tower-muted)]">{{ selection.groupIds().length }} groups also selected · {{ selection.selectedHosts().length }} unique hosts in total. <a routerLink="/groups">Manage selected groups</a></p> }
@@ -208,6 +228,9 @@
             @if (!groupEditing()) {
               <button matButton="filled" (click)="runner.runPing()" [disabled]="!runner.canRun()">▶ {{ runner.pending() ? 'Starting…' : 'Run Ping' }}</button>
               <a matButton routerLink="/automation">Automation</a>
+              @if (selection.selectedHosts().length >= 2) {
+                <button matButton type="button" [attr.aria-expanded]="comparing()" (click)="comparing.set(!comparing())">Compare selected</button>
+              }
               @if (selectedHostIds().length) { <button matButton (click)="editGroup()" [disabled]="busy()">Save as group</button> }
             }
             <button matButton (click)="clearRows()" [disabled]="busy()">Clear selection</button>
@@ -218,6 +241,24 @@
         <button matButton [attr.aria-pressed]="layout() === 'list'" (click)="layout.set('list')"><ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01'}" />List</button>
       </div>
       </div>
+      @if (comparing() && comparison().length >= 2) {
+        <div class="my-3 overflow-x-auto" tabindex="0" role="region" aria-label="Host comparison">
+          <table class="w-full border-separate border-spacing-2 text-left text-sm">
+            <caption class="text-left font-semibold">Selected hosts comparison</caption>
+            <thead><tr><th scope="col">Host</th><th scope="col">OS</th><th scope="col">Kernel</th><th scope="col">Uptime</th><th scope="col">System observed</th><th scope="col">Health</th><th scope="col">Health observed</th></tr></thead>
+            <tbody>
+              @for (host of comparison(); track $index) {
+                <tr>
+                  <th scope="row">{{ host.name }}</th><td>{{ host.os ?? 'Unavailable' }}</td><td>{{ host.kernel ?? 'Unavailable' }}</td>
+                  <td>{{ host.uptimeSeconds === null ? 'Unavailable' : host.uptimeSeconds + ' s' }}</td>
+                  <td>{{ host.freshness }} @if (host.observedAt) { · {{ host.observedAt | date:'medium' }} }</td>
+                  <td>{{ host.health }}</td><td>{{ (host.healthObservedAt | date:'medium') ?? 'Unavailable' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
       <ul class="host-list" [class.card-view]="layout() === 'cards'" aria-label="Saved hosts" tabindex="-1"
         (keydown.pageup)="$event.preventDefault(); moveInventoryPage(-1)"
         (keydown.pagedown)="$event.preventDefault(); moveInventoryPage(1)">

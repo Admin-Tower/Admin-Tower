@@ -49,17 +49,20 @@
       <nav aria-label="Host information" class="tabs">@for (item of tabs; track item.id; let index = $index) { <button matButton [attr.aria-current]="tab() === item.id ? 'page' : null" [attr.aria-keyshortcuts]="'Alt+' + (index + 1)" [title]="item.label + ' · Alt+' + (index + 1)" (click)="selectTab(item.id)">{{ item.label }}</button> }</nav>
     </div>
     @for (id of tab() === 'system' ? [selected.id] : []; track id) {
-      <details class="section-details" (toggle)="$any($event.target).open && loadMaintenance(id)">
+      <details class="section-details" [open]="!!maintenanceRun()" (toggle)="$any($event.target).open && loadMaintenance(id)">
         <summary>Host operations timeline</summary>
+        @if (maintenanceRun()) {
+          <a [routerLink]="['/hosts', id]">Show all host operations</a>
+        }
         @if (maintenanceLoading()) {
           <p role="status">Loading maintenance history…</p>
         } @else if (maintenanceError()) {
           <p role="alert">{{ maintenanceError() }}</p>
-        } @else if (!maintenance().length) {
-          <p>No maintenance history for this host.</p>
+        } @else if (!displayedMaintenance().length) {
+          <p>{{ maintenanceRun() ? 'This run is unavailable for this host.' : 'No maintenance history for this host.' }}</p>
         } @else {
           <ul class="grid gap-2 pl-4">
-            @for (entry of maintenance(); track entry.action + entry.id) {
+            @for (entry of displayedMaintenance(); track entry.action + entry.id) {
               <li>
                 @if (maintenanceRoutes[entry.action]; as route) {
                   <a [routerLink]="route" [queryParams]="{host: id}">{{ maintenanceActions[entry.action] }}</a>

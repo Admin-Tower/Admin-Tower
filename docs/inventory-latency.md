@@ -32,3 +32,33 @@ conditions measured 1,720 ms to the first row and 2,764 ms for all simulated
 initial probes at 200 hosts. Refresh took 1,172 ms and quick Ping feedback
 took 296 ms. The follow-up also verified that keyboard page navigation
 can reach and select the 200th host.
+
+## CI regression thresholds
+
+The hosted amd64 Ubuntu 24.04 job runs the Chromium inventory fixture with one
+Playwright worker and `AT_INVENTORY_PERF_GATE=1`. Its deterministic mock
+uses 10, 50 and 200 hosts, a 10 ms reply delay for inventory probes and 20 ms for
+Quick Ping. The limits are 4 seconds for a visible first row, 12 seconds for
+all facts or a complete refresh, and 2.5 seconds for visible Quick Ping
+completion. The E2E output records measured times per fleet size. Run the same
+test with the environment flag enabled to enforce the thresholds locally.
+
+## Background refresh profile
+
+Set `AT_INVENTORY_REFRESH_PROFILE=1` and run the Chromium
+`inventory-refresh-profile.spec.ts` fixture. It samples Chromium DevTools
+metrics after the initial facts load and after the next background refresh
+(60-second staleness threshold, checked every 15 seconds). Measurements below
+use Linux x86-64, eight available logical CPUs and Chromium with three workers.
+
+| Hosts | Sample seconds | Renderer task CPU, ms | JS heap at end, MiB | Background IPC requests | Fixture response bytes | Browser network bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 74.1 | 203 | 10.52 | 10 | 1,169 | 0 |
+| 50 | 72.9 | 678 | 15.25 | 50 | 5,844 | 0 |
+| 200 | 73.8 | 675 | 16.07 | 200 | 23,373 | 0 |
+
+Renderer CPU is the change in Chromium TaskDuration. The heap column measures
+JavaScript memory inside the renderer. The fixture emulates native IPC on
+loopback and counts payload bytes separately from browser network traffic.
+These measurements describe the visible inventory scheduler. To measure
+native process RSS or SSH transport bytes, run a separate VM network capture.

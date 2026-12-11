@@ -11,6 +11,16 @@ mat-nav-list a.active { background: #29405f; --mat-list-list-item-label-text-col
 mat-sidenav-content { background: var(--tower-canvas); }
 mat-sidenav-content > .mat-toolbar { position: sticky; top: 0; height: 52px; z-index: 20; background: #fff; color: #344762; border-bottom: 1px solid var(--tower-border); gap: 12px; }
 .workspace-label { font-size: 13px; font-weight: 600; }
-.workspace-hint { margin-left: auto; font-size: 12px; color: var(--tower-muted); }
+.workspace-search { margin-left: auto; }
 main { padding: 24px; }
-@media (max-width: 760px) { main { padding: 12px; } .workspace-hint { display: none; } }
+@media (max-width: 760px) { main { padding: 12px; } }
+
+dialog { margin: auto; width: min(36rem, calc(100vw - 24px)); max-height: 85dvh; padding: 16px; border: 1px solid var(--tower-border); border-radius: 12px; background: #fff; color: #142238; }
+dialog::backdrop { background: rgb(20 34 56 / 48%); }
+dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+dialog h2 { margin: 0; font-size: 1.15rem; }
+dialog input { width: 100%; margin-top: 8px; padding: 9px; border: 1px solid var(--tower-border); border-radius: 6px; }
+.search-results { list-style: none; margin: 10px 0 0; padding: 0; }
+.search-result { width: 100%; display: grid; grid-template-columns: 3rem 1fr; gap: 2px 6px; padding: 8px; text-align: left; border-radius: 6px; overflow-wrap: anywhere; }
+.search-result span { grid-column: 2; font-size: .85rem; }
+.search-result:hover, .search-result:focus-visible { background: #eaf2ff; }

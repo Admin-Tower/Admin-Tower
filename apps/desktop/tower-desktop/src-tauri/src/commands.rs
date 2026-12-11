@@ -22,6 +22,56 @@ pub struct Backend {
 }
 
 #[tauri::command]
+pub(crate) async fn notify_maintenance(
+    window: tauri::Window,
+    action: String,
+    outcome: String,
+) -> Result<bool> {
+    let title = match action.as_str() {
+        "packages" => "Package maintenance",
+        "reboot" => "Reboot",
+        "release-upgrade" => "Release upgrade",
+        _ => return Err("Invalid maintenance notification action.".into()),
+    };
+    let body = match outcome.as_str() {
+        "completed" => "Maintenance completed.",
+        "blocked" => "Maintenance needs attention.",
+        "unresolved" => "The maintenance outcome is unconfirmed.",
+        _ => return Err("Invalid maintenance notification outcome.".into()),
+    };
+    let selected = tauri::async_runtime::spawn_blocking(move || -> std::result::Result<bool, &'static str> {
+        let output = std::process::Command::new("/usr/bin/timeout")
+            .args([
+                "30s",
+                "/usr/bin/notify-send",
+                "--app-name=Admin Tower",
+                "--expire-time=20000",
+                "--action=review=Open run",
+                title,
+                body,
+            ])
+            .output()
+            .map_err(|_| "Desktop notifications are unavailable.")?;
+        if output.status.code() == Some(124) {
+            return Ok(false);
+        }
+        if !output.status.success() {
+            return Err("Desktop notifications require notify-send with action support.");
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim() == "review")
+    })
+    .await
+    .map_err(|_| "Desktop notifications are unavailable.")?
+    .map_err(str::to_owned)?;
+    if selected {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    Ok(selected)
+}
+
+#[tauri::command]
 pub async fn start_release_upgrade(
     state: State<'_, Arc<Backend>>,
     host_id: String,
@@ -66,58 +116,79 @@ pub(crate) async fn maintenance_history(
     host_id: String,
 ) -> Result<Vec<crate::maintenance_history::Entry>> {
     blocking(state.inner().clone(), move |backend| {
-        use crate::maintenance_history::{self, Entry};
-        let directory = &backend.store.directory;
-        let mut history = Vec::new();
-        let packages = backend.packages.latest(&backend.store)?;
-        let reboot = backend.reboots.latest(&backend.store)?;
-        let upgrade = crate::release_upgrades::latest(&backend.store)?;
-        if let Some(run) = packages {
-            history.extend(
-                run.results
-                    .into_iter()
-                    .filter(|result| result.host.id == host_id)
-                    .map(|result| Entry {
-                        id: run.id.clone(),
-                        action: "packages",
-                        state: result.state,
-                        archived_at: result.plan.map(|plan| plan.created_at),
-                    }),
-            );
-        }
-        if let Some(run) = reboot {
-            history.extend(
-                run.results
-                    .into_iter()
-                    .filter(|result| result.host.id == host_id)
-                    .map(|result| Entry {
-                        id: run.id.clone(),
-                        action: "reboot",
-                        state: result.state,
-                        archived_at: result.plan.map(|plan| plan.created_at),
-                    }),
-            );
-        }
-        history.extend(upgrade.and_then(|run| run.history_entry(&host_id)));
-        let mut archived = Vec::new();
-        for action in ["packages", "reboot", "release-upgrade", "ping", "hostname"] {
-            archived.extend(maintenance_history::for_host(directory, &host_id, action)?);
-        }
-        archived.retain(|entry| {
-            !history
-                .iter()
-                .any(|current| current.action == entry.action && current.id == entry.id)
-        });
-        history.extend(archived);
-        history.sort_by_key(|entry| {
-            (
-                entry.archived_at.is_some(),
-                std::cmp::Reverse(entry.archived_at),
-            )
-        });
-        Ok(history)
+        let mut history = maintenance_index(backend, [host_id.clone()])?;
+        Ok(history.remove(&host_id).unwrap_or_default())
     })
     .await
+}
+
+#[tauri::command]
+pub(crate) async fn search_maintenance_history(
+    state: State<'_, Arc<Backend>>,
+) -> Result<HashMap<String, Vec<crate::maintenance_history::Entry>>> {
+    blocking(state.inner().clone(), |backend| {
+        maintenance_index(backend, backend.store.list()?.into_iter().map(|host| host.id))
+    })
+    .await
+}
+
+fn maintenance_index(
+    backend: &Backend,
+    host_ids: impl IntoIterator<Item = String>,
+) -> Result<HashMap<String, Vec<crate::maintenance_history::Entry>>> {
+    use crate::maintenance_history::{self, Entry};
+    let mut history: HashMap<String, Vec<Entry>> =
+        host_ids.into_iter().map(|id| (id, Vec::new())).collect();
+    if let Some(run) = backend.packages.latest(&backend.store)? {
+        for result in run.results {
+            if let Some(entries) = history.get_mut(&result.host.id) {
+                entries.push(Entry {
+                    id: run.id.clone(),
+                    action: "packages",
+                    state: result.state,
+                    archived_at: result.plan.map(|plan| plan.created_at),
+                });
+            }
+        }
+    }
+    if let Some(run) = backend.reboots.latest(&backend.store)? {
+        for result in run.results {
+            if let Some(entries) = history.get_mut(&result.host.id) {
+                entries.push(Entry {
+                    id: run.id.clone(),
+                    action: "reboot",
+                    state: result.state,
+                    archived_at: result.plan.map(|plan| plan.created_at),
+                });
+            }
+        }
+    }
+    let upgrade = crate::release_upgrades::latest(&backend.store)?;
+    for (host_id, entries) in &mut history {
+        entries.extend(upgrade.as_ref().and_then(|run| run.history_entry(host_id)));
+        for action in ["packages", "reboot", "release-upgrade", "ping", "hostname"] {
+            let archived = maintenance_history::for_host(&backend.store.directory, host_id, action)?;
+            let previous: Vec<_> = archived
+                .into_iter()
+                .filter(|entry| !entries.iter().any(|current| current.action == entry.action && current.id == entry.id))
+                .collect();
+            entries.extend(previous);
+        }
+        entries.sort_by_key(|entry| (entry.archived_at.is_some(), std::cmp::Reverse(entry.archived_at)));
+    }
+    Ok(history)
+}
+
+#[tauri::command]
+pub(crate) async fn observe_release_upgrade(
+    state: State<'_, Arc<Backend>>,
+) -> Result<Option<crate::release_upgrades::Run>> {
+    let backend = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::release_upgrades::observe(&backend.store, &backend.environment, false)
+    })
+    .await
+    .map_err(|_| "Upgrade status is unconfirmed.".to_owned())?
 }
 
 #[tauri::command]
@@ -314,7 +385,9 @@ mod tests {
                 latest_packages,
                 latest_reboots,
                 latest_port_scan,
-                list_port_scans
+                list_port_scans,
+                search_maintenance_history,
+                export_inventory_metadata
             ])
             .build(tauri::generate_context!())
             .unwrap();
@@ -349,6 +422,8 @@ mod tests {
             "latest_reboots",
             "latest_port_scan",
             "list_port_scans",
+            "search_maintenance_history",
+            "export_inventory_metadata",
         ] {
             assert!(get_ipc_response(&main, request(local, cmd)).is_ok());
             assert!(get_ipc_response(&other, request(local, cmd)).is_err());

@@ -70,6 +70,7 @@ export function connectionKey({ settings }: Host) {
 export interface HostSystemInfo {
   name: string; hostname: string; kernel: string; pending: boolean; error: string;
   settings: string; updatedAt: number;
+  uptimeSeconds?: number;
   health?: FleetHealth;
   kernelInventory?: KernelInventory;
 }

@@ -37,3 +37,24 @@ Select a backup and use **Preview restore** to review additions and conflicts. T
 ## SSH jump hosts
 
 Enable **Connect through an SSH jump host** in the host editor. Choose the bastion’s address, username, port, and its own saved key file or agent identity. Both the bastion and target require verified entries in the controller’s `known_hosts`. The bastion must allow SSH TCP forwarding to the target’s address and port. Use an agent for a passphrase-protected bastion key. The bastion and target use separate identity references, and the connection does not forward the SSH agent.
+
+## Filtered health report
+
+In Hosts, apply the inventory search, group and attention filters, then open
+**Export filtered health report** to download JSON or CSV. The report includes
+all matching rows across inventory pages. It reads cached observations without
+contacting hosts.
+
+| Field | Contents |
+| --- | --- |
+| `name` | Inventory display name |
+| `os`, `kernel` | Values from the system observation |
+| `uptimeSeconds` | Uptime at collection, in whole seconds |
+| `observedAt` | UTC system observation timestamp |
+| `freshness` | Verified, refreshing, detecting, stale or unavailable |
+| `health`, `healthObservedAt` | Fleet health status and UTC observation timestamp |
+
+Missing values use JSON null or an empty CSV field. CSV protects formula-like
+text for spreadsheet imports. The report omits SSH addresses and users,
+identities, notes, console URLs and diagnostic output. Inventory display names
+can identify infrastructure, so review them before sharing a report.
