@@ -59,3 +59,32 @@ jobs:
       - name: Chromium end-to-end tests
         # Playwright's webServer starts and waits for Angular.
         run: pnpm nx run tower-ui-e2e:e2e --excludeTaskDependencies --args=--project=chromium --output-style=static
+
+      - name: Build the amd64 Debian installer
+        if: github.event_name == 'push'
+        run: |
+          pnpm nx run tower-desktop:build --output-style=static
+          pnpm --dir apps/desktop/tower-desktop exec tauri bundle --bundles deb --ci
+
+      - name: Verify the Debian package and write its checksum
+        if: github.event_name == 'push'
+        working-directory: apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb
+        run: |
+          shopt -s nullglob
+          packages=(*_amd64.deb)
+          test "${#packages[@]}" -eq 1
+          test "$(dpkg-deb --field "${packages[0]}" Architecture)" = amd64
+          printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT
+          sha256sum "${packages[0]}" SOURCE_COMMIT > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
+      - name: Upload the Debian installer and checksum
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: admin-tower-linux-amd64-${{ github.sha }}
+          path: |
+            apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/*_amd64.deb
+            apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/SHA256SUMS
+            apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/SOURCE_COMMIT
+          if-no-files-found: error
