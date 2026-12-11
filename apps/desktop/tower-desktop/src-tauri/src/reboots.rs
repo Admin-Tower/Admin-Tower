@@ -114,6 +114,7 @@ struct Session {
     lock: Option<File>,
     closing: bool,
     persistence_error: Option<String>,
+    recovery_pending: bool,
 }
 #[derive(Default)]
 pub struct Reboots {
@@ -180,6 +181,7 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
             inventory::validate_host(&result.host.settings)?;
         }
         run.recover();
+        session.recovery_pending = run.unresolved();
         save(directory, &run)?;
         session.run = Some(run);
     }
@@ -187,6 +189,25 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
     Ok(())
 }
 impl Reboots {
+    pub fn latest_with_recovery(&self, store: &Store, env: &Environment) -> Result<Option<Run>> {
+        let mut session = self.session.lock().map_err(|_| "Reboots unavailable.")?;
+        initialize(&mut session, &store.directory)?;
+        if session.recovery_pending && !session.closing {
+            if let Some(mut run) = session
+                .run
+                .clone()
+                .filter(|run| !run.active && run.unresolved())
+            {
+                run.active = true;
+                save(&store.directory, &run)?;
+                session.run = Some(run);
+                session.recovery_pending = false;
+                self.spawn(&mut session, store.directory.clone(), env.clone(), "status")?;
+            }
+        }
+        Ok(session.run.clone())
+    }
+
     pub fn latest(&self, store: &Store) -> Result<Option<Run>> {
         let mut session = self.session.lock().map_err(|_| "Reboots unavailable.")?;
         initialize(&mut session, &store.directory)?;
@@ -331,6 +352,7 @@ impl Reboots {
         run.active = true;
         save(&store.directory, run)?;
         let accepted = run.clone();
+        session.recovery_pending = false;
         self.spawn(&mut session, store.directory.clone(), env.clone(), "status")?;
         Ok(accepted)
     }

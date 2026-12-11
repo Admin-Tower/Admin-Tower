@@ -141,6 +141,7 @@ struct Session {
     lock: Option<File>,
     closing: bool,
     persistence_error: Option<String>,
+    recovery_pending: bool,
 }
 #[derive(Default)]
 pub struct Packages {
@@ -208,6 +209,7 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
             inventory::validate_host(&result.host.settings)?;
         }
         run.recover();
+        session.recovery_pending = run.unresolved();
         save(directory, &run)?;
         session.run = Some(run);
     }
@@ -215,6 +217,28 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
     Ok(())
 }
 impl Packages {
+    pub fn latest_with_recovery(&self, store: &Store, env: &Environment) -> Result<Option<Run>> {
+        let mut session = self
+            .session
+            .lock()
+            .map_err(|_| "Package updates unavailable.")?;
+        initialize(&mut session, &store.directory)?;
+        if session.recovery_pending && !session.closing {
+            if let Some(mut run) = session
+                .run
+                .clone()
+                .filter(|run| !run.active && run.unresolved())
+            {
+                run.active = true;
+                save(&store.directory, &run)?;
+                session.run = Some(run);
+                session.recovery_pending = false;
+                self.spawn(&mut session, store.directory.clone(), env.clone(), "status")?;
+            }
+        }
+        Ok(session.run.clone())
+    }
+
     pub fn latest(&self, store: &Store) -> Result<Option<Run>> {
         let mut session = self
             .session
@@ -420,6 +444,7 @@ impl Packages {
         run.active = true;
         save(&store.directory, run)?;
         let accepted = run.clone();
+        session.recovery_pending = false;
         self.spawn(&mut session, store.directory.clone(), env.clone(), "status")?;
         Ok(accepted)
     }
@@ -757,7 +782,7 @@ fn monitor_host(
         update_result(&mut run.results[index], &result, mode)?;
         save(directory, run)?;
         let keep_polling = state == "running"
-            && mode == "apply"
+            && matches!(mode, "apply" | "status")
             && !closing
             && started.elapsed() < Duration::from_secs(7200);
         if !keep_polling {
@@ -1183,6 +1208,49 @@ mod tests {
             let session = shared.lock().unwrap();
             assert_eq!(session.run.as_ref().unwrap().results[2].state, expected);
         }
+    }
+
+    #[test]
+    fn restarted_rollout_observes_original_job_without_replaying_updates() {
+        let directory = test_directory();
+        let env = Environment {
+            home: directory.path().to_owned(),
+            agent_socket: None,
+        };
+        let mut original = fixture();
+        let mut queued = original.results[0].clone();
+        queued.host.id = uuid::Uuid::new_v4().to_string();
+        queued.host.settings.address = "192.0.2.3".into();
+        original.results.push(queued);
+        original.results[0].state = "successful".into();
+        original.results[1].state = "running".into();
+        save(directory.path(), &original).unwrap();
+        let mut reopened = Session::default();
+        initialize(&mut reopened, directory.path()).unwrap();
+        assert!(reopened.recovery_pending);
+        let shared = Arc::new(Mutex::new(reopened));
+        let mut observations = 0;
+        execute(
+            &shared,
+            directory.path(),
+            &env,
+            "status",
+            |host, _, mode, id, digest| {
+                observations += 1;
+                assert_eq!(host.id, original.results[1].host.id);
+                assert_eq!(mode, "status");
+                assert_eq!(id, original.id);
+                assert_eq!(digest, original.results[1].digest);
+                Ok(serde_json::json!({"state": "successful"}))
+            },
+        )
+        .unwrap();
+        assert_eq!(observations, 1);
+        let session = shared.lock().unwrap();
+        let run = session.run.as_ref().unwrap();
+        assert_eq!(run.results[0].state, "successful");
+        assert_eq!(run.results[1].state, "successful");
+        assert_eq!(run.results[2].state, "skipped");
     }
 
     #[test]

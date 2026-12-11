@@ -557,7 +557,10 @@ pub async fn preview_packages(
 pub async fn latest_packages(
     state: State<'_, Arc<Backend>>,
 ) -> Result<Option<crate::packages::Run>> {
-    blocking(state.inner().clone(), |b| b.packages.latest(&b.store)).await
+    blocking(state.inner().clone(), |b| {
+        b.packages.latest_with_recovery(&b.store, &b.environment)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn apply_packages(
@@ -662,7 +665,10 @@ pub async fn preview_reboots(
 }
 #[tauri::command]
 pub async fn latest_reboots(state: State<'_, Arc<Backend>>) -> Result<Option<crate::reboots::Run>> {
-    blocking(state.inner().clone(), |b| b.reboots.latest(&b.store)).await
+    blocking(state.inner().clone(), |b| {
+        b.reboots.latest_with_recovery(&b.store, &b.environment)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn apply_reboots(
