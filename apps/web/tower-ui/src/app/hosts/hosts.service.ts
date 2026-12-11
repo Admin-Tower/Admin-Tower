@@ -87,7 +87,7 @@ export interface PortScanRun {
 
 @Injectable({ providedIn: 'root' })
 export class HostsService {
-  evidence(id: string, kind: 'sudo' | 'service' | 'storage', unit?: string) {
+  evidence(id: string, kind: 'sudo' | 'service' | 'storage' | 'kernel-preview', unit?: string) {
     return this.call<HostEvidence[]>('host_evidence', { id, kind, unit });
   }
   exportMetadata() { return invoke<unknown>('export_inventory_metadata'); }

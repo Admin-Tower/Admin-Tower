@@ -1,5 +1,8 @@
 """Bounded read-only evidence for reviewed administration."""
 import json
+import os
+from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,6 +41,17 @@ def evidence(kind, unit):
                 probe("Persistent mount definitions", ["/usr/bin/findmnt", "--fstab", "--output", "TARGET,SOURCE,FSTYPE"]),
                 probe("Failed mount units", ["/usr/bin/systemctl", "--failed", "--type=mount", "--no-pager", "--plain"]),
                 probe("Filesystem checks and mount warnings", ["/usr/bin/journalctl", "--boot", "--priority=warning", "--lines=60", "--no-pager", "--unit=*.mount", "--unit=systemd-fsck*"])]
+    if kind == "kernel-preview":
+        if not any(line.strip().replace('"', '') == 'ID=ubuntu' for line in Path('/etc/os-release').read_text().splitlines()):
+            return [{"label": "Kernel review", "available": False, "text": "Standalone kernel review requires Ubuntu."}]
+        return [
+            {"label": "Boot space and reboot status", "available": True,
+             "text": f"Running {os.uname().release}\n/boot free: {shutil.disk_usage('/boot').free // (1024 * 1024)} MiB\n"
+             + ("A reboot is already pending." if Path("/run/reboot-required").exists() else "The host has no reboot marker.")
+             + "\nA newly installed kernel requires a separate reboot to activate."},
+            probe("Ubuntu kernel candidates in the local APT index",
+                  ["/usr/bin/apt", "list", "--upgradable", "linux-image-*", "linux-headers-*", "linux-modules-*"]),
+        ]
     raise ValueError("Invalid inspection request")
 
 

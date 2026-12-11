@@ -101,8 +101,8 @@ export class HostDetail {
       if (this.host()?.id === host.id) this.kernelError.set(this.message(error));
     } finally { this.kernelBusy.set(false); }
   }
-  readonly evidence = signal<{ hostId: string; kind: 'sudo' | 'service' | 'storage'; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
-  async loadEvidence(kind: 'sudo' | 'service' | 'storage', unit?: string) {
+  readonly evidence = signal<{ hostId: string; kind: 'sudo' | 'service' | 'storage' | 'kernel-preview'; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
+  async loadEvidence(kind: 'sudo' | 'service' | 'storage' | 'kernel-preview', unit?: string) {
     const host = this.host();
     if (!host) return;
     const pending = { hostId: host.id, kind, loading: true };

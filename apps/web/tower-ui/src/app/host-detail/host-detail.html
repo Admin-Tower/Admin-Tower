@@ -129,6 +129,7 @@
             @for (image of observed.candidates; track image[0]) { <li>APT candidate {{ image[0] }} {{ image[1] }}</li> }
           </ul>
         }
+        <button matButton (click)="loadEvidence('kernel-preview')">Preview kernel update</button>
       </details>
     }
     @if (tab() === 'accounts') {
@@ -165,7 +166,7 @@
       </details>
     }
     @if (evidence(); as current) {
-      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || (current.kind === 'service' && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage'))) {
+      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || (current.kind === 'service' && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage') || (current.kind === 'kernel-preview' && tab() === 'system'))) {
         <section class="notice" aria-label="Host inspection evidence">
           @if (current.loading) { <p role="status">Reading host evidence…</p> }
           @if (current.error) { <p role="alert">{{ current.error }}</p> }

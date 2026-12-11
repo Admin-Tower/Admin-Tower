@@ -546,7 +546,7 @@ pub fn host_evidence(
 
 fn read_evidence(root: &Path, variables: serde_json::Value, kind: &str, unit: Option<&str>) -> Result<serde_json::Value> {
     match (kind, unit) {
-        ("sudo" | "storage", None) => {}
+        ("sudo" | "storage" | "kernel-preview", None) => {}
         ("service", Some(unit)) => unit_name(unit)?,
         _ => return Err("Invalid host evidence request.".into()),
     }
