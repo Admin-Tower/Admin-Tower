@@ -88,3 +88,12 @@ jobs:
             apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/SHA256SUMS
             apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/SOURCE_COMMIT
           if-no-files-found: error
+
+      - name: Smoke-test Debian installation and app restart
+        if: github.event_name == 'push'
+        run: |
+          bundle="$PWD/apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb"
+          docker run --rm --shm-size=256m \
+            --mount "type=bind,src=$bundle,dst=/artifact,readonly" \
+            --mount "type=bind,src=$PWD/apps/desktop/tower-desktop/tests/smoke-debian-installer.sh,dst=/tmp/smoke.sh,readonly" \
+            ubuntu:26.04 bash -c 'set -e; cd /artifact; sha256sum --check SHA256SUMS; bash /tmp/smoke.sh ./*_amd64.deb'
