@@ -200,6 +200,18 @@ class PackageTests(unittest.TestCase):
                 helper.preview(self.directory)
         self.assertFalse((self.directory / 'preview.json').exists())
 
+    def test_missing_repository_key_names_the_repository_and_blocks_preview(self):
+        error = ('Err:7 https://apt.releases.hashicorp.com noble InRelease\n'
+                 '  The public key is not available: NO_PUBKEY FC9CA96ACA026560\n'
+                 'E: Failed to fetch https://apt.releases.hashicorp.com/dists/noble/InRelease')
+        with patch.dict('sys.modules', {'apt': SimpleNamespace(), 'apt_pkg': SimpleNamespace()}), \
+                patch.object(helper, 'check_package_locks'), patch.object(helper, 'preflight'), \
+                patch.object(helper, 'command', side_effect=RuntimeError(error)) as command:
+            with self.assertRaisesRegex(RuntimeError, r'repository signature \(apt\.releases\.hashicorp\.com\)'):
+                helper.preview(self.directory)
+            command.assert_called_once_with(['/usr/bin/apt-get', '-o', 'APT::Update::Error-Mode=any', 'update'])
+        self.assertFalse((self.directory / 'preview.json').exists())
+
     @unittest.skipUnless(importlib.util.find_spec('apt_pkg'), 'local Python APT bindings are optional for tests')
     def test_real_apt_nested_locks_remain_held_until_outer_scope_ends(self):
         # A separate process isolates APT's global configuration. Every lock is

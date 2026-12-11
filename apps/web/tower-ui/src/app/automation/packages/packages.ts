@@ -43,6 +43,10 @@ export class Packages implements OnInit {
     }
     return this.labels[result.state];
   }
+  hasHashicorpSignatureError(message: string) {
+    const repositories = message.match(/^APT could not verify a repository signature \(([^)]+)\)\./)?.[1];
+    return repositories?.split(', ').includes('apt.releases.hashicorp.com') ?? false;
+  }
   readonly canPreview = computed(() => this.desktop && this.loaded() && !this.loading() && !this.pending() && !this.pollError() && !this.targetsError()
     && !this.run()?.active && !this.unresolved() && this.selection.selectedHosts().length > 0 && !this.selection.missingCount());
   readonly canApply = computed(() => this.desktop && !this.pending() && !this.pollError() && this.run()?.phase === 'review'

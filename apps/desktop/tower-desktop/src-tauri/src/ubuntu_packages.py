@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import shlex
 import subprocess
@@ -160,13 +161,30 @@ def check_package_locks():
         raise RuntimeError(f'Package maintenance is running ({name}). Wait for it to finish, then preview again.') from error
 
 
+def refresh_indexes():
+    try:
+        command(['/usr/bin/apt-get', '-o', 'APT::Update::Error-Mode=any', 'update'])
+    except RuntimeError as error:
+        text = str(error)
+        if not re.search(r'NO_PUBKEY|\bmissing key\b|\b(?:EXPKEYSIG|BADSIG)\b|signature verification failed',
+                         text, re.IGNORECASE):
+            raise
+        # Display only validated repository hostnames. APT output can contain credentials.
+        repositories = sorted(set(re.findall(
+            r'^\s*(?:W: GPG error:|E: (?:Failed to fetch|The repository)|Err:\d+)\s+[\'"]?https?://([a-zA-Z0-9.-]+)(?=[:/\s])(?=[^\n]*(?:InRelease|Release))',
+            text, re.MULTILINE)))
+        names = ', '.join(repositories) or 'see APT details'
+        raise RuntimeError(f'APT could not verify a repository signature ({names}). '
+                           'Check the repository vendor’s signing-key and keyring instructions, then preview again.') from error
+
+
 def preview(directory):
     import apt
     import apt_pkg
     check_package_locks()
     os_name = preflight()
     # Errors from any repository abort the preview rather than using stale indexes.
-    command(['/usr/bin/apt-get', '-o', 'APT::Update::Error-Mode=any', 'update'])
+    refresh_indexes()
     with apt_pkg.SystemLock():
         cache = apt.Cache()
         packages = changes(cache)

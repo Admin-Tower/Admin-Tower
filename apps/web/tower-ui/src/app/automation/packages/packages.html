@@ -67,6 +67,9 @@
                 <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}</p>
               }
               @if (result.message) { <p class="mb-0 whitespace-pre-wrap break-words text-sm text-[var(--tower-muted)]">{{ result.message }}</p> }
+              @if (hasHashicorpSignatureError(result.message)) {
+                <a href="https://apt.releases.hashicorp.com/" target="_blank" rel="noopener noreferrer">HashiCorp APT signing-key instructions</a>
+              }
               <tower-run-log [text]="result.logs ?? ''" [error]="result.logError ?? ''" [label]="'Live logs · ' + result.host.settings.name" />
               @if (result.plan; as plan) {
                 <p class="mb-2 mt-3 text-xs text-[var(--tower-muted)]">{{ plan.os }} · Previewed {{ plan.createdAt * 1000 | date:'medium' }}</p>
