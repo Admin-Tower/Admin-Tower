@@ -1,0 +1,61 @@
+name: Workspace validation
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-validation-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NX_DAEMON: 'false'
+  NX_TUI: 'false'
+
+jobs:
+  validate:
+    name: Linux workspace checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          package-manager-cache: false
+
+      - name: Install workspace dependencies
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+          rustup show active-toolchain
+
+      - name: Angular lint, tests and build
+        run: pnpm nx run-many -t lint test build -p tower-ui --output-style=static
+
+      - name: Rust tests and Clippy
+        env:
+          CARGO_TERM_COLOR: always
+        run: pnpm nx run-many -t test check -p tower-desktop --parallel=1 --output-style=static
+
+      - name: Install Chromium and its dependencies
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Chromium end-to-end tests
+        # Playwright's webServer starts and waits for Angular.
+        run: pnpm nx run tower-ui-e2e:e2e --excludeTaskDependencies --args=--project=chromium --output-style=static
