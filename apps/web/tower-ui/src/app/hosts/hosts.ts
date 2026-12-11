@@ -16,6 +16,8 @@ import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltipModule } from '@angular/material
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { connectionKey, Host, HostsService, HostSystemInfo, IdentityOptions, Terminal } from './hosts.service';
 
+const SYSTEM_INSPECTION_LIMIT = 4;
+
 @Component({
   selector: 'tower-hosts',
   providers: [{ provide: MAT_TOOLTIP_DEFAULT_OPTIONS, useFactory: () => ({ ...inject(MAT_TOOLTIP_DEFAULT_OPTIONS, { skipSelf: true }), disableTooltipInteractivity: true }) }],
@@ -424,7 +426,19 @@ export class Hosts implements OnInit {
 
   private inspectNext() {
     if (this.destroyRef.destroyed) return;
-    while (this.activeInspections < 4 && this.systemQueue.length) {
+    if (this.activeInspections < SYSTEM_INSPECTION_LIMIT && this.systemQueue.length) {
+      const visible = document.visibilityState === 'hidden' ? new Set<string>() :
+        new Set([...this.element.nativeElement.querySelectorAll<HTMLElement>('[data-inventory-host]')]
+          .filter(row => {
+            const bounds = row.getBoundingClientRect();
+            return bounds.height > 0 && bounds.bottom > 0 && bounds.top < window.innerHeight;
+          })
+          .flatMap(row => row.dataset['inventoryHost'] ?? []));
+      const selected = this.selectedIds();
+      const priority = (host: Host) => selected.has(host.id) ? 0 : visible.has(host.id) ? 1 : 2;
+      this.systemQueue.sort((left, right) => priority(left) - priority(right));
+    }
+    while (this.activeInspections < SYSTEM_INSPECTION_LIMIT && this.systemQueue.length) {
       const host = this.systemQueue.shift()!;
       if (!this.hosts().some(saved => saved.id === host.id && connectionKey(saved) === connectionKey(host))) continue;
       ++this.activeInspections;

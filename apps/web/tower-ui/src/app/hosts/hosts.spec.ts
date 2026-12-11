@@ -381,6 +381,30 @@ describe('Hosts', () => {
     await fixture.whenStable();
   });
 
+  it('gives selected and visible hosts the next available system probe slots', async () => {
+    const hosts = Array.from({ length: 8 }, (_, index) => ({
+      ...saved, id: `priority-${index}`, settings: { ...saved.settings, name: `Priority ${index}` },
+    }));
+    const finish = new Map<string, (value: HostOverview) => void>();
+    service.list.mockResolvedValue(hosts);
+    service.system.mockClear().mockImplementation((host: Host) =>
+      new Promise<HostOverview>(resolve => finish.set(host.id, resolve)));
+    await component.refresh();
+    fixture.detectChanges();
+    expect([...finish.keys()]).toEqual(hosts.slice(0, 4).map(host => host.id));
+    component.toggleHostSelection(hosts[7].id, true);
+    const row = fixture.nativeElement.querySelector('[data-inventory-host="priority-6"]') as HTMLElement;
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 10, 200, 80));
+    finish.get(hosts[0].id)?.(overview);
+    await Promise.resolve();
+    expect([...finish.keys()][4]).toBe(hosts[7].id);
+    finish.get(hosts[1].id)?.(overview);
+    await Promise.resolve();
+    expect([...finish.keys()][5]).toBe(hosts[6].id);
+    fixture.destroy();
+    for (const resolve of finish.values()) resolve(overview);
+  });
+
   it('automatically retries failed OS refreshes without a manual refresh', async () => {
     vi.useFakeTimers();
     try {

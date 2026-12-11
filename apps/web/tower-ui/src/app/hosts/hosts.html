@@ -133,7 +133,7 @@
       </div>
       <ul class="host-list" [class.card-view]="layout() === 'cards'" aria-label="Saved hosts">
         @for (host of filtered(); track host.id) {
-          <li [class.ring-2]="selectedIds().has(host.id)" [class.ring-blue-200]="selectedIds().has(host.id)">
+          <li [attr.data-inventory-host]="host.id" [class.ring-2]="selectedIds().has(host.id)" [class.ring-blue-200]="selectedIds().has(host.id)">
             <label class="flex cursor-pointer items-center gap-2">
               <input type="checkbox" class="size-4 shrink-0 cursor-pointer accent-blue-600" [attr.aria-label]="'Select ' + host.settings.name + ' (' + host.settings.address + ':' + host.settings.port + ')'" [checked]="selectedIds().has(host.id)" [disabled]="busy()" (change)="toggleHostSelection(host.id, $any($event.target).checked)">
               <span class="host-avatar"><ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M4 3h16v7H4z M4 14h16v7H4z M7 6.5h.01 M7 17.5h.01 M11 6.5h6 M11 17.5h6'}" /></span>
