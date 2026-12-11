@@ -21,7 +21,18 @@
       <div class="context-bar">
         @if (overview(); as snapshot) { <span class="snapshot" [title]="snapshot.elevated ? 'Privileged inspection requested; individual commands may still be denied.' : 'Journal, process owners and firewall data may be incomplete. Inspect with sudo for privileged visibility.'">{{ refreshing() ? 'Updating · ' : '' }}Snapshot {{ snapshot.collectedAt * 1000 | date:'medium' }} · {{ snapshot.elevated ? 'Privileged inspection · auto refresh paused' : 'SSH account permissions' }}</span> }
         <label class="auto-refresh">Auto refresh <select [ngModel]="refreshInterval()" (ngModelChange)="setRefreshInterval($event)"><option [ngValue]="0">Off</option><option [ngValue]="15">15 sec</option><option [ngValue]="30">30 sec</option><option [ngValue]="60">60 sec</option></select></label>
-        <details class="connection-options"><summary>Connection options</summary><div class="connection-panel"><label class="terminal">External terminal <select [(ngModel)]="terminal" [disabled]="locked()">@for (item of terminals(); track item.id) { <option [value]="item.id">{{ item.label }}</option> }</select></label>
+        <details class="connection-options"><summary>Connection options</summary><div class="connection-panel">
+          <dl class="grid gap-1 break-all text-sm" aria-label="Effective SSH connection">
+            <div><dt class="font-medium">Destination</dt><dd>{{ selected.settings.address }}</dd></div>
+            <div><dt class="font-medium">SSH user</dt><dd>{{ selected.settings.username }}</dd></div>
+            <div><dt class="font-medium">Port</dt><dd>{{ selected.settings.port }}</dd></div>
+            @if (selected.settings.authentication; as identity) {
+              <div><dt class="font-medium">Authentication</dt><dd>{{ identity.kind === 'agent' ? 'SSH agent' : 'Key file' }}</dd></div>
+              <div><dt class="font-medium">{{ identity.kind === 'agent' ? 'Fingerprint' : 'Key reference' }}</dt>
+                <dd>{{ identity.kind === 'agent' ? identity.fingerprint : '~/.ssh/' + identity.filename }}</dd></div>
+            }
+          </dl>
+          <label class="terminal">External terminal <select [(ngModel)]="terminal" [disabled]="locked()">@for (item of terminals(); track item.id) { <option [value]="item.id">{{ item.label }}</option> }</select></label>
           <button matButton (click)="prepare({kind: 'inspect', elevated: false})" [disabled]="locked() || !terminal">Refresh in terminal</button><p class="hint">Use terminal refresh when your key needs a passphrase. Credentials stay in the external terminal.</p>
         </div></details>
       </div>

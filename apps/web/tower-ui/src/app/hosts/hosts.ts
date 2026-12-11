@@ -14,8 +14,9 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { connectionKey, Host, HostsService, HostSystemInfo, IdentityOptions, Terminal } from './hosts.service';
+import { connectionKey, Host, HostsService, HostSystemInfo, IdentityOptions, InventoryImportRow, InventoryRestorePreview, Terminal } from './hosts.service';
 import { TriageViews } from './triage-views';
+import { downloadJson } from '../download-json';
 
 const SYSTEM_INSPECTION_LIMIT = 4;
 const INVENTORY_WINDOW = 40;
@@ -43,6 +44,75 @@ function inventoryPreferences() {
   styleUrl: './hosts.scss'
 })
 export class Hosts implements OnInit {
+  readonly importInput = signal('');
+  readonly importRows = signal<InventoryImportRow[] | null>(null);
+  readonly acceptedImportRows = computed(() => this.importRows()?.filter(row => row.status === 'accepted').map(row => row.row) ?? []);
+  readonly importBusy = signal(false);
+  readonly importError = signal('');
+  readonly restoreSource = signal('');
+  readonly restorePreview = signal<InventoryRestorePreview | null>(null);
+  readonly restoreBusy = signal(false);
+  readonly restoreError = signal('');
+  async saveInventoryBackup() {
+    try { downloadJson('admin-tower-inventory-backup.json', await this.service.backupInventory()); }
+    catch (error) { if (!this.destroyRef.destroyed) this.restoreError.set(String(error)); }
+  }
+  async loadInventoryBackup(file?: File) {
+    this.restorePreview.set(null);
+    this.restoreSource.set('');
+    this.restoreError.set('');
+    if (!file || this.restoreBusy()) return;
+    if (file.size > 2 * 1024 * 1024) { this.restoreError.set('Backup exceeds the inventory size limit.'); return; }
+    this.restoreBusy.set(true);
+    try { this.restoreSource.set(await file.text()); }
+    catch (error) { this.restoreError.set(String(error)); }
+    finally { this.restoreBusy.set(false); }
+  }
+  async restoreInventory(approve: boolean) {
+    const revision = this.restorePreview()?.revision;
+    if (!this.restoreSource() || this.restoreBusy() || (approve && !revision)) return;
+    this.restoreBusy.set(true);
+    this.restoreError.set('');
+    try {
+      const result = await this.service.restoreInventory(this.restoreSource(), approve ? revision : undefined);
+      if (this.destroyRef.destroyed) return;
+      this.restorePreview.set(result);
+      if (approve) {
+        this.restoreSource.set('');
+        await this.refresh();
+        this.status.set(`Restored ${result.addedHosts.length} hosts and ${result.addedGroups.length} groups.`);
+      }
+    } catch (error) {
+      if (!this.destroyRef.destroyed) { this.restorePreview.set(null); this.restoreError.set(String(error)); }
+    } finally { this.restoreBusy.set(false); }
+  }
+  async exportInventory() {
+    try { downloadJson('admin-tower-inventory.json', await this.service.exportMetadata()); }
+    catch (error) { if (!this.destroyRef.destroyed) this.error.set(String(error)); }
+  }
+  updateImportInput(source: string) {
+    this.importInput.set(source);
+    this.importRows.set(null);
+    this.importError.set('');
+  }
+  async importHosts(approve: boolean) {
+    if (this.importBusy() || !this.importInput().trim() ||
+      (approve && !this.acceptedImportRows().length)) return;
+    this.importBusy.set(true);
+    this.importError.set('');
+    try {
+      const results = await this.service.importHosts(this.importInput(), approve ? this.acceptedImportRows() : undefined);
+      if (this.destroyRef.destroyed) return;
+      this.importRows.set(results);
+      if (approve) {
+        this.importInput.set('');
+        await this.refresh();
+        this.status.set(`Imported ${results.filter(row => row.status === 'accepted').length} hosts.`);
+      }
+    } catch (error) {
+      if (!this.destroyRef.destroyed) this.importError.set(String(error));
+    } finally { this.importBusy.set(false); }
+  }
   private readonly clipboard = inject(Clipboard);
   private readonly snackBar = inject(MatSnackBar);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);

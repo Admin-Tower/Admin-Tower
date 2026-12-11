@@ -49,6 +49,84 @@ fn settings() -> HostInput {
 }
 
 #[test]
+fn host_key_guidance_distinguishes_new_from_changed_keys() {
+    let unknown = trust_guidance("No ED25519 host key is known for server.example.com and you have requested strict checking.\nHost key verification failed.").unwrap();
+    let changed = trust_guidance(
+        "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed.",
+    )
+    .unwrap();
+    assert!(unknown.contains("no trusted SSH key"));
+    assert!(changed.contains("differs"));
+    assert!(changed.contains("replacement fingerprint"));
+    assert_eq!(trust_guidance("Permission denied (publickey)."), None);
+}
+
+#[test]
+fn identity_preflight_distinguishes_missing_unsafe_and_unloaded_credentials() {
+    let (_root, env, _) = fixture();
+    assert!(env.key_file("missing").unwrap_err().contains("missing"));
+    let key = env.home.join(".ssh/id_ed25519");
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(env
+        .key_file("id_ed25519")
+        .unwrap_err()
+        .contains("inaccessible or unsafe"));
+    let available = AgentIdentity {
+        fingerprint: "SHA256:other".into(),
+        algorithm: "ssh-ed25519".into(),
+        public_key: "public".into(),
+    };
+    assert!(selected_agent_identity(vec![available], "SHA256:selected")
+        .err()
+        .unwrap()
+        .contains("no longer loaded"));
+}
+
+#[test]
+fn inventory_import_previews_errors_and_only_writes_reviewed_unique_hosts() {
+    let (_root, _env, store) = fixture();
+    store.save(None, settings()).unwrap();
+    let mut accepted = settings();
+    accepted.address = "second.example.com".into();
+    let mut bad = settings();
+    bad.port = 0;
+    let source = serde_json::json!([settings(), &accepted, bad, accepted]).to_string();
+    let preview = serde_json::to_value(store.import_hosts(&source, None).unwrap()).unwrap();
+    assert_eq!(preview[0]["status"], "duplicate");
+    assert_eq!(preview[1]["status"], "accepted");
+    assert_eq!(preview[2]["status"], "invalid");
+    assert_eq!(preview[3]["status"], "duplicate");
+    assert_eq!(store.list().unwrap().len(), 1);
+    store.import_hosts(&source, Some(&[2])).unwrap();
+    assert_eq!(store.list().unwrap().len(), 2);
+}
+
+#[test]
+fn inventory_restore_merges_groups_with_reviewed_revision_and_export_omits_authentication() {
+    let (_source_root, _, source) = fixture();
+    let existing = source.save(None, settings()).unwrap();
+    source
+        .save_group(None, "Servers".into(), vec![existing.id.clone()])
+        .unwrap();
+    let backup = source.backup().unwrap().to_string();
+    let export = source.export_metadata().unwrap();
+    assert_eq!(export["schemaVersion"], 1);
+    assert_eq!(export["groups"][0]["memberIds"][0], existing.id);
+    assert!(!export.to_string().contains("id_ed25519"));
+
+    let (_target_root, _, target) = fixture();
+    let collision = target.save(None, settings()).unwrap();
+    let review = serde_json::to_value(target.restore(&backup, None).unwrap()).unwrap();
+    let approval = review["revision"].as_str().unwrap();
+    assert_eq!(review["addedGroups"][0], "Servers");
+    assert_eq!(review["conflicts"].as_array().unwrap().len(), 1);
+    assert!(target.groups().unwrap().is_empty());
+    target.restore(&backup, Some(approval)).unwrap();
+    assert_eq!(target.groups().unwrap()[0].member_ids, [collision.id]);
+    assert!(target.restore(&backup, Some(approval)).is_err());
+}
+
+#[test]
 fn inventory_roundtrip_preserves_identity_and_permissions() {
     let (_root, _env, store) = fixture();
     let host = store.save(None, settings()).unwrap();

@@ -85,6 +85,44 @@ struct Inventory {
     groups: Vec<Group>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RestorePreview {
+    added_hosts: Vec<String>,
+    added_groups: Vec<String>,
+    conflicts: Vec<String>,
+    revision: String,
+}
+
+impl Inventory {
+    fn validate(&mut self) -> Result<()> {
+        if ![1, 2].contains(&self.version) {
+            return Err("Unsupported inventory version; existing file preserved.".into());
+        }
+        let mut ids = HashSet::new();
+        for host in &self.hosts {
+            validate_id(&host.id)?;
+            validate_host(&host.settings)?;
+            if !ids.insert(&host.id) {
+                return Err("Duplicate host IDs in inventory; existing file preserved.".into());
+            }
+        }
+        if self.version == 1 && !self.groups.is_empty() {
+            return Err("Version 1 inventory cannot contain groups.".into());
+        }
+        let mut group_ids = HashSet::new();
+        for group in &self.groups {
+            validate_id(&group.id)?;
+            validate_group(&group.name, &group.member_ids, &self.hosts)?;
+            if !group_ids.insert(&group.id) {
+                return Err("Duplicate group IDs in self.".into());
+            }
+        }
+        self.version = 2;
+        Ok(())
+    }
+}
+
 pub fn uid() -> u32 {
     // SAFETY: geteuid has no preconditions or pointers.
     unsafe { libc::geteuid() }
@@ -239,6 +277,15 @@ pub struct Store {
     pub directory: PathBuf,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ImportRow {
+    row: usize,
+    name: Option<String>,
+    status: &'static str,
+    detail: String,
+}
+
 struct StoreLock(File);
 
 impl Drop for StoreLock {
@@ -252,6 +299,180 @@ impl Drop for StoreLock {
 }
 
 impl Store {
+    pub(crate) fn backup(&self) -> Result<serde_json::Value> {
+        let _lock = self.lock()?;
+        serde_json::to_value(self.read()?).map_err(|_| "Cannot serialize inventory backup.".into())
+    }
+
+    pub(crate) fn restore(
+        &self,
+        source: &str,
+        approve_revision: Option<&str>,
+    ) -> Result<RestorePreview> {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+        use sha2::{Digest, Sha256};
+        if source.len() as u64 > MAX_INVENTORY_BYTES {
+            return Err("Backup exceeds the inventory size limit.".into());
+        }
+        let mut backup: Inventory =
+            serde_json::from_str(source).map_err(|_| "Invalid inventory backup.")?;
+        backup.validate()?;
+        let _lock = self.lock()?;
+        let mut inventory = self.read()?;
+        let mut digest = Sha256::new();
+        digest.update(
+            serde_json::to_vec(&inventory).map_err(|_| "Cannot review inventory revision.")?,
+        );
+        digest.update(source.as_bytes());
+        let revision = URL_SAFE_NO_PAD.encode(digest.finalize());
+        if approve_revision.is_some_and(|approved| approved != revision) {
+            return Err("Inventory or backup changed. Review the restore again.".into());
+        }
+        let mut preview = RestorePreview {
+            added_hosts: vec![],
+            added_groups: vec![],
+            conflicts: vec![],
+            revision,
+        };
+        let mut members = std::collections::HashMap::new();
+        for host in backup.hosts {
+            if let Some(existing) = inventory.hosts.iter().find(|existing| {
+                existing.id == host.id || host.shares_endpoint_with(std::slice::from_ref(existing))
+            }) {
+                if host.shares_endpoint_with(std::slice::from_ref(existing)) {
+                    members.insert(host.id, existing.id.clone());
+                }
+                preview.conflicts.push(format!(
+                    "Host {} already exists. The existing entry is kept.",
+                    host.settings.name
+                ));
+            } else {
+                members.insert(host.id.clone(), host.id.clone());
+                preview.added_hosts.push(host.settings.name.clone());
+                inventory.hosts.push(host);
+            }
+        }
+        for mut group in backup.groups {
+            if inventory.groups.iter().any(|existing| {
+                existing.id == group.id || existing.name.eq_ignore_ascii_case(&group.name)
+            }) {
+                preview.conflicts.push(format!(
+                    "Group {} already exists. The existing entry is kept.",
+                    group.name
+                ));
+                continue;
+            }
+            let Some(mut restored_members) = group
+                .member_ids
+                .iter()
+                .map(|id| members.get(id).cloned())
+                .collect::<Option<Vec<_>>>()
+            else {
+                preview.conflicts.push(format!(
+                    "Group {} references a conflicting host and was skipped.",
+                    group.name
+                ));
+                continue;
+            };
+            restored_members.sort();
+            restored_members.dedup();
+            group.member_ids = restored_members;
+            validate_group(&group.name, &group.member_ids, &inventory.hosts)?;
+            preview.added_groups.push(group.name.clone());
+            inventory.groups.push(group);
+        }
+        if approve_revision.is_some()
+            && (!preview.added_hosts.is_empty() || !preview.added_groups.is_empty())
+        {
+            self.write(&inventory)?;
+        }
+        Ok(preview)
+    }
+
+    pub(crate) fn export_metadata(&self) -> Result<serde_json::Value> {
+        let _lock = self.lock()?;
+        let inventory = self.read()?;
+        let hosts: Vec<_> = inventory
+            .hosts
+            .iter()
+            .map(|host| {
+                serde_json::json!({
+                    "id": host.id, "name": host.settings.name, "address": host.settings.address,
+                    "username": host.settings.username, "port": host.settings.port,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({ "schemaVersion": 1, "hosts": hosts, "groups": inventory.groups }))
+    }
+
+    pub(crate) fn import_hosts(
+        &self,
+        source: &str,
+        reviewed_rows: Option<&[usize]>,
+    ) -> Result<Vec<ImportRow>> {
+        if source.len() as u64 > MAX_INVENTORY_BYTES {
+            return Err("Import exceeds the inventory size limit.".into());
+        }
+        let rows: Vec<serde_json::Value> = serde_json::from_str(source)
+            .map_err(|_| "Import must be a JSON array of host settings.")?;
+        let _lock = self.lock()?;
+        let mut inventory = self.read()?;
+        let mut accepted = Vec::new();
+        let mut results = Vec::with_capacity(rows.len());
+        for (index, row) in rows.into_iter().enumerate() {
+            let name = row["name"]
+                .as_str()
+                .filter(|name| name.len() <= 120 && !name.chars().any(char::is_control))
+                .map(str::to_owned);
+            let settings = serde_json::from_value::<HostInput>(row)
+                .map_err(|_| {
+                    "Use a host name, address, username, port and saved SSH identity reference."
+                        .to_owned()
+                })
+                .and_then(|settings| {
+                    validate_host(&settings)?;
+                    Ok(settings)
+                });
+            let (status, detail) = match settings {
+                Err(error) => ("invalid", error),
+                Ok(settings) => {
+                    let host = Host {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        settings,
+                    };
+                    if host.shares_endpoint_with(&inventory.hosts)
+                        || host.shares_endpoint_with(&accepted)
+                    {
+                        (
+                            "duplicate",
+                            "An earlier row or an existing host uses this SSH address and port."
+                                .into(),
+                        )
+                    } else if reviewed_rows.is_some_and(|rows| !rows.contains(&(index + 1))) {
+                        (
+                            "invalid",
+                            "This row was not included in the approved preview.".into(),
+                        )
+                    } else {
+                        accepted.push(host);
+                        ("accepted", String::new())
+                    }
+                }
+            };
+            results.push(ImportRow {
+                row: index + 1,
+                name,
+                status,
+                detail,
+            });
+        }
+        if reviewed_rows.is_some() && !accepted.is_empty() {
+            inventory.hosts.extend(accepted);
+            self.write(&inventory)?;
+        }
+        Ok(results)
+    }
+
     fn lock(&self) -> Result<StoreLock> {
         private_dir(&self.directory)?;
         let path = self.directory.join("inventory.lock");
@@ -292,29 +513,7 @@ impl Store {
         }
         let mut inventory: Inventory = serde_json::from_slice(&bytes)
             .map_err(|_| "Inventory is malformed; existing file was preserved. Restore a valid backup of hosts.json.")?;
-        if ![1, 2].contains(&inventory.version) {
-            return Err("Unsupported inventory version; existing file preserved.".into());
-        }
-        let mut ids = HashSet::new();
-        for host in &inventory.hosts {
-            validate_id(&host.id)?;
-            validate_host(&host.settings)?;
-            if !ids.insert(&host.id) {
-                return Err("Duplicate host IDs in inventory; existing file preserved.".into());
-            }
-        }
-        if inventory.version == 1 && !inventory.groups.is_empty() {
-            return Err("Version 1 inventory cannot contain groups.".into());
-        }
-        let mut group_ids = HashSet::new();
-        for group in &inventory.groups {
-            validate_id(&group.id)?;
-            validate_group(&group.name, &group.member_ids, &inventory.hosts)?;
-            if !group_ids.insert(&group.id) {
-                return Err("Duplicate group IDs in inventory.".into());
-            }
-        }
-        inventory.version = 2;
+        inventory.validate()?;
         Ok(inventory)
     }
 

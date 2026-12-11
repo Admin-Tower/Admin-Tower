@@ -1,0 +1,35 @@
+# Inventory transfer
+
+## Bulk host import
+
+In **Hosts → Import hosts**, paste a JSON array with one object per host. Each entry uses the same fields as the host editor. Choose an existing private key filename or an existing agent fingerprint as the identity reference.
+
+```json
+[
+  {
+    "name": "Example server",
+    "address": "server.example.com",
+    "username": "admin",
+    "port": 22,
+    "authentication": { "kind": "keyFile", "filename": "id_ed25519" }
+  }
+]
+```
+
+Preview identifies invalid rows and repeated SSH endpoints. Confirmation revalidates the accepted rows against the current inventory and adds them in one write.
+
+## Metadata export schema 1
+
+**Export inventory metadata** downloads a JSON document with three fields.
+
+- `schemaVersion` is the integer `1`.
+- `hosts` contains `id`, `name`, `address`, `username`, and `port` for each host.
+- `groups` contains `id`, `name`, and `memberIds`. Each member ID references a `hosts` entry.
+
+Host names, addresses, and usernames may be private. Share the file with the same care as the inventory. Authentication references, credentials, application check targets, and run logs are omitted.
+
+## Back up and restore
+
+**Inventory backup → Download backup** saves version 2 of the local inventory, including host and group settings and SSH identity references. The backup contains neither private key material nor run logs. Keep it private and retain the referenced keys separately.
+
+Select a backup and use **Preview restore** to review additions and conflicts. The restore keeps existing entries, merges missing entries, and can link a new group to an existing host with the same endpoint. A conflicting host ID with a different endpoint prevents its group from being restored. Restore checks the reviewed revision again before writing. A metadata export is intended for sharing and has a different schema.

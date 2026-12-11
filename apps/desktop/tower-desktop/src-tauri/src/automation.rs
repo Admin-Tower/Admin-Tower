@@ -392,7 +392,9 @@ fn classify(value: Value) -> (String, String) {
     };
     let mut diagnostics = serde_json::to_string_pretty(&value).unwrap_or_default();
     if outcome == "unreachable" {
-        diagnostics = format!("Verify host trust and SSH access outside Admin-Tower. Authentication cannot prompt: for a passphrase-protected key, load it into your SSH agent and select that agent identity.\n\n{diagnostics}");
+        let guidance = ssh::trust_guidance(value["msg"].as_str().unwrap_or(&diagnostics))
+            .unwrap_or("Verify host trust and SSH access outside Admin-Tower. Authentication cannot prompt: for a passphrase-protected key, load it into your SSH agent and select that agent identity.");
+        diagnostics = format!("{guidance}\n\n{diagnostics}");
     }
     (outcome.into(), diagnostics.chars().take(16_384).collect())
 }

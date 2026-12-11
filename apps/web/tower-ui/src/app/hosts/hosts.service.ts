@@ -16,6 +16,8 @@ export interface HostInput {
   maintenanceCheck?: MaintenanceCheck;
 }
 export interface Host { id: string; settings: HostInput }
+export interface InventoryImportRow { row: number; name: string | null; status: 'accepted' | 'duplicate' | 'invalid'; detail: string }
+export interface InventoryRestorePreview { addedHosts: string[]; addedGroups: string[]; conflicts: string[]; revision: string }
 export interface IdentityOptions {
   agentIdentities: { fingerprint: string; algorithm: string }[];
   keyFiles: string[];
@@ -77,6 +79,14 @@ export interface PortScanRun {
 
 @Injectable({ providedIn: 'root' })
 export class HostsService {
+  exportMetadata() { return invoke<unknown>('export_inventory_metadata'); }
+  backupInventory() { return invoke<unknown>('backup_inventory'); }
+  restoreInventory(source: string, approvedRevision?: string) {
+    return invoke<InventoryRestorePreview>('restore_inventory', { source, approvedRevision });
+  }
+  importHosts(source: string, reviewedRows?: number[]) {
+    return invoke<InventoryImportRow[]>('import_inventory_hosts', { source, reviewedRows });
+  }
   readonly desktop = isTauri();
   readonly systemInfo = signal<Record<string, HostSystemInfo>>({});
   private readonly systemRequests = new Map<string, Promise<InventorySystemResponse>>();

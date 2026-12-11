@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core';
+import { downloadJson } from '../download-json';
 import type { PackageRun } from './packages/package-updates.service';
 import type { RebootRun } from './reboot/reboots.service';
 
@@ -46,11 +47,6 @@ export class RolloutSummary {
 
   download() {
     const summary = this.summary();
-    const url = URL.createObjectURL(new Blob([JSON.stringify(summary, null, 2) + '\n'], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `admin-tower-${summary.action}-${summary.runId}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadJson(`admin-tower-${summary.action}-${summary.runId}.json`, summary);
   }
 }

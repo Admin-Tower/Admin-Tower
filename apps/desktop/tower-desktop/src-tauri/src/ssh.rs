@@ -76,8 +76,17 @@ impl Environment {
     pub fn key_file(&self, filename: &str) -> Result<PathBuf> {
         inventory::validate_filename(filename)?;
         let path = self.ssh_dir()?.join(filename);
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err("The selected SSH key file is missing from ~/.ssh.".into());
+            }
+            Err(_) => return Err("Cannot access the selected SSH key file in ~/.ssh.".into()),
+            Ok(_) => {}
+        }
         // Only metadata is inspected: no private key bytes are read by Admin-Tower.
-        inventory::protected_file(&path, true)?;
+        inventory::protected_file(&path, true).map_err(|error| {
+            format!("The selected SSH key file is inaccessible or unsafe. {error}")
+        })?;
         literal_path(&path)?;
         Ok(path)
     }
@@ -255,6 +264,23 @@ pub struct Prepared {
     _public_identity: Option<tempfile::NamedTempFile>,
 }
 
+pub(crate) fn trust_guidance(message: &str) -> Option<&'static str> {
+    let detail = message.to_ascii_lowercase();
+    if detail.contains("remote host identification has changed")
+        || detail.contains("offending ") && detail.contains("key in ")
+    {
+        Some("The saved SSH host key differs from the server’s key. Verify the replacement fingerprint through the provider console or with the server administrator before updating known_hosts.")
+    } else if detail.contains("no ") && detail.contains("host key is known for")
+        || detail.contains("authenticity of host")
+    {
+        Some("This host has no trusted SSH key. Obtain its fingerprint through a trusted channel and enroll the verified key in known_hosts before retrying.")
+    } else if detail.contains("host key verification failed") {
+        Some("SSH host-key verification failed. Check the trusted fingerprint and known_hosts entry for this address and port.")
+    } else {
+        None
+    }
+}
+
 pub fn prepare(host: &Host, environment: &Environment, directory: &Path) -> Result<Prepared> {
     inventory::validate_host(&host.settings)?;
     let known_hosts = environment.ssh_dir()?.join("known_hosts");
@@ -266,10 +292,7 @@ pub fn prepare(host: &Host, environment: &Environment, directory: &Path) -> Resu
             (environment.key_file(filename)?, "none".to_owned(), None)
         }
         Authentication::Agent { fingerprint } => {
-            let key = agent_identities(environment)?
-                .into_iter()
-                .find(|key| &key.fingerprint == fingerprint)
-                .ok_or("The selected agent identity is no longer loaded. Load it and retry.")?;
+            let key = selected_agent_identity(agent_identities(environment)?, fingerprint)?;
             let mut public = tempfile::Builder::new()
                 .prefix("agent-")
                 .suffix(".pub")
@@ -289,6 +312,16 @@ pub fn prepare(host: &Host, environment: &Environment, directory: &Path) -> Resu
         arguments: ssh_arguments(host, &identity, &known_hosts, &agent)?,
         _public_identity: public,
     })
+}
+
+fn selected_agent_identity(
+    identities: Vec<AgentIdentity>,
+    fingerprint: &str,
+) -> Result<AgentIdentity> {
+    identities
+        .into_iter()
+        .find(|key| key.fingerprint == fingerprint)
+        .ok_or_else(|| "The selected agent identity is no longer loaded. Load it and retry.".into())
 }
 
 fn ssh_arguments(

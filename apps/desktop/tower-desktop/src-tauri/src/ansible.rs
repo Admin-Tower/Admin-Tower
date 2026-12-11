@@ -148,7 +148,10 @@ pub(crate) fn invoke_cancellable(
             .or(value["stdout"].as_str())
             .unwrap_or("Ansible operation could not be verified. Refresh the host.");
         let stderr = value["stderr"].as_str().unwrap_or_default();
-        return Err(format!("{message}\n{stderr}")
+        let detail = format!("{message}\n{stderr}");
+        let guidance = crate::ssh::trust_guidance(&detail);
+        return Err(guidance
+            .map_or(detail.clone(), |guidance| format!("{guidance}\n{detail}"))
             .trim()
             .chars()
             .take(8000)

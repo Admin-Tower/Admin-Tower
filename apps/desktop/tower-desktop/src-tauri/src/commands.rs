@@ -201,6 +201,38 @@ async fn blocking<T: Send + 'static>(
 pub async fn list_hosts(state: State<'_, Arc<Backend>>) -> Result<Vec<Host>> {
     blocking(state.inner().clone(), |b| b.store.list()).await
 }
+#[tauri::command]
+pub async fn export_inventory_metadata(
+    state: State<'_, Arc<Backend>>,
+) -> Result<serde_json::Value> {
+    blocking(state.inner().clone(), |b| b.store.export_metadata()).await
+}
+#[tauri::command]
+pub async fn backup_inventory(state: State<'_, Arc<Backend>>) -> Result<serde_json::Value> {
+    blocking(state.inner().clone(), |b| b.store.backup()).await
+}
+#[tauri::command]
+pub async fn restore_inventory(
+    state: State<'_, Arc<Backend>>,
+    source: String,
+    approved_revision: Option<String>,
+) -> Result<crate::inventory::RestorePreview> {
+    blocking(state.inner().clone(), move |b| {
+        b.store.restore(&source, approved_revision.as_deref())
+    })
+    .await
+}
+#[tauri::command]
+pub async fn import_inventory_hosts(
+    state: State<'_, Arc<Backend>>,
+    source: String,
+    reviewed_rows: Option<Vec<usize>>,
+) -> Result<Vec<crate::inventory::ImportRow>> {
+    blocking(state.inner().clone(), move |b| {
+        b.store.import_hosts(&source, reviewed_rows.as_deref())
+    })
+    .await
+}
 
 #[tauri::command]
 pub async fn save_host(
