@@ -1,0 +1,49 @@
+<section class="mx-auto max-w-6xl" aria-labelledby="readiness-title">
+  <a routerLink="/automation">Automation</a>
+  <h1 id="readiness-title">Ubuntu release upgrade readiness</h1>
+  <p>Assess host readiness using the Ubuntu release policy and cached APT indexes. No packages are installed and no release upgrade is started.</p>
+  @if (!desktop) {
+    <p>Open Admin-Tower for Linux to check saved hosts.</p>
+  } @else {
+    <div class="my-4 rounded-xl border border-[var(--tower-border)] p-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="m-0 text-base">{{ hosts().length }} {{ hosts().length === 1 ? 'host' : 'hosts' }} selected</h2>
+        <button matButton="filled" type="button" [disabled]="!canCheck()" (click)="check()">Check upgrade readiness</button>
+      </div>
+      @if (loading()) { <p>Loading saved hosts…</p> }
+      @else if (hosts().length > 32) { <p>Select up to 32 hosts at a time.</p> }
+      @else if (!hosts().length || (hostId === null && selection.missingCount())) {
+        <p>Choose available targets in <a routerLink="/hosts">Hosts</a> or <a routerLink="/groups">Groups</a>.</p>
+      } @else {
+        <ul class="flex flex-wrap gap-x-6 text-sm" aria-label="Assessment targets">
+          @for (host of hosts(); track host.id) { <li>{{ host.settings.name }}</li> }
+        </ul>
+      }
+    </div>
+    @if (error() || run.error()) { <p role="alert">{{ error() || run.error() }}</p> }
+    @if (run.pending()) { <p role="status">Checking hosts… Results appear when the assessment completes.</p> }
+    @if (run.completed(); as completed) {
+      <p class="text-sm">Last assessment {{ completed | date:'medium' }}</p>
+      <ul class="grid list-none gap-3 p-0" aria-label="Upgrade readiness results">
+        @for (result of run.results(); track result.hostId) {
+          <li class="rounded-xl border border-[var(--tower-border)] p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <a class="font-semibold" [routerLink]="['/hosts', result.hostId]">{{ result.hostName }}</a>
+              <span class="rounded-full bg-slate-100 px-3 py-1 text-sm" [class.text-emerald-700]="result.state === 'ready'" [class.text-amber-900]="result.state === 'blocked'">{{ labels[result.state] }}</span>
+            </div>
+            <p class="text-sm">Current release: {{ result.current ?? 'Unknown' }} · Upgrade target: {{ result.target ?? 'Unconfirmed' }}</p>
+            @if (result.issues.length) {
+              <ul class="space-y-2 text-sm">
+                @for (issue of result.issues; track $index) {
+                  <li><strong>{{ issue.message }}</strong><br>{{ issue.nextStep }}</li>
+                }
+              </ul>
+            } @else {
+              <p class="text-sm">Review the target release notes and confirm backup and console access before planning a pilot upgrade.</p>
+            }
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>

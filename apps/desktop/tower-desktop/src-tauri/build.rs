@@ -13,6 +13,7 @@ fn main() {
             "start_ping",
             "latest_ping",
             "cancel_ping",
+            "check_upgrade_readiness",
             "preview_packages",
             "latest_packages",
             "apply_packages",

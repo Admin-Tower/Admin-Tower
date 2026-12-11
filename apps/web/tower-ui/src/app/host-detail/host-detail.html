@@ -6,6 +6,7 @@
       <header><div><h1>{{ selected.settings.name }}</h1><p class="endpoint">{{ selected.settings.username }}&#64;{{ selected.settings.address }}:{{ selected.settings.port }}</p></div>
         <div class="actions"><button matButton (click)="refresh()" [disabled]="locked() || refreshing()">{{ busy() || refreshing() ? 'Working…' : 'Refresh' }}</button>
           <button matButton="tonal" (click)="prepare({kind: 'inspect', elevated: true})" [disabled]="locked() || !terminal">Inspect with sudo</button>
+          <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a>
           <button matButton="filled" (click)="connect()" [disabled]="locked() || !terminal">Open terminal</button></div>
       </header>
       <div class="context-bar">

@@ -28,7 +28,7 @@
           </div>
           <h3 class="m-0 text-xl font-semibold">{{ task.name }}</h3>
           <p class="mb-6 mt-2 leading-relaxed text-[var(--tower-muted)]">{{ task.description }}</p>
-          <span class="mt-auto flex items-center gap-2 text-sm font-semibold text-blue-700"><span aria-hidden="true">▶</span> {{ task.id === 'ping' ? (runner.pending() ? 'Starting…' : 'Run Ping') : (task.id === 'reboot' ? 'Review reboot' : 'Review package updates') }}</span>
+          <span class="mt-auto flex items-center gap-2 text-sm font-semibold text-blue-700"><span aria-hidden="true">▶</span> {{ task.id === 'ping' ? (runner.pending() ? 'Starting…' : 'Run Ping') : (task.id === 'reboot' ? 'Review reboot' : task.id === 'upgrade-readiness' ? 'Check readiness' : 'Review package updates') }}</span>
         </button>
         <a [routerLink]="task.route" class="mt-3 inline-block text-sm" [attr.aria-label]="'View ' + task.name + ' results and details'">Results &amp; details</a>
       </li>

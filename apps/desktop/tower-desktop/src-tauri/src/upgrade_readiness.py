@@ -1,0 +1,120 @@
+"""Bounded Ubuntu release assessment. No package or release changes."""
+import json
+import os
+import platform
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from urllib.parse import urlsplit
+
+
+def command(*args, limit=5):
+    return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=limit, check=False)
+
+
+def assess():
+    issues = []
+    release = platform.freedesktop_os_release()
+    current = release.get("PRETTY_NAME", release.get("VERSION_ID", "Unknown"))
+    report = {"current": current, "ubuntu": release.get("ID") == "ubuntu", "target": None, "issues": issues}
+
+    def issue(severity, message, next_step):
+        issues.append({"severity": severity, "message": message, "nextStep": next_step})
+
+    if not report["ubuntu"]:
+        issue("blocked", "This host does not run Ubuntu.", "Choose an Ubuntu Server host.")
+        return report
+
+    def probe(label, next_step, check):
+        try:
+            check()
+        except (OSError, ValueError, SystemError, ImportError, subprocess.SubprocessError):
+            issue("unknown", f"Could not verify {label}.", next_step)
+
+    def disk():
+        seen = set()
+        for path, minimum_mib in (("/", 8192), ("/var", 4096), ("/boot", 512)):
+            device = Path(path).stat().st_dev
+            if device in seen:
+                continue
+            seen.add(device)
+            free = shutil.disk_usage(path).free // (1024 * 1024)
+            if free < minimum_mib:
+                issue("blocked", f"{path} has {free} MiB free. This assessment requires {minimum_mib} MiB.",
+                      "Free disk space and check readiness again.")
+
+    def packages():
+        audit = command("/usr/bin/dpkg", "--audit")
+        if audit.returncode:
+            raise OSError("dpkg audit failed")
+        if audit.stdout.strip():
+            issue("blocked", "dpkg reports incomplete package configuration.",
+                  "Review dpkg --audit and repair the package database.")
+        holds = command("/usr/bin/apt-mark", "showhold")
+        if holds.returncode:
+            raise OSError("apt-mark failed")
+        held = holds.stdout.split()
+        if held:
+            issue("blocked", f"{len(held)} held packages: " + ", ".join(held[:8]),
+                  "Review the package holds before planning an upgrade.")
+        simulation = command("/usr/bin/apt-get", "-s", "dist-upgrade", limit=10)
+        if simulation.returncode:
+            issue("blocked", "APT could not simulate an upgrade on the current release.",
+                  "Inspect the APT resolver and repair any broken dependencies.")
+        elif any(line.startswith(("Inst ", "Remv ")) for line in simulation.stdout.splitlines()):
+            issue("blocked", "Cached APT indexes show pending package changes.",
+                  "Refresh APT indexes and finish current-release maintenance first.")
+
+    def repositories():
+        import apt_pkg
+        apt_pkg.init()
+        sources = apt_pkg.SourceList()
+        if not sources.read_main_list() or not sources.list:
+            raise OSError("APT source list unavailable")
+        review = set()
+        for source in sources.list:
+            uri = urlsplit(source.uri)
+            host = (uri.hostname or "").lower()
+            official = uri.scheme in ("http", "https") and (
+                host in {"archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "old-releases.ubuntu.com"}
+                or host.endswith(".archive.ubuntu.com"))
+            if not official:
+                review.add(host or (uri.scheme + " repository"))
+        if review:
+            issue("blocked", "APT sources need review: " + ", ".join(sorted(review)[:8]),
+                  "Confirm compatibility of third-party sources and custom mirrors for the target release.")
+
+    def reboot():
+        if not os.access("/run", os.X_OK):
+            raise OSError("Cannot check runtime markers")
+        if Path("/run/reboot-required").exists():
+            issue("blocked", "Ubuntu reports a pending reboot.", "Complete a reviewed reboot first.")
+
+    def target():
+        result = command("/usr/bin/do-release-upgrade", "-c", limit=35)
+        match = re.search(r"^New release '([0-9][0-9. ]*(?:LTS)?)' available\.$", result.stdout, re.M)
+        if result.returncode == 0 and match:
+            report["target"] = match.group(1).strip()
+        elif "Prompt " in result.stdout and "never" in result.stdout:
+            issue("blocked", "Release upgrades are disabled by the host upgrade policy.",
+                  "Review the Prompt setting in /etc/update-manager/release-upgrades.")
+        elif "Release upgrade not possible right now" in result.stdout:
+            issue("blocked", "Ubuntu has temporarily blocked this upgrade path.",
+                  "Review Ubuntu's upgrade guidance and check again later.")
+        else:
+            issue("unknown", "Ubuntu did not confirm an upgrade target.",
+                  "Check release policy and access to Ubuntu release metadata, then run do-release-upgrade -c.")
+
+    probe("free space", "Check the root, /var and /boot filesystems.", disk)
+    probe("package state", "Check dpkg and APT access on the host.", packages)
+    probe("APT repositories", "Inspect enabled APT sources and confirm python3-apt is available.", repositories)
+    probe("pending reboot", "Check the Ubuntu reboot marker on the host.", reboot)
+    probe("upgrade target", "Check the Ubuntu release upgrader and metadata connectivity.", target)
+    return report
+
+
+if __name__ == "__main__":
+    os.environ.update(LC_ALL="C", LANG="C", LANGUAGE="C")
+    print(json.dumps(assess()))

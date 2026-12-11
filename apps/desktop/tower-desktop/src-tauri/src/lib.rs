@@ -19,6 +19,8 @@ mod maintenance_health;
 #[cfg(target_os = "linux")]
 mod port_scans;
 #[cfg(target_os = "linux")]
+mod upgrade_readiness;
+#[cfg(target_os = "linux")]
 mod ssh;
 
 /// Return before initializing the webview when launched by a terminal adapter.
@@ -56,6 +58,7 @@ pub fn run() {
         commands::start_ping,
         commands::latest_ping,
         commands::cancel_ping,
+        commands::check_upgrade_readiness,
         commands::preview_packages,
         commands::latest_packages,
         commands::apply_packages,

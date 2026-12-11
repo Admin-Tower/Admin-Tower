@@ -231,6 +231,27 @@ test it during preview, immediately before dispatch, and after the operation is
 verified. A failed precheck blocks dispatch. A failed postcheck reports that
 maintenance completed and stops the rollout before the next host.
 
+## Ubuntu release upgrade readiness
+
+Select a host or group in **Automation → Ubuntu release upgrade readiness**,
+or open the check from a host's Overview. The check uses Ansible with the
+saved SSH identity and needs no sudo. Up to 32 hosts can be assessed at once,
+with four concurrent checks. Results stay in the current app session.
+
+The assessment uses Ubuntu's `do-release-upgrade -c` to identify the target
+offered under the host's policy. It checks dpkg, held packages, pending changes
+reported by a simulation using cached APT indexes, a pending reboot, enabled
+APT sources, and the configured application health baseline. Custom mirrors
+and third-party repositories are flagged for review. Free-space thresholds
+are 8 GiB for root, 4 GiB for a separate /var and 512 MiB for a separate /boot.
+These thresholds are a screening rule, not a prediction of installer space.
+
+The assessment installs no packages, refreshes no APT indexes and starts no
+upgrade. Ubuntu's release checker may fetch and cache release metadata.
+An unconfirmed target or failed observation prevents a Ready result. A Ready
+result indicates suitability for pilot review. Review release notes, current
+package indexes, backups and recovery access before attempting an upgrade.
+
 ## Ubuntu Server package updates
 
 **Automation → Ubuntu package updates** uses the existing host/group selection.

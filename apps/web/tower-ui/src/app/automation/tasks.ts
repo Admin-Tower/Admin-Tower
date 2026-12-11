@@ -23,4 +23,12 @@ export const REBOOT_TASK = {
   route: '/automation/reboot',
 } as const;
 
-export const AUTOMATION_TASKS = [PING_TASK, PACKAGES_TASK, REBOOT_TASK] as const;
+export const UPGRADE_READINESS_TASK = {
+  id: 'upgrade-readiness',
+  name: 'Ubuntu release upgrade readiness',
+  category: 'Maintenance',
+  description: 'Check the upgrade target, package state, disk space, repositories and application health.',
+  route: '/automation/upgrade-readiness',
+} as const;
+
+export const AUTOMATION_TASKS = [PING_TASK, PACKAGES_TASK, REBOOT_TASK, UPGRADE_READINESS_TASK] as const;

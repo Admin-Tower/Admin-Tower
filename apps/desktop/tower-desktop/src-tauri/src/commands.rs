@@ -16,6 +16,38 @@ pub struct Backend {
     pub port_scans: crate::port_scans::Scans,
 }
 
+#[tauri::command]
+pub async fn check_upgrade_readiness(
+    state: State<'_, Arc<Backend>>,
+    targets: crate::inventory::AutomationTargets,
+) -> Result<Vec<crate::upgrade_readiness::Assessment>> {
+    let backend = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        static READINESS: Mutex<()> = Mutex::new(());
+        let _guard = READINESS.try_lock().map_err(|_| "An upgrade readiness check is already running.")?;
+        let (_, hosts) = backend.store.automation_snapshot(&targets)?;
+        if hosts.len() > 32 {
+            return Err("Select up to 32 hosts for an upgrade readiness check.".into());
+        }
+        let mut results = Vec::with_capacity(hosts.len());
+        for batch in hosts.chunks(4) {
+            std::thread::scope(|scope| {
+                let environment = &backend.environment;
+                let jobs: Vec<_> = batch.iter().map(|host| {
+                    scope.spawn(move || crate::upgrade_readiness::assess(host, environment))
+                }).collect();
+                for job in jobs {
+                    results.push(job.join().map_err(|_| "Upgrade readiness worker failed.")?);
+                }
+                Ok::<_, String>(())
+            })?;
+        }
+        Ok(results)
+    })
+    .await
+    .map_err(|_| "Upgrade readiness check did not complete.".to_owned())?
+}
+
 async fn blocking<T: Send + 'static>(
     backend: Arc<Backend>,
     operation: impl FnOnce(&Backend) -> Result<T> + Send + 'static,

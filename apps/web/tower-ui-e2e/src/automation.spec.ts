@@ -26,6 +26,35 @@ test('Ubuntu updates open for review without executing from the catalog', async 
 });
 
 
+test('a single-host readiness assessment requires an explicit check and reports its blocker', async ({ page }) => {
+  await page.addInitScript(() => {
+    const host = { id: 'alpha', settings: { name: 'Alpha', address: '192.0.2.1', username: 'admin', port: 22,
+      authentication: { kind: 'keyFile', filename: 'id_ed25519' } } };
+    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
+      invoke: async (command: string, args: unknown) => {
+        if (command === 'list_hosts') return [host];
+        if (command === 'list_host_groups') return [];
+        if (command === 'check_upgrade_readiness') {
+          sessionStorage.setItem('test-readiness-targets', JSON.stringify(args));
+          return [{ hostId: 'alpha', hostName: 'Alpha', current: 'Ubuntu 24.04 LTS', target: '26.04 LTS',
+            state: 'blocked', issues: [{ message: 'Ubuntu reports a pending reboot.', nextStep: 'Complete a reviewed reboot first.' }] }];
+        }
+        throw new Error('Unexpected command ' + command);
+      },
+    } });
+  });
+  await page.goto('/automation/upgrade-readiness?host=alpha');
+  await expect(page.getByRole('list', { name: 'Assessment targets' })).toHaveText('Alpha');
+  expect(await page.evaluate(() => sessionStorage.getItem('test-readiness-targets'))).toBeNull();
+  await page.getByRole('button', { name: 'Check upgrade readiness', exact: true }).click();
+  const results = page.getByRole('list', { name: 'Upgrade readiness results' });
+  await expect(results).toContainText('Blocked');
+  await expect(results).toContainText('26.04 LTS');
+  await expect(results).toContainText('Complete a reviewed reboot first.');
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-readiness-targets') ?? '{}')))
+    .toEqual({ targets: { hostIds: ['alpha'], groupIds: [] } });
+});
+
 test('desktop package workflow requires review and preserves results across navigation', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1100 });
   await page.addInitScript(() => {
