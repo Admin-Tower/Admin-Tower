@@ -30,6 +30,8 @@ pub struct HostInput {
     pub username: String,
     pub port: u16,
     pub authentication: Authentication,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance_check: Option<crate::maintenance_health::Check>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -125,6 +127,9 @@ pub fn validate_host(host: &HostInput) -> Result<()> {
     }
     if host.port == 0 {
         return Err("Port must be between 1 and 65535.".into());
+    }
+    if let Some(check) = &host.maintenance_check {
+        check.validate()?;
     }
     match &host.authentication {
         Authentication::KeyFile { filename } => validate_filename(filename)?,

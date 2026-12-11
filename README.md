@@ -218,6 +218,19 @@ with a fixed local Python interpreter; it never executes received shell commands
 or contacts production hosts. Browser group tests use mocked native IPC and
 provide separate evidence for UI behavior.
 
+## Application checks during maintenance
+
+Edit a host to add an optional **Maintenance health check**. Use an HTTP(S)
+endpoint that returns a 2xx response, or a systemd `.service` unit that should
+be active. The check runs from the managed host without sudo. HTTP checks
+validate TLS and follow no redirects. URLs cannot contain credentials, query
+parameters or fragments, and response bodies are not collected.
+
+The check is part of the reviewed host configuration. APT and reboot workflows
+test it during preview, immediately before dispatch, and after the operation is
+verified. A failed precheck blocks dispatch. A failed postcheck reports that
+maintenance completed and stops the rollout before the next host.
+
 ## Ubuntu Server package updates
 
 **Automation → Ubuntu package updates** uses the existing host/group selection.
@@ -246,8 +259,7 @@ The initial scope is conservative package maintenance on Ubuntu Server:
   retaining that lock through installation. State changes or expired previews
   fail closed. Existing package-manager locks are respected, never deleted.
 - Verifies installed versions, `dpkg --audit`, and newly failed systemd units.
-  Reboot requirements are reported separately. Application endpoints are not
-  checked, and a successful result is not proof of application compatibility.
+  Reboot requirements are reported separately. Configured application checks run before and after maintenance.
 
 The fixed helper is transported with
 [`ansible.builtin.script`](https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/script_module.html).
@@ -525,9 +537,7 @@ supported even when `ssh.service` itself is disabled. The guarded reboot command
 is `/usr/sbin/shutdown -r now "Reboot requested through Admin-Tower"`.
 
 Hosts run sequentially. Verification requires a changed boot ID, working SSH,
-and systemd reaching `running` or `degraded`. Additional failed services stop
-remaining hosts and are reported separately; application endpoints are not
-checked. The Ansible wait is bounded (up to 600 seconds each for boot verification
+and systemd reaching `running` or `degraded`. Additional failed services and failed application checks stop remaining hosts. The Ansible wait is bounded (up to 600 seconds each for boot verification
 and readiness), and live command output is available in the task screen.
 
 **Stop after current host** and closing the desktop do not undo a submitted

@@ -95,6 +95,8 @@ test.describe('inventory with mocked native IPC', () => {
     await page.getByRole('option', { name: 'Key file in ~/.ssh' }).click();
     await page.getByRole('combobox', { name: 'Key file', exact: true }).click();
     await page.getByRole('option', { name: 'id_ed25519', exact: true }).click();
+    await page.getByLabel('Maintenance health check', { exact: true }).selectOption('service');
+    await page.getByRole('textbox', { name: 'Service unit', exact: true }).fill('my-app.service');
     await page.getByRole('button', { name: 'Save host', exact: true }).click();
     await expect(page.getByRole('status')).toHaveText('Host saved.');
     await page.reload();
@@ -103,6 +105,7 @@ test.describe('inventory with mocked native IPC', () => {
     await expect(page.getByRole('heading', { name: 'No matching hosts' })).toBeVisible();
     await page.getByRole('searchbox', { name: 'Search hosts' }).fill('');
     await page.getByRole('button', { name: 'Edit Production', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Service unit', exact: true })).toHaveValue('my-app.service');
     await page.getByRole('spinbutton', { name: 'Port' }).fill('2222');
     await page.getByRole('button', { name: 'Save host', exact: true }).click();
     await expect(page.locator('.host-identity .endpoint')).toHaveText('admin@server.example.com');

@@ -40,6 +40,9 @@
                 } @else if (result.state === 'successful' && result.rebootRequired) { <p class="text-sm text-amber-800">A new boot was verified, but Ubuntu still reports a pending reboot. Inspect the host before another reboot.</p> }
                 @if (plan.failedServices.length) { <p class="text-xs text-amber-800">Already failed before reboot: {{ plan.failedServices.join(', ') }}</p> }
               }
+              @if (result.host.settings.maintenanceCheck; as check) {
+                <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}</p>
+              }
               @if (result.message) { <p class="whitespace-pre-wrap break-words text-sm text-[var(--tower-muted)]">{{ result.message }}</p> }
               <tower-run-log [text]="result.logs" [label]="'Live logs · ' + result.host.settings.name" />
             </li>

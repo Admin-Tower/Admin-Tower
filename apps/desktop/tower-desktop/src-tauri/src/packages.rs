@@ -316,7 +316,7 @@ impl Packages {
             .name("ubuntu-packages".into())
             .spawn(move || {
                 let execution = execute(&shared, &directory, &env, mode, |host, env, action, id, digest| {
-                    remote_logged(&shared, host, env, action, id, digest)
+                    crate::maintenance_health::verify(host, env, action, || remote_logged(&shared, host, env, action, id, digest))
                 });
                 let mut session = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(run) = &mut session.run {
@@ -739,6 +739,7 @@ mod tests {
                             address: format!("192.0.2.{i}"),
                             username: "root".into(),
                             port: 22,
+                            maintenance_check: None,
                             authentication: inventory::Authentication::KeyFile {
                                 filename: "id_ed25519".into(),
                             },

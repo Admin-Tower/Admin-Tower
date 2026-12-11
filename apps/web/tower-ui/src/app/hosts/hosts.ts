@@ -366,6 +366,8 @@ export class Hosts implements OnInit {
       return a.settings[key].localeCompare(b.settings[key], undefined, { numeric: true, sensitivity: 'base' });
     });
   });
+  readonly checkKind = signal<'' | 'service' | 'http'>('');
+  readonly checkTarget = signal('');
   readonly form = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(120)]],
     address: ['', Validators.required],
@@ -503,6 +505,8 @@ export class Hosts implements OnInit {
     this.status.set('');
     this.editId.set(host?.id ?? null);
     const auth = host?.settings.authentication;
+    this.checkKind.set(host?.settings.maintenanceCheck?.kind ?? '');
+    this.checkTarget.set(host?.settings.maintenanceCheck?.target ?? '');
     this.form.reset({
       name: host?.settings.name ?? '', address: host?.settings.address ?? '',
       username: host?.settings.username ?? '', port: host?.settings.port ?? 22,
@@ -527,10 +531,14 @@ export class Hosts implements OnInit {
   async save() {
     if (this.form.invalid) { this.form.markAllAsTouched(); return; }
     const { name, address, username, port, kind, identity } = this.form.getRawValue();
+    const checkKind = this.checkKind();
+    const target = this.checkTarget().trim();
+    if (checkKind && !target) { this.error.set('Enter an application health check target.'); return; }
     await this.perform(async () => {
       const host = await this.service.save(this.editId(), {
         name: name.trim(), address: address.trim(), username: username.trim(), port,
         authentication: kind === 'agent' ? { kind, fingerprint: identity } : { kind, filename: identity },
+        ...(checkKind ? { maintenanceCheck: { kind: checkKind, target } } : {}),
       });
       this.hosts.update(hosts => this.editId() ? hosts.map(h => h.id === host.id ? host : h) : [...hosts, host]);
       this.editing.set(false);

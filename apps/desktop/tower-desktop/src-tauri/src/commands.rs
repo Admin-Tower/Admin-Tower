@@ -451,6 +451,7 @@ mod maintenance_tests {
                             address: "192.0.2.1".into(),
                             username: "root".into(),
                             port: 22,
+                            maintenance_check: None,
                             authentication: crate::inventory::Authentication::KeyFile {
                                 filename: "key".into(),
                             },

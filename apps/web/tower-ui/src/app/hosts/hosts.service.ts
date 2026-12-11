@@ -5,12 +5,15 @@ export type Authentication =
   | { kind: 'agent'; fingerprint: string }
   | { kind: 'keyFile'; filename: string };
 
+export type MaintenanceCheck = { kind: 'http' | 'service'; target: string };
+
 export interface HostInput {
   name: string;
   address: string;
   username: string;
   port: number;
   authentication: Authentication;
+  maintenanceCheck?: MaintenanceCheck;
 }
 export interface Host { id: string; settings: HostInput }
 export interface IdentityOptions {

@@ -15,6 +15,8 @@ mod reboots;
 #[cfg(target_os = "linux")]
 mod ansible;
 #[cfg(target_os = "linux")]
+mod maintenance_health;
+#[cfg(target_os = "linux")]
 mod port_scans;
 #[cfg(target_os = "linux")]
 mod ssh;

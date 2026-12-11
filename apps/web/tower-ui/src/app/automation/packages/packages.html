@@ -63,6 +63,9 @@
               @if (result.rebootRequired) {
                 <div class="mt-3 flex flex-wrap items-center gap-3"><p class="m-0 text-sm font-medium text-amber-800">{{ result.state === 'ready' ? 'Reboot pending · this preview installed no packages.' : 'Reboot required · no automatic reboot' }}</p><button matButton (click)="reviewReboot(result.host.id)" [disabled]="latest.active || unresolved() || pending()">Review reboot</button></div>
               }
+              @if (result.host.settings.maintenanceCheck; as check) {
+                <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}</p>
+              }
               @if (result.message) { <p class="mb-0 whitespace-pre-wrap break-words text-sm text-[var(--tower-muted)]">{{ result.message }}</p> }
               <tower-run-log [text]="result.logs ?? ''" [error]="result.logError ?? ''" [label]="'Live logs · ' + result.host.settings.name" />
               @if (result.plan; as plan) {

@@ -56,6 +56,21 @@
             <p class="hint">Only safe file candidates are listed; OpenSSH checks their key format. Passphrases are entered in the terminal.</p>
             @if (identities().keyError) { <p class="hint">{{ identities().keyError }}</p> }
           }
+          <div class="form-grid my-3">
+            <label>Maintenance health check
+              <select [value]="checkKind()" (change)="checkKind.set($any($event.target).value)">
+                <option value="">None</option><option value="http">HTTP endpoint</option><option value="service">systemd service</option>
+              </select>
+            </label>
+            @if (checkKind()) {
+              <mat-form-field appearance="outline">
+                <mat-label>{{ checkKind() === 'http' ? 'Health endpoint URL' : 'Service unit' }}</mat-label>
+                <input matInput [value]="checkTarget()" (input)="checkTarget.set($any($event.target).value)" maxlength="512"
+                  [placeholder]="checkKind() === 'http' ? 'http://127.0.0.1:8080/health' : 'my-app.service'">
+              </mat-form-field>
+              <p class="hint">Checked from this host before and after package updates and reboots.</p>
+            }
+          </div>
           <div class="actions">
             <button matButton="filled" type="submit" [disabled]="busy()">Save host</button>
             <button matButton type="button" (click)="editing.set(false)" [disabled]="busy()">Cancel</button>

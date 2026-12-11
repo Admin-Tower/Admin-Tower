@@ -41,6 +41,7 @@ fn settings() -> HostInput {
         address: "server.example.com".into(),
         username: "admin".into(),
         port: 22,
+        maintenance_check: None,
         authentication: Authentication::KeyFile {
             filename: "id_ed25519".into(),
         },
