@@ -6,7 +6,7 @@
       <header><div><h1>{{ selected.settings.name }}</h1><p class="endpoint">{{ selected.settings.username }}&#64;{{ selected.settings.address }}:{{ selected.settings.port }}</p></div>
         <div class="actions"><button matButton (click)="refresh()" [disabled]="locked() || refreshing()">{{ busy() || refreshing() ? 'Working…' : 'Refresh' }}</button>
           <button matButton="tonal" (click)="prepare({kind: 'inspect', elevated: true})" [disabled]="locked() || !terminal">Inspect with sudo</button>
-          @if (overview()?.capabilities?.releaseUpgrade) { <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a> }
+          @if (overview()?.capabilities?.releaseUpgrade || (overview()?.capabilities?.distro === 'debian' && overview()?.capabilities?.version === '12')) { <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a> }
           <button matButton (click)="runner.runQuick(selected.id)" [disabled]="runner.quickPending().has(selected.id)">Ping</button>
           <button matButton (click)="quickReboots.quickReboot(selected)" [disabled]="quickReboots.rebootPending() || quickReboots.rowReboot()?.active || !overview()?.capabilities?.reboot">Reboot</button>
           <button matButton="filled" (click)="connect()" [disabled]="locked() || !terminal">Open terminal</button></div>
@@ -161,7 +161,7 @@
             <dt>Services</dt><dd>{{ profile.services ? 'Requires systemd' : 'Unavailable' }}</dd>
             <dt>Package updates</dt><dd>{{ profile.packageUpdates ? 'Requires APT, Python APT and trusted repositories' : 'Unavailable' }}</dd>
             <dt>Reboot</dt><dd>{{ profile.reboot ? 'Requires systemd and SSH enabled at boot' : 'Unavailable' }}</dd>
-            <dt>Release upgrade</dt><dd>{{ profile.releaseUpgrade ? 'Check readiness and confirm a recovery checkpoint' : 'Unavailable' }}</dd>
+            <dt>Release upgrade</dt><dd>{{ profile.releaseUpgrade ? 'Check readiness and confirm a recovery checkpoint' : profile.distro === 'debian' && profile.version === '12' ? 'Readiness only for Debian 13' : 'Unavailable' }}</dd>
           </dl>
           <p>Unavailable operations have not been verified for this release. Each action checks its prerequisites when run.</p>
         </details>

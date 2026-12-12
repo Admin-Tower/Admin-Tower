@@ -25,7 +25,7 @@ export const REBOOT_TASK = {
 
 export const UPGRADE_READINESS_TASK = {
   id: 'upgrade-readiness',
-  name: 'Ubuntu release upgrade readiness',
+  name: 'Release upgrade readiness',
   category: 'Maintenance',
   description: 'Check the upgrade target, package state, disk space, repositories and application health.',
   route: '/automation/upgrade-readiness',

@@ -44,6 +44,16 @@ A separately reviewed reboot changed the boot ID from
 original pinned host key. To reproduce, use the Bookworm image in the
 command above. Additional eligible versions depend on repository state.
 
+### Debian 12 release readiness
+
+Run the Bookworm inspection command above with
+`tower-desktop:test-debian-readiness` on the same verified cloud image.
+The disposable fixture checks free space, flags the image's enabled
+`bookworm-backports` suite for review, and compares an active SSH service
+with an absent workload. The automated fixtures also cover a full disk and
+mixed release suites. Assessment uses cached APT metadata. Debian 13 is a
+planning target only. The desktop blocks execution even if all checks pass.
+
 ## Fedora and RHEL inspection evaluation
 
 | Fixture | Observed | Remaining evidence |

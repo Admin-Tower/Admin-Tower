@@ -1,4 +1,4 @@
-"""Bounded Ubuntu release assessment. No package or release changes."""
+"""Bounded Ubuntu and Debian release assessment. No package or release changes."""
 import json
 import os
 import platform
@@ -24,8 +24,10 @@ def assess():
     def issue(severity, message, next_step):
         issues.append({"severity": severity, "message": message, "nextStep": next_step})
 
-    if not report["ubuntu"]:
-        issue("blocked", "This host does not run Ubuntu.", "Choose an Ubuntu Server host.")
+    debian = release.get("ID") == "debian" and release.get("VERSION_ID") == "12"
+    report["debian12"] = debian
+    if not report["ubuntu"] and not debian:
+        issue("blocked", "This release has no readiness profile.", "Choose Ubuntu Server or Debian 12.")
         return report
 
     report["checks"] = {}
@@ -93,8 +95,15 @@ def assess():
             official = uri.scheme in ("http", "https") and (
                 host in {"archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "old-releases.ubuntu.com"}
                 or host.endswith(".archive.ubuntu.com"))
+            if debian:
+                official = (uri.scheme == "https" and host in {"deb.debian.org", "security.debian.org"}
+                            and source.dist in {"bookworm", "bookworm-updates", "bookworm-security"}
+                            and uri.path.rstrip("/") in {"/debian", "/debian-security"})
             if not official:
-                review.add(host or (uri.scheme + " repository"))
+                label = host or (uri.scheme + " repository")
+                if debian and re.fullmatch(r"[a-z0-9.-]{1,60}", source.dist):
+                    label += " (" + source.dist + ")"
+                review.add(label)
         if review:
             issue("blocked", "APT sources need review: " + ", ".join(sorted(review)[:8]),
                   "Confirm compatibility of third-party sources and custom mirrors for the target release.")
@@ -103,7 +112,7 @@ def assess():
         if not os.access("/run", os.X_OK):
             raise OSError("Cannot check runtime markers")
         if Path("/run/reboot-required").exists():
-            issue("blocked", "Ubuntu reports a pending reboot.", "Complete a reviewed reboot first.")
+            issue("blocked", "The host reports a pending reboot.", "Complete a reviewed reboot first.")
 
     def target():
         result = command("/usr/bin/do-release-upgrade", "-c", limit=35)
@@ -139,14 +148,20 @@ def assess():
         issue("blocked", "SSH startup at boot could not be confirmed.",
               "Verify that ssh.socket or ssh.service is enabled and active, then check readiness again.")
 
-    probe("system identity", "Verify this Ubuntu installation and check readiness again.", identity)
+    probe("system identity", "Verify this installation and check readiness again.", identity)
     probe("privilege", "Verify root or non-interactive sudo availability.", privilege)
     probe("SSH startup", "Check the SSH service and socket on this host.", ssh_startup)
     probe("free space", "Check the root, /var and /boot filesystems.", disk)
     probe("package state", "Check dpkg and APT access on the host.", packages)
     probe("APT repositories", "Inspect enabled APT sources and confirm python3-apt is available.", repositories)
-    probe("pending reboot", "Check the Ubuntu reboot marker on the host.", reboot)
-    probe("upgrade target", "Check the Ubuntu release upgrader and metadata connectivity.", target)
+    probe("pending reboot", "Check the reboot marker on the host.", reboot)
+    if debian:
+        report["target"] = "Debian 13 (trixie)"
+        report["checks"]["upgrade target"] = "review-only"
+        issue("blocked", "Debian 12 to 13 is assessment only.",
+              "Resolve any reported blockers. Release execution is unavailable in Admin-Tower.")
+    else:
+        probe("upgrade target", "Check the Ubuntu release upgrader and metadata connectivity.", target)
     return report
 
 

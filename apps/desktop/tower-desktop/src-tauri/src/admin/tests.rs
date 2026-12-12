@@ -639,3 +639,23 @@ fn certificates_are_limited_to_the_selected_saved_service() {
     assert!(certificate_target(&host, Some("https://other.example")).is_err());
     assert!(certificate_target(&host, None).is_err());
 }
+
+#[test]
+#[ignore = "requires a disposable Debian 12 guest with pinned loopback SSH"]
+fn live_debian_readiness() {
+    let (_dir, _store, mut host, _home, env) = disposable_host();
+    for (unit, expected) in [("ssh.service", true), ("admin-tower-absent.service", false)] {
+        host.settings.maintenance_check = Some(crate::maintenance_health::Check::Service {
+            target: unit.into(),
+        });
+        let result = serde_json::to_value(crate::upgrade_readiness::assess(&host, &env)).unwrap();
+        println!("{}", result["checks"]);
+        assert_eq!(result["state"], "blocked");
+        assert_eq!(result["target"], "Debian 13 (trixie)");
+        assert_eq!(result["checks"]["upgrade target"], "review-only");
+        assert_eq!(result["checks"]["APT repositories"], "blocked");
+        assert!(result["issues"].to_string().contains("bookworm-backports"));
+        assert_eq!(result["checks"]["free space"], "passed");
+        assert_eq!(result["checks"]["workload"] == "passed", expected);
+    }
+}

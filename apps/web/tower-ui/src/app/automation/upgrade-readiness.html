@@ -1,7 +1,7 @@
 <section class="mx-auto max-w-6xl" aria-labelledby="readiness-title">
   <a routerLink="/automation">Automation</a>
-  <h1 id="readiness-title" tabindex="-1">Ubuntu release upgrade readiness</h1>
-  <p>Assess host readiness using the Ubuntu release policy and cached APT indexes. No packages are installed and no release upgrade is started.</p>
+  <h1 id="readiness-title" tabindex="-1">Release upgrade readiness</h1>
+  <p>Check Ubuntu release policy or assess Debian 12 for Debian 13 using cached APT indexes. Debian is assessment only. No packages are installed and no release upgrade is started.</p>
   @if (!desktop) {
     <p>Open Admin-Tower for Linux to check saved hosts.</p>
   } @else {
@@ -109,7 +109,7 @@
       <p class="text-sm">Last assessment {{ completed | date:'medium' }}</p>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-sm">
-          <caption class="text-left font-semibold">Fleet readiness · Ubuntu release checks</caption>
+          <caption class="text-left font-semibold">Fleet readiness · Release checks</caption>
           <thead><tr><th scope="col">Host</th>@for (column of columns; track column.key) { <th scope="col" class="p-2">{{ column.label }}</th> }</tr></thead>
           <tbody>
             @for (result of run.results(); track result.hostId) {

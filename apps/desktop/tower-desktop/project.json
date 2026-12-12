@@ -33,6 +33,14 @@
         "command": "cargo test live_linux_read_only_inspection -- --ignored --nocapture"
       }
     },
+    "test-debian-readiness": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "apps/desktop/tower-desktop/src-tauri",
+        "command": "cargo test live_debian_readiness -- --ignored --nocapture"
+      }
+    },
     "test-debian-maintenance": {
       "executor": "nx:run-commands",
       "options": {

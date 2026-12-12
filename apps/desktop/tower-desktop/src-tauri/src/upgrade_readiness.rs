@@ -22,6 +22,8 @@ struct Report {
     checks: std::collections::BTreeMap<String, String>,
     current: String,
     ubuntu: bool,
+    #[serde(default)]
+    debian12: bool,
     target: Option<String>,
     issues: Vec<Issue>,
     #[serde(rename = "machineId")]
@@ -100,7 +102,7 @@ fn inspect(host: &Host, env: &Environment) -> Result<Report> {
 }
 
 fn state(report: &Report) -> &'static str {
-    if report
+    if !report.ubuntu || report.debian12 || report
         .issues
         .iter()
         .any(|issue| issue.severity == "blocked")
@@ -151,7 +153,7 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
     } else {
         "not-configured"
     }.into());
-    if report.ubuntu {
+    if report.ubuntu || report.debian12 {
         if let Some(check) = &host.settings.maintenance_check {
             if let Err(error) = check.run(host, env) {
                 report.checks.insert("workload".into(), crate::maintenance_health::outcome(&error).into());
@@ -253,6 +255,7 @@ mod tests {
             checks: Default::default(),
             current: "Ubuntu".into(),
             ubuntu: true,
+            debian12: false,
             target: None,
             issues: vec![],
             machine_id: Some("0123456789abcdef0123456789abcdef".into()),
@@ -261,6 +264,9 @@ mod tests {
         assert_eq!(state(&report), "unknown");
         report.target = Some("26.04 LTS".into());
         assert_eq!(state(&report), "ready");
+        report.debian12 = true;
+        assert_eq!(state(&report), "blocked");
+        report.debian12 = false;
         report.issues.push(Issue {
             severity: "unknown".into(),
             message: "Probe unavailable".into(),
