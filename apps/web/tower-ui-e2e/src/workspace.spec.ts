@@ -153,3 +153,24 @@ test('maintenance notifications are opt-in and open the reported run', async ({ 
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('notification') ?? '{}')))
     .toEqual({ action: 'packages', outcome: 'completed' });
 });
+
+test('shows saved OS, hostname and observation time before a fresh probe returns', async ({ page }) => {
+  await page.addInitScript(() => {
+    const host = { id: 'alpha', settings: { name: 'Alpha', address: 'alpha.example.invalid', username: 'admin',
+      port: 22, authentication: { kind: 'keyFile', filename: 'fixture' } } };
+    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string, args?: { withFacts?: boolean }) => {
+      if (command === 'list_hosts') return [args?.withFacts ? { ...host, facts: {
+        updatedAt: 1700000000000, name: 'Ubuntu cached', hostname: 'alpha.example', kernel: 'Linux 6.8',
+      } } : host];
+      if (command === 'host_system_info') return new Promise(() => undefined);
+      if (command === 'list_identities') return { agentIdentities: [], keyFiles: [] };
+      if (command.startsWith('latest_')) return null;
+      return [];
+    } } });
+  });
+  await page.goto('/hosts');
+  await expect(page.locator('.os-summary')).toContainText('Ubuntu cached');
+  await expect(page.getByText('alpha.example', { exact: true })).toBeVisible();
+  await expect(page.locator('time[datetime^="2023-11-"]')).toBeVisible();
+  await expect(page.getByText('Refreshing', { exact: false }).first()).toBeVisible();
+});

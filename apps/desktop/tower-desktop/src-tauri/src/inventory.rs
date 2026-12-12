@@ -683,6 +683,15 @@ impl Store {
         Ok(())
     }
 
+    pub fn remember_facts(&self, host: &Host, system: &str, collected_at: u64) {
+        let Ok(_lock) = self.lock() else { return };
+        let Ok(inventory) = self.read() else { return };
+        if inventory.hosts.iter().any(|current| current.id == host.id &&
+            crate::facts::endpoint(&current.settings) == crate::facts::endpoint(&host.settings)) {
+            crate::facts::remember(self, host, system, collected_at);
+        }
+    }
+
     pub fn list(&self) -> Result<Vec<Host>> {
         let _lock = self.lock()?;
         Ok(self.read()?.hosts)
@@ -699,6 +708,9 @@ impl Store {
                 .iter_mut()
                 .find(|h| h.id == id)
                 .ok_or("Host no longer exists. Refresh the inventory.")?;
+            if crate::facts::endpoint(&existing.settings) != crate::facts::endpoint(&settings) {
+                crate::facts::forget(self, &id);
+            }
             existing.settings = settings;
             existing.clone()
         } else {
@@ -725,7 +737,9 @@ impl Store {
         for group in &mut inventory.groups {
             group.member_ids.retain(|member| member != id);
         }
-        self.write(&inventory)
+        self.write(&inventory)?;
+        crate::facts::forget(self, id);
+        Ok(())
     }
 
     pub fn groups(&self) -> Result<Vec<Group>> {

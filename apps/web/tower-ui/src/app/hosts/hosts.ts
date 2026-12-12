@@ -663,7 +663,7 @@ export class Hosts implements OnInit {
   async refresh() {
     void this.refreshPing();
     await this.perform(async () => {
-      const hostRequest = this.service.list().then(hosts => {
+      const hostRequest = this.service.list(true).then(hosts => {
         if (this.destroyRef.destroyed) return;
         this.hosts.set(hosts);
         this.loaded.set(true);

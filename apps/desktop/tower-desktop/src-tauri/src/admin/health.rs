@@ -8,9 +8,9 @@ pub(super) const COLLECTOR: &str = include_str!("inventory-health.sh");
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemInfo {
-    target: Host,
-    collected_at: u64,
-    sections: Vec<Section>,
+    pub(super) target: Host,
+    pub(super) collected_at: u64,
+    pub(super) sections: Vec<Section>,
     health: Health,
     #[serde(skip_serializing_if = "Option::is_none")]
     kernel_inventory: Option<KernelInventory>,

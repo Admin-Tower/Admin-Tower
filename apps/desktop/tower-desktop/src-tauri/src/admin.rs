@@ -508,7 +508,11 @@ pub fn system_info(store: &Store, environment: &Environment, id: &str) -> Result
                 .into(),
         );
     }
-    health::parse(&output.output, host, now())
+    let info = health::parse(&output.output, host, now())?;
+    if let Some(section) = info.sections.first() {
+        store.remember_facts(&info.target, &section.output, info.collected_at);
+    }
+    Ok(info)
 }
 
 pub fn inspect(store: &Store, environment: &Environment, id: &str) -> Result<Overview> {

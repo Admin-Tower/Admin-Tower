@@ -284,8 +284,10 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[tauri::command]
-pub async fn list_hosts(state: State<'_, Arc<Backend>>) -> Result<Vec<Host>> {
-    blocking(state.inner().clone(), |b| b.store.list()).await
+pub async fn list_hosts(state: State<'_, Arc<Backend>>, with_facts: Option<bool>) -> Result<Vec<crate::facts::Row>> {
+    blocking(state.inner().clone(), move |b| {
+        Ok(crate::facts::rows(&b.store, b.store.list()?, with_facts.unwrap_or(false)))
+    }).await
 }
 #[tauri::command]
 pub async fn export_inventory_metadata(

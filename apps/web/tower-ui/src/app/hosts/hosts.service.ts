@@ -134,7 +134,24 @@ export class HostsService {
   portScans() { return this.call<PortScanRun[]>('list_port_scans'); }
   startPortScan(hostId: string, scope: 'common' | 'full') { return this.call<PortScanRun>('start_port_scan', { hostId, scope }); }
   latestPortScan(hostId: string) { return this.call<PortScanRun | null>('latest_port_scan', { hostId }); }
-  list() { return this.call<Host[]>('list_hosts'); }
+  async list(withFacts = false) {
+    type Row = Host & { facts?: Pick<HostSystemInfo, 'name' | 'hostname' | 'kernel' | 'updatedAt' | 'uptimeSeconds'> };
+    const rows = await this.call<Row[]>('list_hosts', withFacts ? { withFacts } : undefined);
+    if (!withFacts) return rows;
+    const hosts = rows.map(({ id, settings }) => ({ id, settings }));
+    this.systemInfo.update(current => {
+      const next = { ...current };
+      for (const { id, settings, facts } of rows) {
+        if (!facts?.name || !facts.updatedAt) continue;
+        const key = connectionKey({ id, settings });
+        if (current[id]?.settings === key && (current[id].pending || current[id].updatedAt >= facts.updatedAt)) continue;
+        next[id] = { settings: key, name: facts.name, hostname: facts.hostname, kernel: facts.kernel,
+          updatedAt: facts.updatedAt, uptimeSeconds: facts.uptimeSeconds ?? undefined, pending: false, error: '' };
+      }
+      return next;
+    });
+    return hosts;
+  }
   identities() { return this.call<IdentityOptions>('list_identities'); }
   terminals() { return this.call<Terminal[]>('list_terminals'); }
   save(id: string | null, settings: HostInput) { return this.call<Host>('save_host', { id, settings }); }

@@ -9,6 +9,7 @@ mod diagnostics;
 #[cfg(target_os = "linux")]
 mod htop;
 #[cfg(target_os = "linux")]
+mod facts;
 mod inventory;
 #[cfg(target_os = "linux")]
 mod packages;
