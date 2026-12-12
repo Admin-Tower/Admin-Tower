@@ -322,6 +322,11 @@ class PackageTests(unittest.TestCase):
                 helper.preview(self.directory)
         self.assertFalse((self.directory / 'preview.json').exists())
 
+    def test_local_refresh_deadline_is_not_a_repository_failure(self):
+        with patch.object(helper, 'command', side_effect=RuntimeError('Command timed out: /usr/bin/apt-get')):
+            with self.assertRaisesRegex(RuntimeError, 'index refresh exceeded the time limit'):
+                helper.refresh_indexes()
+
     def test_repository_causes_show_only_failing_hosts(self):
         for reason, category in [
             ('Temporary failure resolving mirror', 'DNS failure'),

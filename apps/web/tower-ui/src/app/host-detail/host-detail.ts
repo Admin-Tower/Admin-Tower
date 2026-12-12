@@ -295,6 +295,7 @@ export class HostDetail {
       { label: 'Operating system', value: value('PRETTY_NAME=') },
       { label: 'Hostname', value: value('Hostname:') },
       { label: 'Kernel', value: value('Kernel:') },
+      ...(value('SELinux:') === 'Unavailable' ? [] : [{ label: 'SELinux', value: value('SELinux:') }]),
       { label: 'Uptime', value: value('Uptime:') },
       { label: 'Logical CPUs', value: value('Logical CPUs:') },
       { label: 'Load · 1 / 5 / 15 min', value: value('Load:').split(/\s+/).slice(0, 3).join(' / ') },

@@ -15,6 +15,13 @@ section system sh -c '
   cat /etc/os-release
   printf "\nHostname: "; hostname
   printf "Kernel: "; uname -srmo
+  if command -v getenforce >/dev/null 2>&1; then
+    mode=$(getenforce 2>/dev/null) || mode=Unknown
+    case "$mode" in
+      Enforcing|Permissive|Disabled) printf "SELinux: %s\n" "$mode" ;;
+      *) printf "SELinux: Unknown\n" ;;
+    esac
+  fi
   printf "Uptime: "; uptime -p
   printf "Logical CPUs: "; getconf _NPROCESSORS_ONLN
   printf "Load: "; cat /proc/loadavg

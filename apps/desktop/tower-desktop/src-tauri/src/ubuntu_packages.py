@@ -38,13 +38,15 @@ def recovery_review():
 
 def command(args):
     print('$ ' + shlex.join(args), flush=True)
+    # Leave time for the solver inside the controller's 300-second preview deadline.
+    limit = 210 if args[0] == '/usr/bin/apt-get' and args[-1] == 'update' else 120
     # A temporary file avoids pipe deadlocks and permits a strict command timeout.
     with tempfile.TemporaryFile() as output:
         with subprocess.Popen(args, stdout=output, stderr=subprocess.STDOUT) as process:
             started, offset, captured = time.monotonic(), 0, bytearray()
             while True:
                 finished = process.poll() is not None
-                if not finished and time.monotonic() - started > 120:
+                if not finished and time.monotonic() - started > limit:
                     process.kill()
                     raise RuntimeError('Command timed out: ' + args[0])
                 chunk = os.pread(output.fileno(), 65536, offset)
@@ -273,6 +275,8 @@ def refresh_indexes():
     try:
         command(['/usr/bin/apt-get', '-o', 'APT::Update::Error-Mode=any', 'update'])
     except RuntimeError as error:
+        if str(error) == 'Command timed out: /usr/bin/apt-get':
+            raise RuntimeError('APT index refresh exceeded the time limit. Check mirror speed and host load, then preview again.') from error
         raise RuntimeError(repository_failure(str(error))) from error
 
 

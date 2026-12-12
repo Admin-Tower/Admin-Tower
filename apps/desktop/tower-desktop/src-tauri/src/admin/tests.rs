@@ -172,6 +172,29 @@ fn live_linux_read_only_inspection() {
         std::env::var("ADMIN_TOWER_EXPECT_DISTRO").unwrap()
     );
     assert!(capabilities.inspect);
+    if std::env::var("ADMIN_TOWER_VM_ARCH").as_deref() == Ok("arm64") {
+        let system = info["sections"][0]["output"].as_str().unwrap();
+        assert!(system.lines().any(|line| line.starts_with("Kernel: ") && line.contains("aarch64")),
+            "Missing arm64 kernel evidence: {system}");
+        assert!(capabilities.package_updates);
+    }
+    if capabilities.distro == "rhel" {
+        assert!(!capabilities.accounts && !capabilities.services && !capabilities.package_updates
+            && !capabilities.reboot && !capabilities.release_upgrade);
+        let section = |id: &str| result.sections.iter()
+            .find(|s| s.id == id && s.status == "ok" && !s.truncated)
+            .unwrap_or_else(|| panic!("Missing complete {id} evidence")).output.as_str();
+        let system = section("system");
+        let kernel = system.lines().find(|line| line.starts_with("Kernel: Linux ")).unwrap();
+        let mode = system.lines().find(|line| matches!(*line,
+            "SELinux: Enforcing" | "SELinux: Permissive" | "SELinux: Disabled")).unwrap();
+        assert!(section("services").lines().any(|line| line.split_whitespace().take(4)
+            .eq(["sshd.service", "loaded", "active", "running"])));
+        assert!(section("storage").lines().any(|line| line.split_whitespace().last() == Some("/")));
+        assert_eq!(info["health"]["disk"]["complete"], true);
+        assert!(info["health"]["failedServices"].is_number());
+        println!("Verified {kernel}, {mode}, sshd.service and mounted root on RHEL {}", capabilities.version);
+    }
     for section in ["system", "users", "groups", "services", "storage"] {
         assert!(
             result

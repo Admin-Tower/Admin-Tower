@@ -76,14 +76,29 @@ if [[ ${ADMIN_TOWER_VM_SNAPSHOT:-} == 1 ]]; then
   export ADMIN_TOWER_VM_QMP="$monitor/qmp"
 fi
 firmware_args=()
-if [[ ${ADMIN_TOWER_VM_UEFI:-} == 1 ]]; then
+machine=(qemu-system-x86_64 -accel kvm -cpu host)
+attempts=60
+if [[ ${ADMIN_TOWER_VM_ARCH:-amd64} == arm64 ]]; then
+  machine=(qemu-system-aarch64 -machine virt -accel tcg -cpu max)
+  attempts=240
+  # Boot the kernel and initramfs extracted from the same verified Debian guest.
+  : "${ADMIN_TOWER_ARM_KERNEL:?Provide the verified image kernel}"
+  : "${ADMIN_TOWER_ARM_INITRD:?Provide its matching initramfs}"
+  firmware_args=(
+    -kernel "$ADMIN_TOWER_ARM_KERNEL" -initrd "$ADMIN_TOWER_ARM_INITRD"
+    -append "console=ttyAMA0 root=/dev/vda1 ro rootwait"
+  )
+elif [[ ${ADMIN_TOWER_VM_ARCH:-amd64} != amd64 ]]; then
+  echo 'Expected amd64 or arm64' >&2
+  exit 2
+elif [[ ${ADMIN_TOWER_VM_UEFI:-} == 1 ]]; then
   cp /usr/share/OVMF/OVMF_VARS_4M.fd "$guest/uefi-vars.fd"
   firmware_args=(
     -drive file=/usr/share/OVMF/OVMF_CODE_4M.fd,if=pflash,format=raw,readonly=on
     -drive "file=$guest/uefi-vars.fd,if=pflash,format=raw"
   )
 fi
-qemu-system-x86_64 -accel kvm -cpu host -smp 4 -m 4096 -display none \
+"${machine[@]}" -smp 4 -m 4096 -display none \
   -serial "file:$evidence/guest.log" \
   -drive "file=$guest/guest.qcow2,if=virtio,node-name=guest-disk" \
   -drive "file=$guest/seed.iso,format=raw,if=virtio,readonly=on" \
@@ -96,7 +111,7 @@ vm_pid=$!
 ssh_args=(-n -F /dev/null -p "$ssh_port" -i "$guest/client" -o BatchMode=yes
           -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$guest/known_hosts"
           -o ConnectTimeout=3 "$ssh_user@127.0.0.1")
-for ((attempt = 0; attempt < 60; attempt++)); do
+for ((attempt = 0; attempt < attempts; attempt++)); do
   kill -0 "$vm_pid"
   if ssh "${ssh_args[@]}" true 2>/dev/null; then
     break

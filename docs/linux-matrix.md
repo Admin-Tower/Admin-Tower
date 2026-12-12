@@ -135,3 +135,39 @@ and `python3-audit` moved from `4.2.1-2.fc45` to `4.2.2-2.fc45` on x86_64.
 The boot ID changed from `515ffffa-7fe3-4da4-a254-1e86aaac0722` to
 `d27004d0-f768-46c3-b132-0a7edaecf17b`. Strict SSH returned, systemd
 reported `running`, and the configured `auditd.service` was active.
+
+## Full RHEL inspection gate
+
+Supply an authorized RHEL KVM cloud image verified against its vendor
+checksum. The image must support cloud-init with the NoCloud seed. Set
+the login to the image's documented cloud user.
+
+```bash
+ADMIN_TOWER_VM_SSH_USER=cloud-user ADMIN_TOWER_EXPECT_DISTRO=rhel NX_DAEMON=false \
+  bash apps/desktop/tower-desktop/tests/with-ubuntu-vm.sh /path/to/verified-rhel.qcow2 -- \
+  pnpm nx run tower-desktop:test-linux-inspection --excludeTaskDependencies
+```
+
+The native fixture requires pinned SSH, the guest kernel, active sshd
+under systemd, failed-service evidence, mounted root and disk observations,
+and an explicit SELinux mode. Missing or unknown SELinux status fails the
+gate. Write capabilities must remain disabled. Full RHEL acceptance is pending.
+
+## ARM64 managed host
+
+Use Debian 12 generic arm64 with its official SHA512 manifest. Install
+QEMU system emulation for aarch64, qemu-img, genisoimage, sfdisk, debugfs,
+OpenSSH, Ansible and the workspace toolchain on the controller. Run from
+the repository root with space for two temporary sparse disk copies.
+
+```bash
+bash apps/desktop/tower-desktop/tests/inspect-debian-arm64.sh \
+  /path/to/debian-12-generic-arm64.qcow2 /path/to/SHA512SUMS
+```
+
+The wrapper validates the image, extracts its matching kernel and initramfs
+without mounting a disk and boots an isolated overlay under QEMU TCG.
+It checks the reported aarch64 kernel, collects the native host snapshot
+and runs an APT review. Package apply is explicitly unset. Both Nx targets
+disable result caching. This tests an emulated managed host. Native arm64
+desktop packaging has separate CI evidence.

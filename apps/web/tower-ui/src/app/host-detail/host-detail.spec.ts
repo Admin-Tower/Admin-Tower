@@ -207,6 +207,18 @@ describe('HostDetail', () => {
     expect(Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === 'Reboot')?.disabled).toBe(true);
   });
 
+  it('shows observed SELinux mode without inferring disabled from missing evidence', async () => {
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    expect(component.facts().some(f => f.label === 'SELinux')).toBe(false);
+    service.inspect.mockResolvedValue({ ...overview, supported: false, sections: [
+      { id: 'system', status: 'ok', output: 'ID=rhel\nVERSION_ID=9.6\nSELinux: Enforcing', truncated: false },
+    ] });
+    await component.refresh();
+    expect(component.facts()).toContainEqual({ label: 'SELinux', value: 'Enforcing' });
+  });
+
   it('disables changes on unsupported hosts', async () => {
     service.inspect.mockResolvedValue({ ...overview, supported: false });
     const fixture = TestBed.createComponent(HostDetail); await fixture.whenStable();
