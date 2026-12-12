@@ -141,6 +141,9 @@
     @if (tab() === 'storage') { <button matButton (click)="loadEvidence('disk-health')">Read disk health</button> }
     @if (tab() === 'system') { <button matButton (click)="loadEvidence('repositories')">Inspect APT repositories</button> }
     @if (tab() === 'system') { <button matButton (click)="loadEvidence('clock')">Check time synchronization</button> }
+    @if (tab() === 'system' && certificateTarget(); as target) {
+      <button matButton (click)="loadEvidence('certificate', target)">Verify HTTPS certificate · {{ target }}</button>
+    }
     @if (tab() === 'system') { <dl class="facts">@for (fact of facts(); track fact.label) { <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div> }</dl> }
     @if (tab() === 'system' && snapshot.capabilities?.distro === 'ubuntu') {
       <details class="notice" (toggle)="$any($event.target).open && loadKernels()">
@@ -216,7 +219,7 @@
       </details>
     }
     @if (evidence(); as current) {
-      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || ((current.kind === 'service' || current.kind === 'failure') && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage') || (current.kind === 'kernel-preview' && tab() === 'system') || (current.kind === 'clock' && tab() === 'system') || (current.kind === 'repositories' && tab() === 'system') || (current.kind === 'disk-health' && tab() === 'storage'))) {
+      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || ((current.kind === 'service' || current.kind === 'failure') && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage') || (current.kind === 'kernel-preview' && tab() === 'system') || (current.kind === 'certificate' && tab() === 'system') || (current.kind === 'clock' && tab() === 'system') || (current.kind === 'repositories' && tab() === 'system') || (current.kind === 'disk-health' && tab() === 'storage'))) {
         <section class="notice" aria-label="Host inspection evidence">
           @if (current.unit) { <h2>{{ current.unit }}</h2> }
           @if (current.loading) { <p role="status">Reading host evidence…</p> }

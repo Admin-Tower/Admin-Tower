@@ -550,12 +550,32 @@ pub fn host_evidence(
     let host = store.get(id)?;
     let root = crate::automation::private_root()?;
     let prepared = ssh::prepare(&host, environment, root.path())?;
+    if kind == "certificate" {
+        certificate_target(&host, unit)?;
+    }
     read_evidence(root.path(), crate::automation::host_variables(&host, &prepared), kind, unit)
+}
+
+fn certificate_target(host: &Host, expected: Option<&str>) -> Result<()> {
+    let Some(crate::maintenance_health::Check::Http { target }) = &host.settings.maintenance_check else {
+        return Err("Configure an HTTPS health check on this host first.".into());
+    };
+    if Some(target.as_str()) != expected || !target.starts_with("https://") {
+        return Err("HTTPS health check changed. Refresh the host.".into());
+    }
+    let url = tauri::Url::parse(target).map_err(|_| "Invalid HTTPS health check.")?;
+    if url.host().is_none() || url.port() == Some(0) || !url.username().is_empty()
+        || url.password().is_some() || url.query().is_some() || url.fragment().is_some()
+    {
+        return Err("Expected a saved HTTPS service without credentials.".into());
+    }
+    Ok(())
 }
 
 fn read_evidence(root: &Path, variables: serde_json::Value, kind: &str, unit: Option<&str>) -> Result<serde_json::Value> {
     match (kind, unit) {
         ("sudo" | "clock" | "repositories" | "storage" | "kernel-preview" | "disk-health", None) => {}
+        ("certificate", Some(_)) => {}
         ("service" | "failure", Some(unit)) => unit_name(unit)?,
         _ => return Err("Invalid host evidence request.".into()),
     }

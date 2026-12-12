@@ -617,3 +617,14 @@ fn diagnostic_evidence_fixtures() {
         .unwrap()
         .success());
 }
+
+#[test]
+fn certificates_are_limited_to_the_selected_saved_service() {
+    let (_dir, _store, mut host) = fixture();
+    let target = "https://service.example:8443/health";
+    assert!(certificate_target(&host, Some(target)).is_err());
+    host.settings.maintenance_check = Some(crate::maintenance_health::Check::Http { target: target.into() });
+    assert!(certificate_target(&host, Some(target)).is_ok());
+    assert!(certificate_target(&host, Some("https://other.example")).is_err());
+    assert!(certificate_target(&host, None).is_err());
+}

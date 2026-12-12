@@ -132,7 +132,32 @@ def clock():
                  remoteMillis=int(time.time() * 1000))]
 
 
+def certificate(target):
+    import socket
+    import ssl
+    from datetime import datetime, timezone
+    from urllib.parse import urlsplit
+    label = "TLS certificate · host trust store"
+    try:
+        url = urlsplit(target)
+        if url.scheme != "https" or not url.hostname or url.username or url.password:
+            raise ValueError()
+        context = ssl.create_default_context()
+        with socket.create_connection((url.hostname, url.port or 443), timeout=5) as conn:
+            with context.wrap_socket(conn, server_hostname=url.hostname) as tls:
+                expiry = ssl.cert_time_to_seconds(tls.getpeercert()["notAfter"])
+        expires = datetime.fromtimestamp(expiry, timezone.utc).isoformat()
+        return [dict(label=label, available=True, text=f"Verified · expires {expires}")]
+    except ssl.SSLCertVerificationError as error:
+        reason = "Expired" if error.verify_code == 10 else "Hostname or chain verification failed"
+        return [dict(label=label, available=False, text=reason + " · no verified expiry available.")]
+    except (OSError, ValueError, KeyError, OverflowError):
+        return [dict(label=label, available=False, text="Could not verify the configured HTTPS service.")]
+
+
 def evidence(kind, unit):
+    if kind == 'certificate':
+        return certificate(unit)
     if kind == 'clock':
         return clock()
     if kind == 'repositories':

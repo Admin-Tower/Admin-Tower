@@ -193,6 +193,10 @@ export class HostDetail {
       if (this.host()?.id === host.id) this.kernelError.set(this.message(error));
     } finally { this.kernelBusy.set(false); }
   }
+  readonly certificateTarget = computed(() => {
+    const check = this.host()?.settings.maintenanceCheck;
+    return check?.kind === 'http' && check.target.startsWith('https://') ? check.target : '';
+  });
   readonly evidence = signal<{ hostId: string; unit?: string; kind: EvidenceKind; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
   async loadEvidence(kind: EvidenceKind, unit?: string) {
     const host = this.host();

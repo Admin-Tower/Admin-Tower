@@ -40,3 +40,18 @@ with patch("__main__.probe", return_value=dict(available=True, text="NTPSynchron
 with patch("__main__.probe", return_value=dict(available=False, text="private")):
     assert not clock()[0]["available"]
 
+
+
+import ssl
+with patch("socket.create_connection") as connect, patch("ssl.create_default_context") as context:
+    tls = context.return_value.wrap_socket.return_value.__enter__.return_value
+    tls.getpeercert.return_value = {"notAfter":"Jan  1 00:00:00 2030 GMT"}
+    row = evidence("certificate", "https://service.example:8443/status")[0]
+    assert row["available"] and "2030-01-01" in row["text"]
+    connect.assert_called_once_with(("service.example", 8443), timeout=5)
+    assert context.return_value.wrap_socket.call_args.kwargs["server_hostname"] == "service.example"
+    error = ssl.SSLCertVerificationError()
+    error.verify_code = 10
+    context.return_value.wrap_socket.side_effect = error
+    assert "Expired" in certificate("https://service.example")[0]["text"]
+
