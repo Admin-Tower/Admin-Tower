@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { Component, computed, input, output } from '@angular/core';
 import { downloadJson } from '../download-json';
 import type { PackageRun } from './packages/package-updates.service';
@@ -42,9 +43,41 @@ export function retrySelection(run: PackageRun | RebootRun) {
   return { failed, uncertain, allowed: !run.active && !run.readOnly && run.phase === 'finished' && !!failed.length && !uncertain.length };
 }
 
+export function handover(run: PackageRun | RebootRun) {
+  const groups = [
+    { label: 'Unresolved', states: ['unknown', 'launching', 'running'] },
+    { label: 'Failed', states: ['failed'] },
+    { label: 'Queued', states: ['waiting', 'ready'] },
+    { label: 'Skipped', states: ['skipped'] },
+    { label: 'Completed', states: ['successful'] },
+  ];
+  return groups.map(group => ({
+    label: group.label,
+    hosts: run.results.filter(result => group.states.includes(result.state)).map(result => result.host),
+  }));
+}
+
 @Component({
   selector: 'tower-rollout-summary',
+  imports: [RouterLink],
   template: `
+    <details class="my-2 text-sm">
+      <summary class="cursor-pointer">Maintenance handover · {{ run().results.length }} hosts</summary>
+      <p>Open a host to inspect this run in its maintenance timeline.</p>
+      <div class="grid gap-3 sm:grid-cols-3">
+        @for (group of groups(); track group.label) {
+          <section>
+            <strong>{{ group.label }} ({{ group.hosts.length }})</strong>
+            <ul class="pl-4">
+              @for (host of group.hosts; track host.id) {
+                <li><a [routerLink]="['/hosts', host.id]" [queryParams]="{run: run().id}">{{ host.settings.name }}</a></li>
+              }
+            </ul>
+          </section>
+        }
+      </div>
+    </details>
+    @if (run().phase === 'finished' && !run().active) {
     @if (selection().uncertain.length) {
       <p role="status">Refresh remote status before retrying. Unconfirmed hosts
         @for (host of selection().uncertain; track host.id) { {{ host.settings.name }}{{ $last ? '' : ', ' }} }
@@ -58,7 +91,8 @@ export function retrySelection(run: PackageRun | RebootRun) {
         <button type="button" class="rounded-md border px-3 py-1" [disabled]="disabled() || !selection().allowed" (click)="retry.emit()">Preview failed hosts</button>
       </details>
     }
-    @if (summary().runId) { <button type="button" class="rounded-md border px-3 py-1 text-sm" (click)="download()">Download summary</button> }`,
+    @if (summary().runId) { <button type="button" class="rounded-md border px-3 py-1 text-sm" (click)="download()">Download summary</button> }
+    }`,
 })
 export class RolloutSummary {
   readonly action = input.required<'packages' | 'reboot'>();
@@ -66,6 +100,7 @@ export class RolloutSummary {
   readonly retry = output<void>();
   readonly disabled = input(false);
   readonly selection = computed(() => retrySelection(this.run()));
+  readonly groups = computed(() => handover(this.run()));
   readonly summary = computed(() => rolloutSummary(this.action(), this.run()));
 
   download() {

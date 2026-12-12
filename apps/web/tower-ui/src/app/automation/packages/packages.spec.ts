@@ -31,6 +31,22 @@ describe('Ubuntu package updates', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('links every handover group to the exact host and maintenance run during a rollout', async () => {
+    const results = ['failed', 'skipped', 'unknown', 'successful', 'ready', 'running'].map(state => ({
+      ...review.results[0], state, host: { ...review.results[0].host, id: state },
+    }));
+    service.latest.mockResolvedValue({ ...review, phase: 'apply', active: true, results });
+    await component.poll(); fixture.detectChanges();
+    const summary = fixture.nativeElement.querySelector('tower-rollout-summary');
+    for (const label of ['Unresolved (2)', 'Completed (1)', 'Failed (1)', 'Queued (1)', 'Skipped (1)']) {
+      expect(summary.textContent).toContain(label);
+    }
+    for (const result of results) {
+      expect(summary.querySelector('a[href="/hosts/' + result.host.id + '?run=' + review.id + '"]')).toBeTruthy();
+    }
+    expect(summary.textContent).not.toContain('Preview failed hosts');
+  });
+
   it('reconciles uncertain hosts before previewing only confirmed failures', async () => {
     const results = ['failed', 'skipped', 'unknown', 'successful'].map(state => ({
       ...review.results[0], state, host: { ...review.results[0].host, id: state },
