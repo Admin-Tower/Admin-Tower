@@ -19,6 +19,25 @@ fn closed(state: &str) -> bool {
 static HISTORY_WRITE: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+pub(crate) struct Transition {
+    state: String,
+    at: u64,
+}
+
+pub(crate) fn record(events: &mut Vec<Transition>, state: &str) {
+    if events.last().is_some_and(|last| last.state == state) {
+        return;
+    }
+    if events.len() >= 32 {
+        events.drain(..events.len() - 31);
+    }
+    events.push(Transition {
+        state: state.into(),
+        at: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs(),
+    });
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Snapshot {
     name: String,
@@ -26,6 +45,10 @@ pub(crate) struct Snapshot {
     port: u16,
     approved_at: Option<u64>,
     kernel: bool,
+    #[serde(default)]
+    transitions: Vec<Transition>,
+    #[serde(default)]
+    checks: crate::maintenance_health::Outcomes,
 }
 
 impl Snapshot {
@@ -36,7 +59,19 @@ impl Snapshot {
             port: host.settings.port,
             approved_at,
             kernel,
+            transitions: Vec::new(),
+            checks: Default::default(),
         }
+    }
+
+    pub(crate) fn with_evidence(
+        mut self,
+        transitions: &[Transition],
+        checks: &crate::maintenance_health::Outcomes,
+    ) -> Self {
+        self.transitions = transitions.to_vec();
+        self.checks = checks.clone();
+        self
     }
 }
 
@@ -163,6 +198,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn transitions_preserve_changes_without_repeated_polls() {
+        let mut events = Vec::new();
+        for state in ["ready", "launching", "running", "running", "unknown", "successful"] {
+            record(&mut events, state);
+        }
+        assert_eq!(events.iter().map(|event| event.state.as_str()).collect::<Vec<_>>(),
+            ["ready", "launching", "running", "unknown", "successful"]);
+        for _ in 0..20 {
+            record(&mut events, "failed");
+            record(&mut events, "restored");
+        }
+        assert_eq!(events.len(), 32);
+        assert_eq!(events.last().unwrap().state, "restored");
+    }
+
+    #[test]
     fn closed_retention_never_evicts_active_or_unresolved_records() {
         let directory = tempfile::tempdir().unwrap();
         let host = uuid::Uuid::new_v4().to_string();
@@ -192,6 +243,8 @@ mod tests {
             port: 2222,
             approved_at: Some(123),
             kernel: true,
+            transitions: Vec::new(),
+            checks: Default::default(),
         };
         archive_snapshot(directory.path(), &host, "packages", &first, "successful", Some(snapshot)).unwrap();
         archive(directory.path(), &host, "packages", &next, "failed").unwrap();

@@ -65,3 +65,13 @@ states remain outside the quota. Current journals and original migration
 backups stay separate. If the timeline would exceed 1 MiB, the write fails
 and the existing history stays intact. Preserve the profile and investigate
 unresolved records before retrying.
+
+## Exporting recovery evidence
+
+Open a specific run in the host operations timeline and choose **Download
+redacted recovery evidence**. The JSON describes this host's part of the run.
+It includes the run ID, action, recorded timestamps, current state, up to 32
+recent transitions and application check outcomes. Older entries may have
+no transition or check data. The report excludes host settings, machine IDs,
+credentials, raw output, command lines and messages. The run ID and timestamps
+can still correlate activity, so share reports only with intended recipients.

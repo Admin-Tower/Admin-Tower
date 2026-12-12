@@ -52,6 +52,8 @@ pub struct Plan {
 #[serde(rename_all = "camelCase")]
 pub struct HostResult {
     #[serde(default)]
+    pub(crate) transitions: Vec<crate::maintenance_history::Transition>,
+    #[serde(default)]
     pub(crate) health_outcomes: crate::maintenance_health::Outcomes,
     pub host: Host,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -134,7 +136,9 @@ impl Run {
             if let Some((state, message)) =
                 crate::maintenance_state::after_interruption(&result.state, self.phase == "apply")
             {
+                crate::maintenance_history::record(&mut result.transitions, &result.state);
                 result.state = state.into();
+                crate::maintenance_history::record(&mut result.transitions, &result.state);
                 result.message = if state == "unknown" {
                     format!("{message} Refresh remote status before further updates.")
                 } else {
@@ -346,7 +350,7 @@ impl Packages {
                         &result.host,
                         previous.approved_at,
                         previous.kernel,
-                    )),
+                    ).with_evidence(&result.transitions, &result.health_outcomes)),
                 )?;
             }
         }
@@ -367,6 +371,7 @@ impl Packages {
             results: hosts
                 .into_iter()
                 .map(|host| HostResult {
+                    transitions: Vec::new(),
                     health_outcomes: Default::default(),
                     observed_at: None,
                     host,
@@ -707,6 +712,7 @@ fn execute_batches(
             }
             for &index in batch {
                 run.results[index].state = "launching".into();
+                crate::maintenance_history::record(&mut run.results[index].transitions, "launching");
             }
             save(directory, run)?;
         }
@@ -816,6 +822,7 @@ where
             }
             if remote_mode == "apply" {
                 run.results[index].state = "launching".into();
+                crate::maintenance_history::record(&mut run.results[index].transitions, "launching");
                 save(directory, run)?;
             }
         }
@@ -936,6 +943,7 @@ fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> R
             host.state = state.into();
         }
     }
+    crate::maintenance_history::record(&mut host.transitions, &host.state);
     Ok(())
 }
 
@@ -1242,6 +1250,7 @@ mod tests {
             pause_requested: false,
             results: (1..=2)
                 .map(|i| HostResult {
+                    transitions: Vec::new(),
                     health_outcomes: Default::default(),
                     observed_at: None,
                     host: Host {

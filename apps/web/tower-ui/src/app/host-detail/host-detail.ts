@@ -1,4 +1,5 @@
-import { MAINTENANCE_ACTIONS, MaintenanceEntry } from '../automation/maintenance-entry';
+import { downloadJson } from '../download-json';
+import { MAINTENANCE_ACTIONS, MaintenanceEntry, recoveryEvidence } from '../automation/maintenance-entry';
 import { afterNextRender, Component, HostListener, DestroyRef, Injector, computed, effect, inject, signal } from '@angular/core';
 import { DOCUMENT, DatePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -219,6 +220,12 @@ export class HostDetail {
       await this.service.connect(host.id, this.terminal);
       if (generation === this.generation) this.connectionStatus.set('Terminal opened. Complete SSH authentication there.');
     });
+  }
+  downloadEvidence(entry: MaintenanceEntry) {
+    if (this.maintenanceRun() !== entry.id) return;
+    const evidence = recoveryEvidence(entry);
+    if (evidence) downloadJson(`recovery-${evidence.runId}.json`, evidence);
+    else this.maintenanceError.set('Cannot export evidence without a valid run ID.');
   }
   async loadMaintenance(hostId: string) {
     this.maintenanceLoading.set(true);

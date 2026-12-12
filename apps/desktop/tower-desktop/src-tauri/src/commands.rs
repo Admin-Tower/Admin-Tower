@@ -150,7 +150,7 @@ fn maintenance_index(
                         &result.host,
                         run.approved_at,
                         run.kernel,
-                    )),
+                    ).with_evidence(&result.transitions, &result.health_outcomes)),
                     state: result.state,
                     archived_at: result.plan.map(|plan| plan.created_at),
                 });
@@ -168,7 +168,7 @@ fn maintenance_index(
                         &result.host,
                         run.approved_at,
                         false,
-                    )),
+                    ).with_evidence(&result.transitions, &result.health_outcomes)),
                     state: result.state,
                     archived_at: result.plan.map(|plan| plan.created_at),
                 });

@@ -17,6 +17,8 @@ use std::{
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     #[serde(default)]
+    transitions: Vec<crate::maintenance_history::Transition>,
+    #[serde(default)]
     record_version: u8,
     id: String,
     host: Host,
@@ -116,6 +118,7 @@ fn write_journal(path: &Path, run: &Run, replace: bool) -> Result<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     let mut durable = run.clone();
     durable.record_version = 1;
+    crate::maintenance_history::record(&mut durable.transitions, &durable.state);
     durable.message = crate::diagnostics::durable_message(&durable.state, &durable.message);
     durable.logs.clear();
     serde_json::to_writer(&mut temporary, &durable).map_err(|e| e.to_string())?;
@@ -156,7 +159,7 @@ impl Run {
             id: self.id.clone(),
             action: "release-upgrade",
             archived: false,
-            snapshot: Some(crate::maintenance_history::Snapshot::new(&self.host, Some(self.approved_at), false)),
+            snapshot: Some(crate::maintenance_history::Snapshot::new(&self.host, Some(self.approved_at), false).with_evidence(&self.transitions, &self.health_outcomes)),
             state: self.state.clone(),
             archived_at: Some(self.last_response_at.unwrap_or(self.approved_at)),
         })
@@ -218,6 +221,7 @@ impl Run {
             return Err("Invalid upgrade state.".into());
         }
         self.state = state.into();
+        crate::maintenance_history::record(&mut self.transitions, state);
         self.message = result["message"]
             .as_str()
             .ok_or("Missing upgrade message.")?
@@ -326,6 +330,7 @@ pub fn start(
     }
     let host_has_health_check = host.settings.maintenance_check.is_some();
     let mut run = Run {
+        transitions: Vec::new(),
         record_version: 1,
         id: uuid::Uuid::new_v4().to_string(),
         host,
@@ -346,6 +351,7 @@ pub fn start(
         recovery_required: false,
         machine_id: assessment.machine_id,
     };
+    crate::maintenance_history::record(&mut run.transitions, &run.state);
     run.last_response_at = Some(now());
     let path = journal(store);
     {
@@ -361,7 +367,7 @@ pub fn start(
                 "release-upgrade",
                 &previous.id,
                 &previous.state,
-                Some(crate::maintenance_history::Snapshot::new(&previous.host, Some(previous.approved_at), false)),
+                Some(crate::maintenance_history::Snapshot::new(&previous.host, Some(previous.approved_at), false).with_evidence(&previous.transitions, &previous.health_outcomes)),
             )?;
         }
         save(&path, &run, previous.is_some())?;

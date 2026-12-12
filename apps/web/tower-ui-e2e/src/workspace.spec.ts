@@ -57,7 +57,7 @@ test('searches typed workspace records with the keyboard and opens the exact run
   await page.addInitScript(() => {
     const host = { id: 'alpha', settings: { name: 'Alpha', address: 'alpha.example.com', username: 'admin', port: 22,
       authentication: { kind: 'agent', fingerprint: 'SHA256:fixture' } } };
-    const release = { id: 'example-upgrade', action: 'release-upgrade', state: 'restored', archivedAt: 1, archived: true,
+    const release = { id: '7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568', action: 'release-upgrade', state: 'restored', archivedAt: 1, archived: true,
       snapshot: { name: 'Previous name', address: 'original.example.com', port: 2222, approvedAt: 1, kernel: false } };
     const newer = { id: 'later-upgrade', action: 'release-upgrade', state: 'running', archivedAt: 3 };
     const reboot = { id: 'example-reboot', action: 'reboot', state: 'successful', archivedAt: 2 };
@@ -90,24 +90,32 @@ test('searches typed workspace records with the keyboard and opens the exact run
   await expect(opener).toBeFocused();
   await opener.click();
   await expect(palette.getByRole('button', { name: /Group Linux/ })).toBeVisible();
-  await input.pressSequentially('run example-upgrade');
+  await input.pressSequentially('run 7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568');
   const match = palette.getByRole('button', { name: /Run Release upgrade Alpha/ });
   await expect(match).toBeVisible();
   await input.press('ArrowDown');
   await expect(match).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/hosts\/alpha\?run=example-upgrade$/);
-  await expect(page.getByText('Run example-upgrade')).toBeVisible();
+  await expect(page).toHaveURL(/\/hosts\/alpha\?run=7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568$/);
+  await expect(page.getByText('Run 7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568')).toBeVisible();
   await expect(page.getByText('Run example-reboot')).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('Previous name · original.example.com:2222')).toBeVisible();
   await expect(page.getByText('Archived run')).toBeVisible();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download redacted recovery evidence' }).click();
+  const file = await downloading;
+  expect(file.suggestedFilename()).toBe('recovery-7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568.json');
+  const bytes = await (await file.createReadStream()).toArray();
+  const text = Buffer.concat(bytes).toString();
+  expect(JSON.parse(text)).toMatchObject({ runId: '7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568', state: 'restored' });
+  expect(text).not.toContain('original.example.com');
   await expect(page.getByText('Run later-upgrade')).toHaveCount(0);
   await expect(page.getByText('View latest Release upgrade')).toHaveCount(0);
   await page.getByText('Show all host operations').click();
-  await page.getByRole('link', { name: 'Release upgrade', exact: true }).first().click();
+  await page.getByRole('listitem').filter({ hasText: 'Run later-upgrade' }).getByRole('link', { name: 'Release upgrade', exact: true }).click();
   await expect(page.getByText('Run later-upgrade')).toBeVisible();
-  await expect(page.getByText('Run example-upgrade')).toHaveCount(0);
+  await expect(page.getByText('Run 7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('dispatchedWorkspaceAction'))).toBeNull();
   expect(errors).toEqual([]);
 });
