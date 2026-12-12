@@ -31,6 +31,17 @@ describe('Ubuntu package updates', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('distinguishes installed database problems from a plan conflict', async () => {
+    for (const message of ['dpkg --audit reported package database problems.', 'The package database contains an unfinished transaction.',
+      'Installed packages have broken dependencies.', 'The update plan conflicts with deferred or held packages.']) {
+      service.latest.mockResolvedValue({ ...review, phase: 'finished', results: [{ ...review.results[0], state: 'failed', message, plan: null }] });
+      await component.poll();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent.includes('apt-get --simulate')).toBe(!message.includes('plan conflicts'));
+      expect(component.canApply()).toBe(false);
+    }
+  });
+
   it('shows a second instance the review without granting control', async () => {
     service.latest.mockResolvedValue({ ...review, readOnly: true });
     await component.poll();

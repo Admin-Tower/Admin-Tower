@@ -79,6 +79,16 @@
                 <tower-maintenance-outcome [action]="latest.kernel ? 'kernel' : 'packages'" [result]="result" />
               }
               @if (result.message) { <p class="mb-0 whitespace-pre-wrap break-words text-sm text-[var(--tower-muted)]">{{ result.message }}</p> }
+              @if (result.state === 'failed' && needsDatabaseReview(result.message)) {
+                <section class="mt-3 rounded border border-amber-300 p-3 text-sm">
+                  <strong>Review package recovery on this host</strong>
+                  <ol class="mb-0 pl-5">
+                    <li>Wait for other package jobs to finish. Inspect <code>dpkg --audit</code> and simulate dependency repair with <code>apt-get --simulate --fix-broken install</code>.</li>
+                    <li>Review every proposed install, removal and service impact with the host owner. Confirm a recovery point before approving repairs outside Admin-Tower.</li>
+                    <li>After repair, verify a clean audit and dependency check, then start a new preview.</li>
+                  </ol>
+                </section>
+              }
               @if (hasHashicorpSignatureError(result.message)) {
                 <a href="https://apt.releases.hashicorp.com/" target="_blank" rel="noopener noreferrer">HashiCorp APT signing-key instructions</a>
               }

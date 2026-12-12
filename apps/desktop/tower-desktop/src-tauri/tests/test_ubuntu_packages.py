@@ -22,6 +22,13 @@ class PackageTests(unittest.TestCase):
         self.directory = Path(self.temporary.name)
         self.identifier = '7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568'
 
+    def test_database_check_only_audits_and_keeps_raw_output_out_of_summary(self):
+        with patch.object(helper, 'command', return_value='private host detail') as run:
+            with self.assertRaisesRegex(RuntimeError, 'dpkg --audit reported') as failure:
+                helper.check_database()
+            self.assertNotIn('private', str(failure.exception))
+            run.assert_called_once_with(['/usr/bin/dpkg', '--audit'])
+
     def review(self):
         plan = {'identityToken': helper.identity_token(self.directory.name), 'createdAt': int(time.time()), 'packages': [
             {'name': 'curl:amd64', 'fromVersion': '1', 'toVersion': '2'}], 'failedServices': []}

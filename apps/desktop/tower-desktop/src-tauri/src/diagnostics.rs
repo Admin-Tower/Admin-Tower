@@ -17,6 +17,15 @@ pub(crate) fn durable_message(state: &str, message: &str) -> String {
             return format!("APT repository {category} (source unavailable). Preview again to identify the failing source.");
         }
     }
+    for evidence in [
+        "dpkg --audit reported package database problems.",
+        "The package database contains an unfinished transaction.",
+        "Installed packages have broken dependencies.",
+    ] {
+        if message.starts_with(evidence) {
+            return evidence.into();
+        }
+    }
     let description = if detail.contains("recovery review required") {
         "Recovery review required. Verify the original host identity, restore history and maintenance records before retrying."
     } else if detail.contains("signature") || detail.contains("no_pubkey") {
@@ -96,6 +105,12 @@ pub(crate) fn release_summary(output: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn keeps_database_evidence_without_remote_details() {
+        let evidence = "dpkg --audit reported package database problems.";
+        assert_eq!(super::durable_message("failed", &format!("{evidence} private")), evidence);
+    }
+
     use super::*;
 
     #[test]

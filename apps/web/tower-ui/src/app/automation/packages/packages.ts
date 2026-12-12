@@ -69,6 +69,10 @@ export class Packages implements OnInit {
     }
     return this.labels[result.state];
   }
+  needsDatabaseReview(message: string) {
+    return ['dpkg --audit reported package database problems.', 'The package database contains an unfinished transaction.',
+      'Installed packages have broken dependencies.'].some(prefix => message.startsWith(prefix));
+  }
   hasHashicorpSignatureError(message: string) {
     const repositories = message.match(/^APT could not verify a repository signature \(([^)]+)\)\./)?.[1];
     return repositories?.split(', ').includes('apt.releases.hashicorp.com') ?? false;

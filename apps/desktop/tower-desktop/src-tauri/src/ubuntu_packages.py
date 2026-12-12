@@ -108,10 +108,14 @@ def preflight():
     for path in ('/', '/var', '/boot'):
         if shutil.disk_usage(path).free < (200 if path == '/boot' else 1024) * 1024**2:
             raise RuntimeError('Insufficient free space on ' + path)
-    audit = command(['/usr/bin/dpkg', '--audit'])
-    if audit:
-        raise RuntimeError('Repair the package database before updating: ' + audit)
+    check_database()
     return release.get('PRETTY_NAME', distro).strip('"')
+
+
+def check_database():
+    audit = command(['/usr/bin/dpkg', '--audit'])
+    if audit.strip():
+        raise RuntimeError('dpkg --audit reported package database problems. Review the audit output in the live log.')
 
 
 def excluded(name):
@@ -129,7 +133,7 @@ def changes(cache, held=None):
     if cache.dpkg_journal_dirty:
         raise RuntimeError('The package database contains an unfinished transaction. No packages changed.')
     if cache.broken_count:
-        raise RuntimeError('Installed packages have broken dependencies. No packages changed.')
+        raise RuntimeError('Installed packages have broken dependencies. APT found ' + str(cache.broken_count) + ' broken packages.')
     if held is None:
         held = set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())
     cache.upgrade(dist_upgrade=False)
