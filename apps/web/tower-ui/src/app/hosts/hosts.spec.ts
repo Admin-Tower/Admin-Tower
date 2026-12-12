@@ -369,6 +369,28 @@ describe('Hosts', () => {
     expect(component.selectedHostIds()).toEqual(['missing']);
   });
 
+  it('combines tags, Ping status, search and group scope for health reports', () => {
+    const rows = ['one', 'two', 'three', 'four', 'five'].map(id => ({
+      id, settings: { ...saved.settings, name: id === 'four' ? 'Other' : 'Web ' + id, tags: id === 'two' ? [] : ['app'] },
+    }));
+    component.hosts.set(rows);
+    component.groups.set([{ id: 'a', name: 'A', memberIds: rows.slice(0, 4).map(row => row.id) }]);
+    component.selection.pingResults.set(new Map(rows.map(host => [host.id, {
+      host, outcome: host.id === 'three' ? 'failed' as const : 'successful' as const, diagnostics: '',
+    }])));
+    component.chooseGroup('a');
+    component.search.set('web');
+    component.tagFilter.set('app');
+    component.pingFilter.set('successful');
+    component.triageViewName.set('Apps');
+    component.saveTriageView();
+    component.applyTriageView('');
+    expect(component.filtered()).toHaveLength(4);
+    component.applyTriageView('Apps');
+    expect(component.filtered()).toEqual([rows[0]]);
+    expect(component.reportRows().map(row => row.name)).toEqual(['Web one']);
+  });
+
   it('filters group intersections without changing session selections', () => {
     const second = { ...saved, id: 'host-2' };
     component.hosts.set([saved, second]);

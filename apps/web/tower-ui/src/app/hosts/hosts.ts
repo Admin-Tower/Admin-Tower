@@ -454,12 +454,21 @@ export class Hosts implements OnInit {
     return 'Verified';
   }
 
+  readonly tagFilter = signal('');
+  readonly pingFilter = signal('');
+  readonly availableTags = computed(() => [...new Set([
+    ...this.hosts().flatMap(host => host.settings.tags ?? []), this.tagFilter(),
+  ].filter(Boolean))].sort());
   readonly filtered = computed(() => {
     const search = this.search().trim().toLowerCase();
+    const group = this.group();
+    const overlap = this.overlap();
     return this.hosts().filter(h => {
       return (!this.attentionOnly() || this.healthByHost().get(h.id)?.attention)
-        && (!this.group() || this.group()!.memberIds.includes(h.id))
-        && (!this.overlap() || this.overlap()!.memberIds.includes(h.id));
+        && (!group || group.memberIds.includes(h.id))
+        && (!overlap || overlap.memberIds.includes(h.id))
+        && (!this.tagFilter() || h.settings.tags?.includes(this.tagFilter()))
+        && (!this.pingFilter() || this.pingStatuses().get(h.id)?.outcome === this.pingFilter());
     }).filter(({ settings: h }) => `${h.name} ${h.address} ${h.username}`.toLowerCase().includes(search)).sort((a, b) => {
       const key = this.sort() as 'name' | 'address' | 'username';
       return a.settings[key].localeCompare(b.settings[key], undefined, { numeric: true, sensitivity: 'base' });
@@ -483,8 +492,10 @@ export class Hosts implements OnInit {
     };
   }
 
+  readonly reportRows = computed(() => this.filtered().map(host => this.observation(host)));
+
   exportHealth(format: 'json' | 'csv') {
-    const hosts = this.filtered().map(host => this.observation(host));
+    const hosts = this.reportRows();
     if (format === 'json') {
       downloadJson('admin-tower-inventory-health.json', { schemaVersion: 1, exportedAt: new Date().toISOString(), hosts });
       return;
@@ -512,6 +523,8 @@ export class Hosts implements OnInit {
   applyTriageView(name: string) {
     const view = this.triageViews.views().find(item => item.name === name);
     this.currentTriageView.set(view?.name ?? '');
+    this.tagFilter.set(view?.tag ?? '');
+    this.pingFilter.set(view?.ping ?? '');
     this.search.set(view?.search ?? '');
     this.attentionOnly.set(view?.attentionOnly ?? false);
     this.sort.set(view?.sort ?? 'name');
@@ -521,7 +534,7 @@ export class Hosts implements OnInit {
   saveTriageView() {
     const sort = this.sort();
     const name = this.triageViewName().trim();
-    const saved = this.triageViews.save({ name, search: this.search().slice(0, 256),
+    const saved = this.triageViews.save({ name, tag: this.tagFilter(), ping: this.pingFilter(), search: this.search().slice(0, 256),
       attentionOnly: this.attentionOnly(), sort: sort === 'address' || sort === 'username' ? sort : 'name', layout: this.layout() });
     this.triageViewError.set(saved ? '' : 'Use a new name. You can save up to 20 views.');
     if (saved) {

@@ -3,6 +3,8 @@ import { Injectable, signal } from '@angular/core';
 export interface TriageView {
   name: string;
   search: string;
+  tag?: string;
+  ping?: string;
   attentionOnly: boolean;
   sort: 'name' | 'address' | 'username';
   layout: 'cards' | 'list';
@@ -20,6 +22,8 @@ export class TriageViews {
       if (!Array.isArray(saved)) return [];
       return saved.filter((view): view is TriageView => !!view &&
         typeof view.name === 'string' && view.name.length > 0 && view.name.length <= 60 &&
+        (view.tag === undefined || typeof view.tag === 'string') &&
+        (view.ping === undefined || ['', 'successful', 'unreachable', 'failed', 'timed-out', 'cancelled', 'waiting', 'unchecked', 'changed', 'unavailable'].includes(view.ping)) &&
         typeof view.search === 'string' && typeof view.attentionOnly === 'boolean' &&
         ['name', 'address', 'username'].includes(view.sort) && ['cards', 'list'].includes(view.layout)).slice(0, 20);
     } catch { return []; }

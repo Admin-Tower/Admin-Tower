@@ -188,7 +188,23 @@
       @if (overlap(); as shared) {
         <p role="status" class="text-sm text-[var(--tower-muted)]">Showing hosts in both <strong>{{ group()?.name }}</strong> and <strong>{{ shared.name }}</strong>.<button matButton (click)="overlapId.set('')">Clear overlap</button></p>
       }
-      <div class="inventory-summary"><span>{{ filtered().length }} of {{ hosts().length }} hosts</span><label>Refresh facts <select [value]="profile()" (change)="profile.set($any($event.target).value)">
+      <div class="inventory-summary"><span>{{ filtered().length }} of {{ hosts().length }} hosts</span><label>Tag <select [value]="tagFilter()" (change)="tagFilter.set($any($event.target).value); inventoryPage.set(0)">
+          <option value="">All tags</option>
+          @for (tag of availableTags(); track tag) { <option [value]="tag">{{ tag }}</option> }
+        </select></label>
+        <label>Ping status <select [value]="pingFilter()" (change)="pingFilter.set($any($event.target).value); inventoryPage.set(0)">
+          <option value="">All statuses</option>
+          <option value="successful">Passed</option>
+          <option value="unreachable">Unreachable</option>
+          <option value="failed">Failed</option>
+          <option value="timed-out">Timed out</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="waiting">Waiting</option>
+          <option value="unchecked">Not checked</option>
+          <option value="changed">Connection changed</option>
+          <option value="unavailable">Status unavailable</option>
+        </select></label>
+        <label>Refresh facts <select [value]="profile()" (change)="profile.set($any($event.target).value)">
           <option value="quiet">Quiet · 5 min</option>
           <option value="balanced">Balanced · 1 min</option>
           <option value="active">Active · 30 sec</option>
@@ -228,7 +244,7 @@
           @if (setupAnsible()) { <p role="status">{{ setupAnsible() }}</p> }
         </section>
       }
-      @else if (!filtered().length) { <div class="notice"><h2>No matching hosts</h2><p>Try changing the active filters.</p><button matButton (click)="search.set(''); chooseGroup(''); attentionOnly.set(false)">Show all hosts</button></div> }
+      @else if (!filtered().length) { <div class="notice"><h2>No matching hosts</h2><p>Try changing the active filters.</p><button matButton (click)="search.set(''); chooseGroup(''); attentionOnly.set(false); tagFilter.set(''); pingFilter.set('')">Show all hosts</button></div> }
       @if (runner.error()) { <p role="alert" class="error">{{ runner.error() }}</p> }
       @if (selection.groupIds().length && !groupEditing()) { <p class="text-sm text-[var(--tower-muted)]">{{ selection.groupIds().length }} groups also selected · {{ selection.selectedHosts().length }} unique hosts in total. <a routerLink="/groups">Manage selected groups</a></p> }
       <div class="sticky top-0 z-20 my-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-[var(--tower-border)] bg-[var(--mat-sys-surface)] px-3 py-2">
