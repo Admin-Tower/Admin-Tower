@@ -1,0 +1,28 @@
+<details class="my-4 rounded-lg border border-[var(--tower-border)] p-4" #panel (toggle)="panel.open && refresh()">
+  <summary class="cursor-pointer font-semibold">Run history</summary>
+  <div class="my-3 flex flex-wrap items-center gap-3">
+    <label>Host or run ID <input type="search" [value]="query()" (input)="query.set($any($event.target).value)" /></label>
+    <label>Action <select [value]="action()" (change)="action.set($any($event.target).value)">
+      <option value="">All actions</option>
+      @for (item of actions(); track item) { <option>{{ item }}</option> }
+    </select></label>
+    <label>Outcome <select [value]="outcome()" (change)="outcome.set($any($event.target).value)">
+      <option value="">All outcomes</option>
+      @for (item of outcomes(); track item) { <option>{{ item }}</option> }
+    </select></label>
+    <label>Date (UTC) <input type="date" [value]="day()" (change)="day.set($any($event.target).value)" /></label>
+    <button class="underline" (click)="clear()">Clear filters</button>
+    <button class="underline" [disabled]="loading()" (click)="refresh()">Refresh history</button>
+  </div>
+  @if (loading()) { <p role="status">Reading local history…</p> }
+  @else if (error()) { <p role="alert">History unavailable. Refresh to retry.</p> }
+  @else {
+    <p role="status">{{ matches().length }} matching host records</p>
+    @for (row of matches().slice(0, limit()); track row.host + '/' + row.id + '/' + row.action) {
+      <a class="block break-all py-2 underline" [routerLink]="['/hosts', row.host]" [queryParams]="{run: row.id}">
+        {{ row.day || 'Undated' }} · {{ row.name }} · {{ row.action }} · {{ row.outcome }} · {{ row.id }}
+      </a>
+    }
+    @if (matches().length > limit()) { <button class="underline" (click)="limit.set(limit() + 50)">Show more runs</button> }
+  }
+</details>

@@ -1,0 +1,20 @@
+import { filterRuns, historyRows } from './run-history';
+
+describe('run history', () => {
+  const rows = historyRows({
+    a: [{ id: 'shared', action: 'packages', state: 'successful', archivedAt: 172800,
+      snapshot: { name: 'Previous', address: 'localhost', port: 22, kernel: true, approvedAt: 86399 } }],
+    b: [{ id: 'shared', action: 'packages', state: 'failed', archivedAt: 86400 },
+      { id: 'other', action: 'ping', state: 'successful', archivedAt: null }],
+  }, new Map([['a', 'Current'], ['b', 'Backup']]));
+
+  it('combines filters and retains the original host and run identity across renames', () => {
+    for (const query of ['prev', 'CURRENT', 'shared']) {
+      expect(filterRuns(rows, query, 'Kernel update', 'successful', '1970-01-01'))
+        .toEqual([expect.objectContaining({ host: 'a', id: 'shared' })]);
+    }
+    expect(filterRuns(rows, '', 'Package updates', 'successful', '')).toEqual([]);
+    expect(filterRuns(rows, '', '', '', '1970-01-02')).toEqual([rows[0]]);
+    expect(filterRuns(rows, '', '', '', '')).toHaveLength(3);
+  });
+});
