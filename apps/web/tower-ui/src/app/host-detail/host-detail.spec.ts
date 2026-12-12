@@ -37,6 +37,23 @@ describe('HostDetail', () => {
     expect(fixture.componentInstance.connectionStatus()).toContain('system browser');
   });
 
+  it('shows failure status and filtered journal evidence for the selected service', async () => {
+    const evidence = vi.fn().mockResolvedValue([
+      { label: 'Failure status', text: 'Restarts: 0', available: true },
+      { label: 'Warnings and errors', text: 'Journal access limited', available: false },
+    ]);
+    Object.assign(service, { evidence });
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.selectTab('services');
+    await component.loadEvidence('failure', 'example.service');
+    fixture.detectChanges();
+    expect(evidence).toHaveBeenCalledWith('one', 'failure', 'example.service');
+    expect(fixture.nativeElement.textContent).toContain('Restarts: 0');
+    expect(fixture.nativeElement.textContent).toContain('Journal access limited');
+  });
+
   it('distinguishes an empty unit journal from unavailable diagnostics', async () => {
     const invoke = vi.fn().mockResolvedValueOnce({ id: 'serviceJournal', status: 'ok', output: '', truncated: false })
       .mockRejectedValueOnce('Journal unavailable');

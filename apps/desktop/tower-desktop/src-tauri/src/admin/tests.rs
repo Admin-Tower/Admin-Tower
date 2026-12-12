@@ -583,3 +583,26 @@ fn journal_filters_combine_as_literal_arguments() {
     filter.unit = Some("--no-pager".into());
     assert!(super::journal_args(&filter).is_err());
 }
+
+#[test]
+fn failure_evidence_limits_unit_fields_and_journal() {
+    let source = include_str!("evidence.py").split("if __name__").next().unwrap();
+    let test = r#"
+calls = []
+def fixture(label, args):
+    calls.append(args)
+    return dict(label=label, available=True, text="LoadState=loaded\nResult=exit-code\nExecMainStatus=3\nNRestarts=0\nStateChangeTimestamp=Monday\nExtra=private")
+probe = fixture
+status, journal = evidence("failure", "example.service")
+assert "Exit status or signal: 3" in status["text"]
+assert "Restarts: 0" in status["text"] and "Monday" in status["text"]
+assert "private" not in status["text"]
+assert calls[0][-2:] == ["--", "example.service"]
+assert {"--priority=warning", "--lines=40", "--since=24 hours ago", "--unit=example.service"} <= set(calls[1])
+"#;
+    assert!(std::process::Command::new("python3")
+        .args(["-c", &format!("{source}\n{test}")])
+        .status()
+        .unwrap()
+        .success());
+}

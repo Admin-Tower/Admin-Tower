@@ -103,11 +103,11 @@ export class HostDetail {
       if (this.host()?.id === host.id) this.kernelError.set(this.message(error));
     } finally { this.kernelBusy.set(false); }
   }
-  readonly evidence = signal<{ hostId: string; kind: 'sudo' | 'service' | 'storage' | 'kernel-preview'; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
-  async loadEvidence(kind: 'sudo' | 'service' | 'storage' | 'kernel-preview', unit?: string) {
+  readonly evidence = signal<{ hostId: string; unit?: string; kind: 'sudo' | 'service' | 'failure' | 'storage' | 'kernel-preview'; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
+  async loadEvidence(kind: 'sudo' | 'service' | 'failure' | 'storage' | 'kernel-preview', unit?: string) {
     const host = this.host();
     if (!host) return;
-    const pending = { hostId: host.id, kind, loading: true };
+    const pending = { hostId: host.id, kind, unit, loading: true };
     this.evidence.set(pending);
     try {
       const rows = await this.service.evidence(host.id, kind, unit);
@@ -182,7 +182,7 @@ export class HostDetail {
       clearTimeout(this.timer); clearTimeout(this.refreshTimer); ++this.refreshRevision; this.refreshing.set(false);
       this.visited.set(new Set([this.tab()]));
       this.host.set(null); this.overview.set(null); this.review.set(null); this.operation.set(null); this.error.set(''); this.connectionStatus.set(''); this.kernels.set(null); this.kernelError.set('');
-      this.journal.set(null);
+      this.journal.set(null); this.evidence.set(null);
       this.cancelDiskUsage();
       this.diskUsage.set(null);
       this.accountActions.set(false); this.serviceActions.set(false);

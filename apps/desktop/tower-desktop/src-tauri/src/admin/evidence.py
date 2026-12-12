@@ -26,6 +26,26 @@ def probe(label, argv):
 def evidence(kind, unit):
     if kind == "sudo":
         return [probe("Effective sudo policy", ["/usr/bin/sudo", "-n", "-l"])]
+    if kind == "failure":
+        status = probe("Failure status", ["/usr/bin/systemctl", "show", "--no-pager",
+                       "--property=LoadState,Result,ExecMainCode,ExecMainStatus,NRestarts,StateChangeTimestamp",
+                       "--", unit])
+        values = dict(line.split("=", 1) for line in status["text"].splitlines() if "=" in line)
+        if status["available"] and values.get("LoadState") == "loaded":
+            fields = [("Result", "Result"), ("Main process code", "ExecMainCode"),
+                      ("Exit status or signal", "ExecMainStatus"), ("Restarts", "NRestarts"),
+                      ("Last transition", "StateChangeTimestamp")]
+            status["text"] = "\n".join(f"{label}: {values.get(key) or 'Unavailable'}" for label, key in fields)
+        else:
+            status.update(available=False, text="Unit state unavailable. Check the unit name and access.")
+        journal = probe("Warnings and errors · last 24 hours · up to 40 entries",
+                        ["/usr/bin/journalctl", "--no-pager", "--unit=" + unit,
+                         "--since=24 hours ago", "--priority=warning", "--lines=40",
+                         "--output=short-iso"])
+        if any(marker in journal["text"].lower() for marker in
+               ("permission denied", "not seeing messages", "no journal files")):
+            journal.update(available=False, text="Journal access is limited for the SSH account.")
+        return [status, journal]
     if kind == "service":
         settings = probe("Effective settings and sources", ["/usr/bin/systemctl", "show", "--no-pager",
                      "--property=LoadState,ActiveState,SubState,UnitFileState,FragmentPath,DropInPaths,Type,Restart,TimeoutStartUSec,User,Group", "--", unit])

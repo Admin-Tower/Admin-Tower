@@ -188,8 +188,9 @@
       </details>
     }
     @if (evidence(); as current) {
-      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || (current.kind === 'service' && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage') || (current.kind === 'kernel-preview' && tab() === 'system'))) {
+      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || ((current.kind === 'service' || current.kind === 'failure') && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage') || (current.kind === 'kernel-preview' && tab() === 'system'))) {
         <section class="notice" aria-label="Host inspection evidence">
+          @if (current.unit) { <h2>{{ current.unit }}</h2> }
           @if (current.loading) { <p role="status">Reading host evidence…</p> }
           @if (current.error) { <p role="alert">{{ current.error }}</p> }
           @for (probe of current.rows ?? []; track probe.label) {
@@ -231,7 +232,7 @@
       @if (item.id === 'system' || item.id === 'cpu') {
         <details class="section-details"><summary>{{ labels[item.id] }} details</summary><tower-inspection-table [section]="item" [title]="labels[item.id]" /></details>
       } @else {
-        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChangeServices() || !terminal" (selected)="selectRow(item.id, $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
+        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChangeServices() || !terminal" (selected)="selectRow(item.id, $event)" (failureEvidence)="loadEvidence('failure', $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
         @if (item.id === 'storage') {
           @if (diskUsage(); as usage) {
             <section class="notice" aria-label="Disk usage details">
