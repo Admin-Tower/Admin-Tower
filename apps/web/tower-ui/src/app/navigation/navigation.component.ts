@@ -1,3 +1,4 @@
+import { ReviewReminders } from '../automation/review-reminders';
 import { getVersion } from '@tauri-apps/api/app';
 import { ChangeDetectorRef, Component, computed, inject, signal, viewChild, ElementRef } from '@angular/core';
 import { MatToolbarModule } from '@angular/material/toolbar';
@@ -54,6 +55,7 @@ export class NavigationComponent {
   private readonly changes = inject(ChangeDetectorRef);
   private readonly inventory = inject(HostsService);
   readonly desktop = this.inventory.desktop;
+  readonly reminders = inject(ReviewReminders);
   readonly notifications = inject(MaintenanceNotifications);
   private readonly automation = inject(AutomationService);
   private readonly router = inject(Router);

@@ -29,16 +29,19 @@ pub(crate) async fn notify_maintenance(
 ) -> Result<bool> {
     let title = match action.as_str() {
         "packages" => "Package maintenance",
+        "kernel" => "Kernel maintenance",
         "reboot" => "Reboot",
         "release-upgrade" => "Release upgrade",
         _ => return Err("Invalid maintenance notification action.".into()),
     };
     let body = match outcome.as_str() {
+        "review" => "A saved maintenance template is due for review.",
         "completed" => "Maintenance completed.",
         "blocked" => "Maintenance needs attention.",
         "unresolved" => "The maintenance outcome is unconfirmed.",
         _ => return Err("Invalid maintenance notification outcome.".into()),
     };
+    let button = if outcome == "review" { "--action=review=Open template" } else { "--action=review=Open run" };
     let selected = tauri::async_runtime::spawn_blocking(move || -> std::result::Result<bool, &'static str> {
         let output = std::process::Command::new("/usr/bin/timeout")
             .args([
@@ -46,7 +49,7 @@ pub(crate) async fn notify_maintenance(
                 "/usr/bin/notify-send",
                 "--app-name=Admin Tower",
                 "--expire-time=20000",
-                "--action=review=Open run",
+                button,
                 title,
                 body,
             ])

@@ -64,7 +64,7 @@ describe('Ubuntu package updates', () => {
       expect(drift).toContain('Added (1)Replacement');
       expect(drift).toContain('Missing (1)Ubuntu');
       expect(component.maintenanceWindow()).toEqual(window);
-      expect(fixture.nativeElement.querySelector('input[type=time]').value).toBe('01:00');
+      expect(fixture.nativeElement.querySelector('tower-maintenance-window input[type=time]').value).toBe('01:00');
       expect(service.preview).toHaveBeenCalledTimes(2);
       expect(service.apply).not.toHaveBeenCalled();
       expect(component.batchSize()).toBe(3);

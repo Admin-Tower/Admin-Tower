@@ -1,3 +1,4 @@
+import { ReviewSchedule, validSchedule } from './review-schedule';
 import { TargetBaseline, validMembers } from './target-drift';
 import { Component, computed, inject, Injectable, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -13,6 +14,7 @@ export interface Policy {
   minimumHealthy: number;
 }
 export interface Template {
+  schedule?: ReviewSchedule;
   members?: TargetBaseline['members'];
   name: string;
   action: MaintenanceAction;
@@ -23,7 +25,7 @@ const key = 'admin-tower.maintenance-templates.v1';
 function valid(item: Template): boolean {
   const p = item?.policy;
   const ids = (values: string[]) => Array.isArray(values) && values.every(id => typeof id === 'string' && id.length > 0);
-  if (!p || (item.members !== undefined && !validMembers(item.members)) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80 ||
+  if (!p || (item.schedule !== undefined && !validSchedule(item.schedule)) || (item.members !== undefined && !validMembers(item.members)) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80 ||
       !['packages', 'kernel', 'reboot'].includes(item.action) ||
       !ids(item.targets?.hostIds) || !ids(item.targets?.groupIds) || !item.targets.hostIds.length && !item.targets.groupIds.length ||
       !Number.isInteger(p.size) || p.size < 1 || p.size > 4 || !Number.isInteger(p.failureLimit) ||
@@ -61,12 +63,20 @@ export class MaintenanceTemplates {
     } catch { return undefined; }
     return undefined;
   }
+  readonly focus = signal<Template | null>(null);
+  updateSchedule(item: Template, delivered = false) {
+    if (!valid(item)) { this.message.set('Choose a valid reminder time and zone.'); return; }
+    const entries = this.entries().map(entry => entry.action === item.action && entry.name === item.name ? item : entry);
+    this.write(entries, delivered ? '' : item.schedule ? 'Reminder saved.' : 'Reminder removed.');
+    if (delivered) this.entries.set(entries);
+  }
   readonly entries = signal(this.load());
   readonly message = signal('');
   save(item: Template) {
     if (!valid(item)) { this.message.set('Check the name, targets and rollout settings.'); return; }
     const others = this.entries().filter(entry => entry.action !== item.action || entry.name !== item.name);
-    this.write([item, ...others], 'Saved ' + item.name + ' on this device.');
+    const previous = this.entries().find(entry => entry.action === item.action && entry.name === item.name);
+    this.write([{ ...item, schedule: previous?.schedule }, ...others], 'Saved ' + item.name + ' on this device.');
   }
   remove(item: Template) {
     this.write(this.entries().filter(entry => entry !== item), 'Removed ' + item.name + '.');
@@ -89,10 +99,28 @@ export class MaintenanceTemplates {
         <strong>Saved templates</strong>
         <p>Preview the saved targets and settings. Each run needs fresh approval.</p>
         @for (item of items(); track item.action + item.name) {
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2" [class.bg-amber-50]="store.focus() === item">
+            @if (store.focus() === item) { <strong>Due for review</strong> }
             <button matButton [disabled]="disabled()" (click)="preview.emit(item)">Preview {{ item.name }} · {{ item.action }}</button>
             <span>{{ item.targets.hostIds.length }} hosts · {{ item.targets.groupIds.length }} groups</span>
             <button matButton [disabled]="disabled()" (click)="store.remove(item)" [attr.aria-label]="'Remove ' + item.name">Remove</button>
+            <details>
+              <summary class="cursor-pointer">{{ item.schedule ? 'Reminder · ' + item.schedule.time + ' ' + item.schedule.zone : 'Add reminder' }}</summary>
+              <p>Reminders run while Admin-Tower is open. The latest missed review appears on startup.</p>
+              <label>Repeat
+                <select #weekday>
+                  @for (label of days; track label) {
+                    <option [value]="$index - 1" [selected]="(item.schedule?.weekday ?? -1) === $index - 1">{{ label }}</option>
+                  }
+                </select>
+              </label>
+              <label>Time <input #time type="time" [value]="item.schedule?.time ?? '09:00'"></label>
+              <label>Time zone <input #zone maxlength="100" [value]="item.schedule?.zone ?? localZone"></label>
+              <button matButton (click)="schedule(item, +weekday.value, time.value, zone.value)">Save reminder</button>
+              @if (item.schedule) {
+                <button matButton (click)="removeSchedule(item)">Remove reminder</button>
+              }
+            </details>
           </div>
         }
       </section>
@@ -102,8 +130,15 @@ export class MaintenanceTemplates {
 })
 export class TemplateList {
   readonly store = inject(MaintenanceTemplates);
+  readonly days = ['Daily', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  readonly localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  schedule(item: Template, weekday: number, time: string, zone: string) {
+    this.store.updateSchedule({ ...item, schedule: { weekday, time, zone: zone.trim(), since: Date.now() } });
+  }
+  removeSchedule(item: Template) { this.store.updateSchedule({ ...item, schedule: undefined }); }
   readonly reboot = input(false);
   readonly disabled = input(false);
   readonly preview = output<Template>();
-  readonly items = computed(() => this.store.entries().filter(item => (item.action === 'reboot') === this.reboot()));
+  readonly items = computed(() => this.store.entries().filter(item => (item.action === 'reboot') === this.reboot())
+    .sort((a, b) => Number(this.store.focus() === b) - Number(this.store.focus() === a)));
 }

@@ -39,6 +39,14 @@
                     (click)="openSearch()">Search</button>
         </mat-toolbar>
         <main id="workspace-content">
+            @for (item of reminders.pending(); track item.action + item.name) {
+              <aside role="status" class="mb-3 rounded bg-amber-50 p-3">
+                Review due · {{ item.name }} · {{ item.action }}
+                <button matButton (click)="reminders.open(item)">Open template</button>
+                <button matButton (click)="reminders.dismiss(item)">Dismiss</button>
+              </aside>
+            }
+            @if (reminders.warning()) { <p role="status">{{ reminders.warning() }}</p> }
             <ng-content></ng-content>
         </main>
     </mat-sidenav-content>
