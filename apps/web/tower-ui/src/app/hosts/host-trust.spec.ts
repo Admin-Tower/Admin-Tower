@@ -35,3 +35,30 @@ it('gives revocation precedence and excludes CA keys', async () => {
   await component.check();
   expect(component.verdict()).toContain('No matching');
 });
+
+it('requires independent confirmation and rechecks both keys before reporting rotation', async () => {
+  const { component, hostTrust } = setup([key]);
+  await component.check();
+  const next = 'SHA256:' + 'A'.repeat(43);
+  component.oldKey.set(fingerprint);
+  component.expected.set(next);
+  component.evidence.set(fingerprint);
+  component.confirmed.set(true);
+  component.acceptRotation();
+  expect(component.accepted()).toBe(false);
+  component.evidence.set(next);
+  component.confirmed.set(false);
+  component.acceptRotation();
+  expect(component.accepted()).toBe(false);
+  component.confirmed.set(true);
+  component.acceptRotation();
+  expect(component.accepted()).toBe(true);
+  const updated = { ...key, fingerprint: next };
+  hostTrust.mockResolvedValue({ address: 'example.org', port: 22, keys: [key, updated] });
+  await component.check();
+  expect(component.completed()).toBe(false);
+  hostTrust.mockResolvedValue({ address: 'example.org', port: 22, keys: [updated] });
+  await component.check();
+  expect(component.completed()).toBe(true);
+  expect(component.oldKey()).toBe(fingerprint);
+});

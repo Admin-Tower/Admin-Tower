@@ -61,6 +61,12 @@ saved address and port, including hashed entries. A match confirms a local
 record only. Revocation overrides a matching key and CA entries cannot count
 as a direct match. This check neither contacts the server nor changes trust.
 
+For **Review key rotation**, select the old key, supply the proposed and
+independently verified fingerprints, and explicitly accept the review. This
+confirmation lasts only in the open review. After updating known_hosts outside
+the app, recheck both keys. Verification requires a trusted replacement and
+removal or revocation of the previous key.
+
 Inventory connections ignore both user and system SSH configuration. Password
 authentication, automatic host-key updates, forwarding, proxy commands, local
 commands, escape commands, and connection sharing are disabled. Jump hosts and
