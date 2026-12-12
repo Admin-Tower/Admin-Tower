@@ -446,10 +446,31 @@ impl Drop for StoreLock {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Backup {
+    format: String,
+    sha256: String,
+    inventory: serde_json::Value,
+}
+
+fn backup_checksum(payload: &serde_json::Value) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(payload).map_err(|_| "Cannot serialize inventory backup.")?;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    Ok(URL_SAFE_NO_PAD.encode(Sha256::digest(bytes)))
+}
+
 impl Store {
     pub(crate) fn backup(&self) -> Result<serde_json::Value> {
         let _lock = self.lock()?;
-        serde_json::to_value(self.read()?).map_err(|_| "Cannot serialize inventory backup.".into())
+        let payload = serde_json::to_value(self.read()?)
+            .map_err(|_| "Cannot serialize inventory backup.")?;
+        Ok(serde_json::json!({
+            "format": "admin-tower-inventory-v1",
+            "sha256": backup_checksum(&payload)?,
+            "inventory": payload
+        }))
     }
 
     pub(crate) fn restore(
@@ -459,11 +480,19 @@ impl Store {
     ) -> Result<RestorePreview> {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
         use sha2::{Digest, Sha256};
-        if source.len() as u64 > MAX_INVENTORY_BYTES {
+        if source.len() as u64 > MAX_INVENTORY_BYTES + 1024 {
             return Err("Backup exceeds the inventory size limit.".into());
         }
-        let mut backup: Inventory =
-            serde_json::from_str(source).map_err(|_| "Invalid inventory backup.")?;
+        let file: Backup = serde_json::from_str(source)
+            .map_err(|_| "Incomplete or legacy backup. Create a fresh checksummed backup from the original profile.")?;
+        if file.format != "admin-tower-inventory-v1"
+            || file.sha256 != backup_checksum(&file.inventory)?
+            || !file.inventory["groups"].is_array()
+        {
+            return Err("Backup integrity check failed. Choose an intact backup.".into());
+        }
+        let mut backup: Inventory = serde_json::from_value(file.inventory)
+            .map_err(|_| "Invalid inventory backup.")?;
         backup.validate()?;
         let _lock = self.lock()?;
         let mut inventory = self.read()?;

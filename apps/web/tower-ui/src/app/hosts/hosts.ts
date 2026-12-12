@@ -62,7 +62,9 @@ export class Hosts implements OnInit {
   readonly restoreBusy = signal(false);
   readonly restoreError = signal('');
   async saveInventoryBackup() {
-    try { downloadJson('admin-tower-inventory-backup.json', await this.service.backupInventory()); }
+    try { downloadBlob('admin-tower-inventory-backup.json', new Blob(
+      [JSON.stringify(await this.service.backupInventory())], { type: 'application/json' },
+    )); }
     catch (error) { if (!this.destroyRef.destroyed) this.restoreError.set(String(error)); }
   }
   async loadInventoryBackup(file?: File) {
@@ -70,7 +72,7 @@ export class Hosts implements OnInit {
     this.restoreSource.set('');
     this.restoreError.set('');
     if (!file || this.restoreBusy()) return;
-    if (file.size > 2 * 1024 * 1024) { this.restoreError.set('Backup exceeds the inventory size limit.'); return; }
+    if (file.size > 2 * 1024 * 1024 + 1024) { this.restoreError.set('Backup exceeds the inventory size limit.'); return; }
     this.restoreBusy.set(true);
     try { this.restoreSource.set(await file.text()); }
     catch (error) { this.restoreError.set(String(error)); }

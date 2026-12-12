@@ -57,13 +57,13 @@
     </details>
     <details class="notice">
       <summary class="cursor-pointer">Inventory backup</summary>
-      <p class="text-sm">Backups contain host and group settings, including local SSH identity references. Keep the backup private.</p>
+      <p class="text-sm">Backups contain host and group settings, including local SSH identity references. Keep the backup private. SHA256 detects accidental changes. Restore only trusted files. Older backups without a checksum require a fresh export from the original profile.</p>
       <button matButton type="button" (click)="saveInventoryBackup()" [disabled]="restoreBusy()">Download backup</button>
       <label class="block">Restore backup <input type="file" accept=".json,application/json" [disabled]="restoreBusy()" (change)="loadInventoryBackup($any($event.target).files?.[0])" /></label>
       <button matButton type="button" (click)="restoreInventory(false)" [disabled]="restoreBusy() || !restoreSource()">Preview restore</button>
       @if (restoreError()) { <p role="alert">{{ restoreError() }}</p> }
       @if (restorePreview(); as review) {
-        <p>{{ review.addedHosts.length }} hosts and {{ review.addedGroups.length }} groups to add.</p>
+        <p>Checksum verified · {{ review.addedHosts.length }} hosts and {{ review.addedGroups.length }} groups to add.</p>
         <ul class="max-h-64 overflow-auto pl-5 text-sm" aria-label="Inventory restore review">
           @for (host of review.addedHosts; track $index) { <li>Add host {{ host }}</li> }
           @for (group of review.addedGroups; track $index) { <li>Add group {{ group }}</li> }

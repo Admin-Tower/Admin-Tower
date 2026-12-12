@@ -30,7 +30,9 @@ Host names, addresses, and usernames may be private. Share the file with the sam
 
 ## Back up and restore
 
-**Inventory backup → Download backup** saves version 2 of the local inventory, including host and group settings and SSH identity references. The backup contains neither private key material nor run logs. Keep it private and retain the referenced keys separately.
+**Inventory backup → Download backup** saves the local inventory in an `admin-tower-inventory-v1` envelope, including host and group settings and SSH identity references. The backup contains neither private key material nor run logs. Keep it private and retain the referenced keys separately.
+
+The envelope includes a SHA256 checksum of the compact JSON inventory payload. The app checks it during preview and again during restore. It detects accidental corruption. Anyone who can replace the file can also recompute its checksum, so use a trusted source. Older raw inventory backups have no integrity record. Keep the original file and export a fresh backup from its original profile. Do not overwrite your current profile to convert a backup.
 
 Select a backup and use **Preview restore** to review additions and conflicts. The restore keeps existing entries, merges missing entries, and can link a new group to an existing host with the same endpoint. A conflicting host ID with a different endpoint prevents its group from being restored. Restore checks the reviewed revision again before writing. A metadata export is intended for sharing and has a different schema.
 
@@ -40,7 +42,7 @@ Enable **Connect through an SSH jump host** in the host editor. Choose the basti
 
 ## Filtered health report
 
-In Hosts, apply the inventory search, group and attention filters, then open
+In Hosts, apply the inventory search, group, tag, Ping status and attention filters, then open
 **Export filtered health report** to download JSON or CSV. The report includes
 all matching rows across inventory pages. It reads cached observations without
 contacting hosts.
@@ -58,3 +60,5 @@ Missing values use JSON null or an empty CSV field. CSV protects formula-like
 text for spreadsheet imports. The report omits SSH addresses and users,
 identities, notes, console URLs and diagnostic output. Inventory display names
 can identify infrastructure, so review them before sharing a report.
+
+Metadata and health exports replace suspicious free-text fields with `[redacted]`, including SSH paths, URLs, credential markers and control characters. Review remaining names and values before sharing. Private backups preserve the original fields.

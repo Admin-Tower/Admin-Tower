@@ -1451,3 +1451,33 @@ fn empty_agent_is_distinct_from_an_unavailable_socket() {
         .unwrap()
         .contains("available but empty"));
 }
+
+#[test]
+fn backup_integrity_is_checked_before_review_and_again_before_restore() {
+    let (_source, _, source) = fixture();
+    let (_target, _, target) = fixture();
+    source.save(None, settings()).unwrap();
+    let backup = source.backup().unwrap();
+    let text = backup.to_string();
+    let review = serde_json::to_value(target.restore(&text, None).unwrap()).unwrap();
+    let revision = review["revision"].as_str().unwrap();
+    let mut changed = backup.clone();
+    changed["inventory"]["hosts"][0]["settings"]["name"] = "Unexpected".into();
+    let mut incomplete = backup.clone();
+    incomplete["inventory"]
+        .as_object_mut()
+        .unwrap()
+        .remove("groups");
+    for invalid in [
+        changed.to_string(),
+        incomplete.to_string(),
+        text[..text.len() - 1].to_owned(),
+        backup["inventory"].to_string(),
+    ] {
+        assert!(target.restore(&invalid, None).is_err());
+        assert!(target.restore(&invalid, Some(revision)).is_err());
+    }
+    assert!(target.list().unwrap().is_empty());
+    target.restore(&text, Some(revision)).unwrap();
+    assert_eq!(target.list().unwrap().len(), 1);
+}

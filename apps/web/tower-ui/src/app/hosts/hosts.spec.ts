@@ -25,6 +25,7 @@ describe('Hosts', () => {
     list: ReturnType<typeof vi.fn>;
     identities: ReturnType<typeof vi.fn>;
     terminals: ReturnType<typeof vi.fn>;
+    restoreInventory: ReturnType<typeof vi.fn>;
     editTag: ReturnType<typeof vi.fn>;
     save: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
@@ -40,6 +41,7 @@ describe('Hosts', () => {
       setItem: (key: string, value: string) => savedPreferences.set(key, value),
     });
     service = {
+      restoreInventory: vi.fn(),
       editTag: vi.fn(),
       systemInfo: signal<Record<string, HostSystemInfo>>({}),
       system: vi.fn(), review: vi.fn(), start: vi.fn(), operation: vi.fn(),
@@ -712,6 +714,21 @@ describe('Hosts', () => {
     expect(component.identityUnavailable()).toBe(false);
     expect(service.list).toHaveBeenCalledTimes(1);
     expect(service.save).not.toHaveBeenCalled();
+  });
+
+  it('requires a restore preview and clears approval after a checksum failure', async () => {
+    component.restoreSource.set('fixture');
+    await component.restoreInventory(true);
+    expect(service.restoreInventory).not.toHaveBeenCalled();
+    service.restoreInventory.mockResolvedValueOnce({ revision: 'review', addedHosts: ['A'], addedGroups: [], conflicts: [] });
+    await component.restoreInventory(false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Checksum verified');
+    service.restoreInventory.mockRejectedValueOnce('Backup integrity check failed.');
+    await component.restoreInventory(true);
+    expect(service.restoreInventory).toHaveBeenLastCalledWith('fixture', 'review');
+    expect(component.restorePreview()).toBeNull();
+    expect(component.restoreError()).toContain('integrity check failed');
   });
 
   it('saves metadata and the selected key reference only', async () => {
