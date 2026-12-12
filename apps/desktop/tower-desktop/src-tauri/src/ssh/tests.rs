@@ -651,7 +651,14 @@ fn live_ssh_jump_host_checks_both_keys_and_uses_separate_identities() {
     for incomplete in [&target_trust, &jump_trust] {
         let rejected = run(incomplete.as_bytes());
         assert!(!rejected.status.success());
-        assert!(String::from_utf8_lossy(&rejected.stderr).contains("Host key verification failed"));
+        let detail = String::from_utf8_lossy(&rejected.stderr);
+        assert!(detail.contains("Host key verification failed"));
+        let stage = if incomplete == &target_trust {
+            "Jump host"
+        } else {
+            "Target"
+        };
+        assert!(jump_diagnostic(&detail).starts_with(stage), "{detail}");
     }
     write_private(
         &known_hosts,

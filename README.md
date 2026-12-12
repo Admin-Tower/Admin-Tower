@@ -68,9 +68,13 @@ the app, recheck both keys. Verification requires a trusted replacement and
 removal or revocation of the previous key.
 
 Inventory connections ignore both user and system SSH configuration. Password
-authentication, automatic host-key updates, forwarding, proxy commands, local
-commands, escape commands, and connection sharing are disabled. Jump hosts and
-SSH-config aliases are not supported in this version. Cryptographic algorithm
+authentication, automatic host-key updates, user-supplied proxy commands, local
+commands, escape commands, and connection sharing are disabled. An explicit
+jump host uses a dedicated OpenSSH forwarding connection with its own identity
+and strict key checks. SSH-config aliases are unsupported. Ping distinguishes
+bastion, forwarding and destination errors when OpenSSH identifies the stage.
+Ambiguous failures stay unassigned. Runs containing a jump host show per-host
+progress summaries to keep proxy commands and identity paths out of shared logs. Cryptographic algorithm
 selection remains with system OpenSSH. See the [OpenSSH options reference](https://man.openbsd.org/ssh_config).
 
 ### Local storage and security boundary

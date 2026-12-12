@@ -309,6 +309,36 @@ pub(crate) fn trust_guidance(message: &str) -> Option<&'static str> {
     }
 }
 
+/// Return only static text. A proxy error can include the full local SSH command.
+pub(crate) fn jump_diagnostic(message: &str) -> &'static str {
+    let detail = message.to_ascii_lowercase();
+    if detail.contains("stdio forwarding failed") || detail.contains("open failed: connect failed")
+        || detail.contains("open failed: administratively prohibited")
+    {
+        return "Jump host reached. Check forwarding policy and target reachability from the jump host.";
+    }
+    let hop = detail.contains("unknown port 65535")
+        || detail.contains("kex_exchange_identification: connection closed")
+        || detail.contains("ssh: could not resolve hostname")
+        || detail.contains("ssh: connect to host");
+    if trust_guidance(message).is_some() {
+        if hop {
+            return "Jump host key verification failed. Verify the bastion fingerprint independently.";
+        }
+        return "Target host key verification failed. Verify the destination fingerprint independently.";
+    }
+    if detail.contains("permission denied (") {
+        if hop {
+            return "Jump host authentication failed. Check the bastion account and identity.";
+        }
+        return "Target authentication failed. Check the destination account and identity.";
+    }
+    if hop && (detail.contains("ssh: connect to host") || detail.contains("could not resolve hostname")) {
+        return "Jump host connection failed. Check bastion DNS, port and connectivity.";
+    }
+    "Connection stage uncertain. Check the jump host, forwarding and target separately."
+}
+
 pub fn prepare(host: &Host, environment: &Environment, directory: &Path) -> Result<Prepared> {
     inventory::validate_host(&host.settings)?;
     let known_hosts = environment.ssh_dir()?.join("known_hosts");

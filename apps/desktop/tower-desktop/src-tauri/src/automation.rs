@@ -406,6 +406,31 @@ fn finish_pending(run: &mut Run, outcome: &str, diagnostics: &str) {
         }
     }
 }
+fn ping_result(host: &Host, value: Value) -> (String, String) {
+    if host.settings.jump_host.is_none() {
+        return classify(value);
+    }
+    let message = value["msg"].as_str().unwrap_or_default();
+    let guidance = ssh::jump_diagnostic(message);
+    let (outcome, _) = classify(value);
+    let safe = match outcome.as_str() {
+        "successful" => "Target responded through the jump host.",
+        "timed-out" => "Ping timed out. Check both the jump host and the target.",
+        _ => guidance,
+    };
+    (outcome, safe.into())
+}
+
+fn ping_logs(run: &Run, output: &fs::File) -> String {
+    if run.results.iter().all(|row| row.host.settings.jump_host.is_none()) {
+        return log_tail(output).unwrap_or_default();
+    }
+    // A mixed-run transcript can contain proxy arguments and identity paths.
+    run.results.iter().enumerate().map(|(i, row)| {
+        format!("Host {} · Ansible Ping · {}", i + 1, row.outcome)
+    }).collect::<Vec<_>>().join("\n")
+}
+
 fn collect(run: &mut Run, tree: &Path, final_read: bool) {
     for (index, host) in run.results.iter_mut().enumerate() {
         if host.outcome != "waiting" {
@@ -424,7 +449,7 @@ fn collect(run: &mut Run, tree: &Path, final_read: bool) {
             .filter(|b| b.len() as u64 <= OUTPUT_LIMIT)
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
         if let Some(value) = parsed {
-            (host.outcome, host.diagnostics) = classify(value);
+            (host.outcome, host.diagnostics) = ping_result(&host.host, value);
         } else if final_read {
             host.outcome = "failed".into();
             host.diagnostics = "Malformed or oversized Ansible result.".into();
@@ -465,7 +490,13 @@ fn execute(
             Err(error) => {
                 let mut run = state.lock().unwrap();
                 run.results[index].outcome = "failed".into();
-                run.results[index].diagnostics = error;
+                run.results[index].diagnostics = if host.settings.jump_host.is_none() {
+                    error
+                } else if error.starts_with("Jump host:") {
+                    "Jump host preparation failed. Check local trust and the jump identity.".into()
+                } else {
+                    "Target preparation failed. Check local trust and the target identity.".into()
+                };
             }
         }
     }
@@ -506,7 +537,7 @@ fn execute(
     let reason = loop {
         let mut run = state.lock().unwrap();
         collect(&mut run, &tree, false);
-        run.logs = log_tail(&output).unwrap_or_default();
+        run.logs = ping_logs(&run, &output);
         run.elapsed_ms = started.elapsed().as_millis() as u64;
         drop(run);
         if cancel.load(Ordering::SeqCst) {
@@ -526,7 +557,7 @@ fn execute(
     drop(child);
     let mut run = state.lock().unwrap();
     collect(&mut run, &tree, true);
-    run.logs = log_tail(&output).unwrap_or_default();
+    run.logs = ping_logs(&run, &output);
     let outcome = match reason {
         "cancelled" => "cancelled",
         "timed-out" => "timed-out",
@@ -534,7 +565,11 @@ fn execute(
     };
     finish_pending(&mut run, outcome, &format!("Ansible {reason} without a result. Check host trust, selected identity and remote Python. Authentication is noninteractive."));
     if run.results.iter().any(|h| h.outcome != "successful") {
-        run.message = read_output(output)?.chars().take(16_384).collect();
+        run.message = if hosts.iter().any(|h| h.settings.jump_host.is_some()) {
+            "Ping needs attention. Review the connection stage for each host.".into()
+        } else {
+            read_output(output)?.chars().take(16_384).collect()
+        };
     }
     drop(identities);
     Ok(())
@@ -718,6 +753,63 @@ mod tests {
         assert!(!env.contains_key("SSH_AUTH_SOCK"));
         assert!(!env.contains_key("PYTHONPATH"));
         assert!(env["ANSIBLE_CONFIG"].starts_with(root.path().to_str().unwrap()));
+    }
+
+    #[test]
+    fn jump_ping_summarizes_stages_without_credential_references() {
+        let host = Host {
+            id: "id".into(),
+            settings: crate::inventory::HostInput {
+                name: "same name".into(),
+                address: "::1".into(),
+                username: "fixture".into(),
+                port: 2222,
+                tags: Vec::new(),
+                maintenance_note: None,
+                maintenance_exclusion: None,
+                console_url: None,
+                jump_host: Some(inventory::JumpHost {
+                    address: "jump.example".into(),
+                    port: 22,
+                    username: "jump-user".into(),
+                    authentication: inventory::Authentication::KeyFile {
+                        filename: "jump-key".into(),
+                    },
+                }),
+                maintenance_check: None,
+                authentication: crate::inventory::Authentication::KeyFile {
+                    filename: "key with spaces".into(),
+                },
+            },
+        };
+        let run = Run {
+            id: "run".into(),
+            target_label: "Group".into(),
+            active: true,
+            elapsed_ms: 0,
+            message: String::new(),
+            logs: String::new(),
+            results: vec![HostResult {
+                host,
+                outcome: "waiting".into(),
+                diagnostics: String::new(),
+            }],
+        };
+        let secret = "/home/private/.ssh/jump-key";
+        for (detail, expected) in [
+            ("Permission denied (publickey). Connection closed by UNKNOWN port 65535", "Jump host authentication"),
+            ("Permission denied (publickey).", "Target authentication"),
+            ("stdio forwarding failed", "Jump host reached"),
+            ("Timed out", "Connection stage uncertain"),
+        ] {
+            let value = json!({"unreachable":true,"msg":format!("{detail} {secret}")});
+            let (_, diagnostic) = ping_result(&run.results[0].host, value);
+            assert!(diagnostic.starts_with(expected));
+            assert!(!diagnostic.contains(secret));
+        }
+        let mut file = tempfile::tempfile().unwrap();
+        std::io::Write::write_all(&mut file, secret.as_bytes()).unwrap();
+        assert_eq!(ping_logs(&run, &file), "Host 1 · Ansible Ping · waiting");
     }
 
     #[test]
