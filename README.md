@@ -79,6 +79,8 @@ selection remains with system OpenSSH. See the [OpenSSH options reference](https
 
 ### Local storage and security boundary
 
+See [Protecting a Linux desktop profile](docs/profile-security.md) for ownership, credential handling, backup and retention guidance.
+
 Host metadata is stored in `hosts.json` under Tauri's user application-data
 directory (normally `~/.local/share/io.github.admintower.desktop/`). The directory
 is `0700`, the inventory is `0600`, updates are atomic, and a file lock prevents
@@ -560,7 +562,7 @@ does not start SSH or use any user credentials.
 ### Live automation logs
 
 Ping and Ubuntu package updates show a **Live logs** panel with a selectable
-**Follow output** option. Ping streams Ansible's verbose command output. Package
+**Follow output** option. Direct Ping streams Ansible’s verbose command output. Runs using a jump host show per-host status summaries. Package
 previews stream executed commands and output; installations also capture native
 APT/dpkg output in the remote `operation.log`. Installation uses the Python APT
 API, so the log labels that operation rather than inventing an `apt-get` command.
