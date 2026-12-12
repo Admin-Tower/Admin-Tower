@@ -25,6 +25,7 @@ describe('Hosts', () => {
     list: ReturnType<typeof vi.fn>;
     identities: ReturnType<typeof vi.fn>;
     terminals: ReturnType<typeof vi.fn>;
+    editTag: ReturnType<typeof vi.fn>;
     save: ReturnType<typeof vi.fn>;
     delete: ReturnType<typeof vi.fn>;
     connect: ReturnType<typeof vi.fn>;
@@ -39,6 +40,7 @@ describe('Hosts', () => {
       setItem: (key: string, value: string) => savedPreferences.set(key, value),
     });
     service = {
+      editTag: vi.fn(),
       systemInfo: signal<Record<string, HostSystemInfo>>({}),
       system: vi.fn(), review: vi.fn(), start: vi.fn(), operation: vi.fn(),
       desktop: true,
@@ -389,6 +391,26 @@ describe('Hosts', () => {
     component.applyTriageView('Apps');
     expect(component.filtered()).toEqual([rows[0]]);
     expect(component.reportRows().map(row => row.name)).toEqual(['Web one']);
+  });
+
+  it('reviews hidden tag membership changes and reports skipped rows', async () => {
+    const tagged = { id: 'existing', settings: { ...saved.settings, name: 'Existing', tags: ['app'] } };
+    const stale = { ...saved, id: 'stale' };
+    component.hosts.set([saved, tagged, stale]);
+    component.groups.set([{ id: 'g', name: 'Apps', memberIds: [tagged.id], matchingTag: 'app' }]);
+    component.selectVisible(true);
+    component.search.set('Existing');
+    component.bulkTag.set('INVALID');
+    expect(component.tagReview()).toBeNull();
+    component.bulkTag.set('app');
+    expect(component.tagReview()?.changes).toEqual([saved, stale]);
+    expect(service.editTag).not.toHaveBeenCalled();
+    service.editTag.mockResolvedValue([{ ...saved, settings: { ...saved.settings, tags: ['app'] } }]);
+    await component.applyTag();
+    expect(service.editTag).toHaveBeenCalledWith([saved, stale], 'app', true, [['g', 'Apps']]);
+    expect(component.groups()[0].memberIds).toEqual([saved.id, tagged.id]);
+    expect(component.status()).toContain('Applied 1 · Skipped 2');
+    expect(component.status()).toContain('changed or removed');
   });
 
   it('filters group intersections without changing session selections', () => {

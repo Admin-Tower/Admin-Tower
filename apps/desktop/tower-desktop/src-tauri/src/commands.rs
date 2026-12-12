@@ -336,6 +336,20 @@ pub async fn save_host(
 }
 
 #[tauri::command]
+pub async fn edit_inventory_tag(
+    state: State<'_, Arc<Backend>>,
+    expected: Vec<Host>,
+    tag: String,
+    add: bool,
+    rules: Vec<(String, String)>,
+) -> Result<Vec<Host>> {
+    blocking(state.inner().clone(), move |b| {
+        b.store.edit_tag(expected, tag, add, rules)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn delete_host(state: State<'_, Arc<Backend>>, id: String) -> Result<()> {
     blocking(state.inner().clone(), move |b| b.store.delete(&id)).await
 }

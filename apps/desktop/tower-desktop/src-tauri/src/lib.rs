@@ -103,6 +103,7 @@ pub fn run() {
         commands::backup_inventory,
         commands::restore_inventory,
         commands::save_host,
+        commands::edit_inventory_tag,
         commands::delete_host,
         commands::list_identities,
         commands::list_terminals,

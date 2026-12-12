@@ -196,6 +196,9 @@ export class HostsService {
   }
   identities() { return this.call<IdentityOptions>('list_identities'); }
   terminals() { return this.call<Terminal[]>('list_terminals'); }
+  editTag(expected: Host[], tag: string, add: boolean, rules: [string, string][]) {
+    return this.call<Host[]>('edit_inventory_tag', { expected, tag, add, rules });
+  }
   save(id: string | null, settings: HostInput) { return this.call<Host>('save_host', { id, settings }); }
   delete(id: string) { return this.call<void>('delete_host', { id }); }
   connect(id: string, terminal: string) { return this.call<void>('connect_host', { id, terminal }); }

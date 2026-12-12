@@ -276,6 +276,29 @@
         <button matButton [attr.aria-pressed]="layout() === 'list'" (click)="layout.set('list')"><ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01'}" />List</button>
       </div>
       </div>
+      @if (selectedHostIds().length && !groupEditing() && !editing()) {
+        <details class="my-3">
+          <summary>Edit tags on selected rows ({{ selectedHostIds().length }})</summary>
+          <fieldset [disabled]="busy()" class="grid gap-2 p-2 text-sm">
+            <p>Includes selected rows hidden by filters. Hosts selected only through groups are excluded.</p>
+            <label>Operation <select [value]="addingTag() ? 'add' : 'remove'" (change)="addingTag.set($any($event.target).value === 'add')">
+              <option value="add">Add tag</option><option value="remove">Remove tag</option>
+            </select></label>
+            <label>Tag to edit <input maxlength="32" [value]="bulkTag()" (input)="bulkTag.set($any($event.target).value)"></label>
+            @if (tagReview(); as review) {
+              @for (rule of review.rules; track rule[0]) {
+                <p>{{ rule[1] }} · {{ review.changes.length }} hosts will {{ review.add ? 'join' : 'leave' }} this group</p>
+              } @empty { <p>No group membership changes.</p> }
+              <ul class="max-h-60 overflow-auto">
+                @for (row of review.rows; track row.host.id) {
+                  <li>{{ row.host.settings.name }} ({{ row.host.settings.address }}) · {{ row.skip || (review.add ? 'Add ' : 'Remove ') + review.tag }}</li>
+                }
+              </ul>
+              <button matButton type="button" [disabled]="!review.changes.length" (click)="applyTag()">Apply {{ review.changes.length }} tag edits</button>
+            } @else { <p>Use 1–32 lowercase letters, digits, hyphens or underscores.</p> }
+          </fieldset>
+        </details>
+      }
       @if (comparing() && comparison().length >= 2) {
         <div class="my-3 overflow-x-auto" tabindex="0" role="region" aria-label="Host comparison">
           <table class="w-full border-separate border-spacing-2 text-left text-sm">

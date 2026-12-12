@@ -132,6 +132,31 @@ fn inventory_restore_merges_groups_with_reviewed_revision_and_export_omits_authe
 }
 
 #[test]
+fn bulk_tags_skip_stale_entries_and_recheck_group_rules() {
+    let (_root, _, store) = fixture();
+    let first = store.save(None, settings()).unwrap();
+    let second = store.save(None, settings()).unwrap();
+    let mut changed = second.settings.clone();
+    changed.name = "Renamed".into();
+    store.save(Some(second.id.clone()), changed).unwrap();
+    let group = store
+        .save_group_rule(None, "Web".into(), vec![], Some("web".into()))
+        .unwrap();
+    let hosts = vec![first.clone(), second];
+    assert!(store
+        .edit_tag(hosts.clone(), "web".into(), true, vec![])
+        .is_err());
+    let rules = vec![(group.id, group.name)];
+    let applied = store
+        .edit_tag(hosts, "web".into(), true, rules.clone())
+        .unwrap();
+    assert_eq!(applied.len(), 1);
+    assert_eq!(store.groups().unwrap()[0].member_ids, [first.id]);
+    store.edit_tag(applied, "web".into(), false, rules).unwrap();
+    assert!(store.groups().unwrap()[0].member_ids.is_empty());
+}
+
+#[test]
 fn tag_rule_is_resolved_against_current_hosts() {
     let (_root, _, store) = fixture();
     let mut entry = settings();

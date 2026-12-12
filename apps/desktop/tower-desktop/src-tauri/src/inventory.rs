@@ -22,7 +22,7 @@ pub enum Authentication {
     KeyFile { filename: String },
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HostInput {
     pub name: String,
@@ -44,7 +44,7 @@ pub struct HostInput {
     pub maintenance_check: Option<crate::maintenance_health::Check>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct JumpHost {
     pub address: String,
@@ -70,7 +70,7 @@ impl JumpHost {
         }
     }
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Host {
     pub id: String,
@@ -704,6 +704,54 @@ impl Store {
     pub fn list(&self) -> Result<Vec<Host>> {
         let _lock = self.lock()?;
         Ok(self.read()?.hosts)
+    }
+
+    pub(crate) fn edit_tag(
+        &self,
+        expected: Vec<Host>,
+        tag: String,
+        add: bool,
+        mut rules: Vec<(String, String)>,
+    ) -> Result<Vec<Host>> {
+        validate_tag(&tag)?;
+        let _lock = self.lock()?;
+        let mut inventory = self.read()?;
+        let mut actual = inventory
+            .groups
+            .iter()
+            .filter(|group| group.matching_tag.as_ref() == Some(&tag))
+            .map(|group| (group.id.clone(), group.name.clone()))
+            .collect::<Vec<_>>();
+        actual.sort();
+        rules.sort();
+        if rules != actual {
+            return Err("Tag groups changed. Refresh and review membership again.".into());
+        }
+        let reviewed = expected
+            .iter()
+            .map(|host| (host.id.as_str(), host))
+            .collect::<std::collections::HashMap<_, _>>();
+        let mut applied = Vec::new();
+        for host in &mut inventory.hosts {
+            if reviewed.get(host.id.as_str()).copied() != Some(&*host)
+                || host.settings.tags.contains(&tag) == add
+            {
+                continue;
+            }
+            if add {
+                if host.settings.tags.len() >= 20 {
+                    continue;
+                }
+                host.settings.tags.push(tag.clone());
+            } else {
+                host.settings.tags.retain(|value| value != &tag);
+            }
+            applied.push(host.clone());
+        }
+        if !applied.is_empty() {
+            self.write(&inventory)?;
+        }
+        Ok(applied)
     }
 
     pub fn save(&self, id: Option<String>, settings: HostInput) -> Result<Host> {

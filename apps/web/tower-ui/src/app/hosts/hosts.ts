@@ -548,6 +548,37 @@ export class Hosts implements OnInit {
   }
   readonly checkKind = signal<'' | 'service' | 'http'>('');
   readonly checkTarget = signal('');
+  readonly bulkTag = signal('');
+  readonly addingTag = signal(true);
+  readonly tagReview = computed(() => {
+    const tag = this.bulkTag().trim();
+    if (!/^[a-z0-9_-]{1,32}$/.test(tag)) return null;
+    const add = this.addingTag();
+    const rows = this.hosts().filter(host => this.selectedIds().has(host.id)).map(host => {
+      const tags = host.settings.tags ?? [];
+      const skip = tags.includes(tag) === add ? 'No change' : add && tags.length >= 20 ? 'Tag limit reached' : '';
+      return { host, skip };
+    });
+    const rules = this.groups().filter(group => group.matchingTag === tag)
+      .map(group => [group.id, group.name] as [string, string]);
+    return { rows, rules, add, tag, changes: rows.filter(row => !row.skip).map(row => row.host) };
+  });
+  async applyTag() {
+    const review = this.tagReview();
+    if (this.groupEditing() || this.editing() || !review?.changes.length) return;
+    await this.perform(async () => {
+      const result = await this.service.editTag(review.changes, review.tag, review.add, review.rules);
+      const applied = new Map(result.map(host => [host.id, host]));
+      this.hosts.update(hosts => hosts.map(host => applied.get(host.id) ?? host));
+      this.refreshTagGroups();
+      const skipped = review.rows.filter(row => !applied.has(row.host.id));
+      const details = skipped.map(row => row.host.settings.name + ' (' + (row.skip || 'changed or removed, refresh inventory') + ')');
+      this.status.set('Tag ' + review.tag + ' · Applied ' + applied.size + ' · Skipped ' + skipped.length +
+        (details.length ? ' — ' + details.join(', ') : ''));
+      this.bulkTag.set('');
+    });
+  }
+
   readonly hostTags = signal('');
   readonly maintenanceExclusion = signal('');
   readonly maintenanceNote = signal('');
@@ -802,6 +833,15 @@ export class Hosts implements OnInit {
       : !this.identities().keyFiles.includes(identity));
   }
 
+  private refreshTagGroups() {
+    this.groups.update(groups => groups.map(group => {
+      const tag = group.matchingTag;
+      return tag
+        ? { ...group, memberIds: this.hosts().filter(entry => entry.settings.tags?.includes(tag)).map(entry => entry.id) }
+        : group;
+    }));
+  }
+
   duplicateEndpoints() {
     const { address, port } = this.form.getRawValue();
     const normalize = (raw: string) => {
@@ -850,12 +890,7 @@ export class Hosts implements OnInit {
         ...(checkKind ? { maintenanceCheck: { kind: checkKind, target } } : {}),
       });
       this.hosts.update(hosts => this.editId() ? hosts.map(h => h.id === host.id ? host : h) : [...hosts, host]);
-      this.groups.update(groups => groups.map(group => {
-        const tag = group.matchingTag;
-        return tag
-          ? { ...group, memberIds: this.hosts().filter(entry => entry.settings.tags?.includes(tag)).map(entry => entry.id) }
-          : group;
-      }));
+      this.refreshTagGroups();
       this.cancelObsoleteSystemProbes();
       this.editing.set(false);
       this.status.set('Host saved.');
