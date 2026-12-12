@@ -25,6 +25,18 @@ describe('Reboot review', () => {
     fixture = TestBed.createComponent(Reboot); component = fixture.componentInstance; await fixture.whenStable();
   });
   afterEach(() => fixture.destroy());
+  it('separates SSH recovery, unit readiness, HTTP checks and timeouts', async () => {
+    const result = structuredClone(review.results[0]);
+    result.host.settings.maintenanceCheck = { kind: 'service', target: 'web.service' };
+    service.latest.mockResolvedValue({ ...review, phase: 'finished', results: [{ ...result, state: 'failed',
+      observedBoot: { ...result.plan, bootId: 'new', sshStartup: 'ssh.service' },
+      healthOutcomes: { postflight: 'timed-out' }, recoveryTimedOut: true }] });
+    await component.poll(); fixture.detectChanges();
+    const values = Array.from(fixture.nativeElement.querySelectorAll('[aria-label="Workload recovery"] dd'),
+      (node: HTMLElement) => node.textContent);
+    expect(values).toEqual(['ssh.service', 'Timed out', 'Not configured', 'Timed out during recovery']);
+  });
+
   it('shows a second instance the review without granting control', async () => {
     service.latest.mockResolvedValue({ ...review, readOnly: true });
     await component.poll();

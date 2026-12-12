@@ -60,6 +60,14 @@
                   </details>
                 }
               }
+              @if (result.observedBoot || result.recoveryTimedOut || result.state === 'unknown') {
+                <dl aria-label="Workload recovery" class="grid gap-2 text-sm sm:grid-cols-2">
+                  <div><dt>SSH startup after reboot</dt><dd>{{ result.observedBoot?.sshStartup || 'Unconfirmed' }}</dd></div>
+                  <div><dt>Selected unit readiness</dt><dd>{{ recoveryLabel(result, 'service') }}</dd></div>
+                  <div><dt>HTTP application health</dt><dd>{{ recoveryLabel(result, 'http') }}</dd></div>
+                  <div><dt>Recovery timeout</dt><dd>{{ result.recoveryTimedOut ? 'Timed out during recovery' : 'None recorded' }}</dd></div>
+                </dl>
+              }
               @if (result.host.settings.maintenanceCheck; as check) {
                 <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}</p>
                 <tower-health-outcomes [outcomes]="result.healthOutcomes ?? { baseline: result.plan?.applicationBaseline }" />

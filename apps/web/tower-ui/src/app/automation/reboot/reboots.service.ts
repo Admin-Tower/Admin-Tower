@@ -20,6 +20,7 @@ export interface RebootRun {
   readOnly?: boolean;
   stopRequested: boolean;
   results: {
+    recoveryTimedOut?: boolean;
     healthOutcomes?: HealthOutcomes;
     observedAt?: number;
     host: Host;

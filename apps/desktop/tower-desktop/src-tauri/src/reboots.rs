@@ -44,6 +44,8 @@ pub struct Plan {
 #[serde(rename_all = "camelCase")]
 pub struct HostResult {
     #[serde(default)]
+    pub recovery_timed_out: bool,
+    #[serde(default)]
     pub(crate) transitions: Vec<crate::maintenance_history::Transition>,
     #[serde(default)]
     pub(crate) health_outcomes: crate::maintenance_health::Outcomes,
@@ -328,6 +330,7 @@ impl Reboots {
             results: hosts
                 .into_iter()
                 .map(|host| HostResult {
+                    recovery_timed_out: false,
                     transitions: Vec::new(),
                     health_outcomes: Default::default(),
                     observed_at: None,
@@ -630,6 +633,9 @@ fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> R
         .map(|time| time.as_secs());
     match result {
         Err(error) => {
+            if mode != "preview" && crate::maintenance_health::outcome(error) == "timed-out" {
+                host.recovery_timed_out = true;
+            }
             host.state = if mode == "preview" {
                 "failed"
             } else {
@@ -654,6 +660,7 @@ fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> R
             }
             if let Some(postflight) = value["healthOutcomes"]["postflight"].as_str() {
                 host.health_outcomes.postflight = Some(postflight.into());
+                host.recovery_timed_out |= postflight == "timed-out";
             }
             host.message = value["message"]
                 .as_str()
@@ -946,6 +953,7 @@ mod tests {
             stop_requested: false,
             results: (1..=2)
                 .map(|i| HostResult {
+                    recovery_timed_out: false,
                     transitions: Vec::new(),
                     health_outcomes: Default::default(),
                     observed_at: None,
@@ -1254,6 +1262,21 @@ mod tests {
             .unwrap();
         assert!(status.success());
     }
+    #[test]
+    fn reboot_timeout_survives_reconciliation_and_is_distinct_from_probe_failure() {
+        let mut host = fixture().results.remove(0);
+        update_result(&mut host, &Err("Ansible timed out".into()), "apply").unwrap();
+        assert_eq!(host.state, "unknown");
+        assert!(host.recovery_timed_out);
+        assert!(host.health_outcomes.postflight.is_none());
+        update_result(&mut host, &Ok(json!({
+            "state": "failed", "healthOutcomes": {"postflight": "failed"}
+        })), "status").unwrap();
+        let recovered: HostResult = serde_json::from_value(json!(host)).unwrap();
+        assert!(recovered.recovery_timed_out);
+        assert_eq!(recovered.health_outcomes.postflight.as_deref(), Some("failed"));
+    }
+
     #[test]
     fn completed_reboot_retains_before_and_after_observations() {
         let mut run = fixture();

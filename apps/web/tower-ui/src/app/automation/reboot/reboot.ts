@@ -19,6 +19,16 @@ import { RebootRun, RebootsService } from './reboots.service';
   templateUrl: './reboot.html',
 })
 export class Reboot implements OnInit {
+  recoveryLabel(result: RebootRun['results'][number], kind: 'service' | 'http') {
+    if (result.host.settings.maintenanceCheck?.kind !== kind) return 'Not configured';
+    switch (result.healthOutcomes?.postflight) {
+      case 'passed': return 'Passed';
+      case 'failed': return 'Failed';
+      case 'timed-out': return 'Timed out';
+      case 'access-denied': return 'Access denied';
+      default: return 'Unconfirmed';
+    }
+  }
   private readonly hosts = inject(HostsService);
   private readonly automation = inject(AutomationService);
   private readonly service = inject(RebootsService);

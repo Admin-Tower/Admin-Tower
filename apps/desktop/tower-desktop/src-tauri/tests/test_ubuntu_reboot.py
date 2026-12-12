@@ -19,6 +19,21 @@ NEW_BOOT = '22222222-2222-4222-8222-222222222222'
 
 
 class RebootTests(unittest.TestCase):
+    def test_workload_timeouts_have_explicit_results(self):
+        spec = importlib.util.spec_from_file_location('health', Path(__file__).parents[1] / 'src/maintenance_health.py')
+        health = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(health)
+        with patch.object(sys, 'argv', ['probe', 'service', 'web.service']), \
+                patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired('service', 5)), \
+                patch('builtins.print') as output:
+            health.main()
+            output.assert_called_once_with('service check timed out')
+        with patch.object(sys, 'argv', ['probe', 'http', 'https://example.invalid']), \
+                patch.object(health.urllib.request, 'build_opener') as opener, patch('builtins.print') as output:
+            opener.return_value.open.side_effect = health.urllib.error.URLError(TimeoutError())
+            health.main()
+            output.assert_called_once_with('HTTP request timed out')
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
