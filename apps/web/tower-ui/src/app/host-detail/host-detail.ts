@@ -18,6 +18,18 @@ import { listenerEvidence } from './firewall/firewall-data';
 import { AutomationRunner } from '../automation/automation-runner.service';
 import { QuickReboot } from '../automation/reboot/quick-reboot.service';
 
+export function clockEstimate(remote: number | undefined, start: number, end: number, elapsed: number): HostEvidence {
+  const label = 'Host clock relative to this desktop';
+  if (!remote || !Number.isSafeInteger(remote) || remote > 8640000000000000 || remote < 0 ||
+      end < start || Math.abs(end - start - elapsed) > 250) {
+    return { label, available: false, text: 'Invalid timestamp or controller time changed. Retry the observation.' };
+  }
+  const offset = Math.round(remote - (start + end) / 2);
+  const uncertainty = Math.ceil((end - start) / 2) + 1;
+  return { label, available: true, text: 'Host observation · ' + new Date(remote).toISOString() +
+    '\nEstimated skew · ' + (offset > 0 ? '+' : '') + offset + ' ms (±' + uncertainty + ' ms including Ansible transit)' };
+}
+
 interface DiskUsage {
   entries: { name: string; bytes: number }[];
   partial: boolean;
@@ -188,7 +200,13 @@ export class HostDetail {
     const pending = { hostId: host.id, kind, unit, loading: true };
     this.evidence.set(pending);
     try {
+      const started = Date.now();
+      const elapsedStart = performance.now();
       const rows = await this.service.evidence(host.id, kind, unit);
+      if (kind === 'clock') {
+        const elapsed = Math.ceil(performance.now() - elapsedStart);
+        rows.push(clockEstimate(rows[0]?.remoteMillis, started, Date.now(), elapsed));
+      }
       if (this.host()?.id === host.id && this.evidence() === pending) this.evidence.set({ ...pending, loading: false, rows });
     } catch (error) {
       if (this.host()?.id === host.id && this.evidence() === pending) this.evidence.set({ ...pending, loading: false, error: String(error) });

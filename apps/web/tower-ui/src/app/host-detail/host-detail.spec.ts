@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
-import { HostDetail } from './host-detail';
+import { clockEstimate, HostDetail } from './host-detail';
 import { Host, HostOverview, HostsService } from '../hosts/hosts.service';
 import { AutomationRunner } from '../automation/automation-runner.service';
 import { QuickReboot } from '../automation/reboot/quick-reboot.service';
@@ -253,4 +253,11 @@ describe('HostDetail', () => {
     expect(fixture.nativeElement.textContent).toContain('Ansible logs');
   });
 
+});
+
+it('bounds clock skew by the invocation interval and rejects controller clock jumps', () => {
+  expect(clockEstimate(2100, 1000, 1200, 200).text).toContain('+1000 ms (±101 ms');
+  expect(clockEstimate(2100, 1000, 1200, 200).text).toContain('1970-01-01T00:00:02.100Z');
+  expect(clockEstimate(2100, 1000, 9200, 200).available).toBe(false);
+  expect(clockEstimate(undefined, 1000, 1200, 200).available).toBe(false);
 });

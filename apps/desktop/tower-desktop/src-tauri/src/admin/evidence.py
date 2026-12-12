@@ -119,7 +119,22 @@ def repositories():
     return rows
 
 
+def clock():
+    import time
+    sync = probe("Synchronization", ["/usr/bin/timedatectl", "show",
+                 "--property=NTPSynchronized", "--property=NTP", "--no-pager"])
+    fields = dict(line.split("=", 1) for line in sync["text"].splitlines() if "=" in line)
+    state = {"yes": "Yes", "no": "No"}
+    synced = state.get(fields.get("NTPSynchronized")) if sync["available"] else None
+    enabled = state.get(fields.get("NTP")) if sync["available"] else None
+    return [dict(label="Clock synchronization", available=bool(synced),
+                 text=f"Synchronized · {synced or 'Unknown'}\nNetwork time enabled · {enabled or 'Unknown'}",
+                 remoteMillis=int(time.time() * 1000))]
+
+
 def evidence(kind, unit):
+    if kind == 'clock':
+        return clock()
     if kind == 'repositories':
         return repositories()
     if kind == 'disk-health':

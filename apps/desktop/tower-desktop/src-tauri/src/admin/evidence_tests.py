@@ -33,3 +33,10 @@ with patch.dict(sys.modules, {"apt_pkg": fake_apt}), patch.object(Path, "stat", 
         patch("__main__.probe", return_value=dict(available=False, text="private")):
     assert not any(row["available"] for row in repositories()[1:])
 
+
+with patch("__main__.probe", return_value=dict(available=True, text="NTPSynchronized=no\nNTP=yes")), patch("time.time", return_value=1234):
+    row = evidence("clock", "")[0]
+    assert "Synchronized · No" in row["text"] and row["remoteMillis"] == 1234000
+with patch("__main__.probe", return_value=dict(available=False, text="private")):
+    assert not clock()[0]["available"]
+
