@@ -129,6 +129,25 @@ pub fn remember(store: &Store, host: &Host, system: &str, collected_at: u64) -> 
 mod tests {
     use super::*;
     #[test]
+    fn concurrent_observations_survive_reload() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store { directory: temp.path().join("app") };
+        let hosts: Vec<_> = (0..4).map(|id| {
+            let settings = serde_json::from_value(serde_json::json!({
+                "name":format!("Test {id}"),"address":format!("host-{id}.invalid"),"username":"admin","port":22,
+                "authentication":{"kind":"keyFile","filename":"fixture"}
+            })).unwrap();
+            store.save(None, settings).unwrap()
+        }).collect();
+        std::thread::scope(|scope| {
+            for host in &hosts {
+                scope.spawn(|| store.remember_facts(host, "NAME=Ubuntu", 42));
+            }
+        });
+        assert!(hosts.iter().all(|host| load(&store, host).is_some()));
+    }
+
+    #[test]
     fn restart_preserves_verified_facts_only_for_the_original_endpoint() {
         let temp = tempfile::tempdir().unwrap();
         let store = Store {

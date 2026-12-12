@@ -40,6 +40,7 @@ fn main() {
             "list_terminals",
             "connect_host",
             "host_system_info",
+            "host_system_batch",
             "inspect_host",
             "review_host_action",
             "start_host_action",

@@ -1,4 +1,7 @@
+import { inventoryBatch } from './inventory-batch';
 import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => inventoryBatch(page));
 
 test('browser clearly requires the Linux desktop app', async ({ page }) => {
   await page.goto('/hosts');

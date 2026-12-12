@@ -1,4 +1,7 @@
+import { inventoryBatch } from './inventory-batch';
 import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => inventoryBatch(page));
 
 test.skip(process.env['AT_INVENTORY_REFRESH_PROFILE'] !== '1', 'Run explicitly to measure the timed refresh window.');
 

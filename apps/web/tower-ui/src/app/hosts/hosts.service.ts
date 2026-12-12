@@ -1,5 +1,5 @@
 import { Injectable, signal } from '@angular/core';
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 
 export type Authentication =
   | { kind: 'agent'; fingerprint: string }
@@ -60,6 +60,8 @@ export interface FleetHealth {
 }
 
 export interface KernelInventory { running: string; installed: [string, string][]; candidates: [string, string][]; collectedAt: number }
+type Observation = { id: string; result: { Ok: InventorySystemResponse } | { Err: string } };
+type Pending = { id: string; resolve(value: InventorySystemResponse): void; reject(error: unknown): void };
 type InventorySystemResponse = Pick<HostOverview, 'target' | 'collectedAt' | 'sections'> & { health?: FleetHealth; kernelInventory?: KernelInventory };
 
 export function connectionKey({ settings }: Host) {
@@ -106,11 +108,51 @@ export class HostsService {
   readonly desktop = isTauri();
   readonly systemInfo = signal<Record<string, HostSystemInfo>>({});
   private readonly systemRequests = new Map<string, Promise<InventorySystemResponse>>();
+  private pending: Pending[] = [];
+  private flushTimer?: ReturnType<typeof setTimeout>;
+  private enqueue(id: string) {
+    return new Promise<InventorySystemResponse>((resolve, reject) => {
+      if (this.pending.some(item => item.id === id)) this.flush();
+      this.pending.push({ id, resolve, reject });
+      if (this.pending.length === 4) this.flush();
+      else this.flushTimer ??= setTimeout(() => this.flush(), 8);
+    });
+  }
+  private flush() {
+    clearTimeout(this.flushTimer);
+    this.flushTimer = undefined;
+    const batch = this.pending;
+    this.pending = [];
+    if (!batch.length) return;
+    if (batch.length === 1) {
+      const [item] = batch;
+      void this.call<InventorySystemResponse>('host_system_info', { id: item.id }).then(item.resolve, item.reject);
+      return;
+    }
+    const waiting = new Map(batch.map(item => [item.id, item]));
+    const fail = (error: unknown) => {
+      for (const item of waiting.values()) item.reject(error);
+      waiting.clear();
+    };
+    try {
+      const progress = new Channel<Observation>(({ id, result }) => {
+        const item = waiting.get(id);
+        if (!item) return;
+        waiting.delete(id);
+        if ('Ok' in result) item.resolve(result.Ok);
+        else item.reject(result.Err);
+      });
+      void this.call<void>('host_system_batch', { ids: [...waiting.keys()], progress }).then(() => {
+        // Large channel messages may arrive after the command response.
+        if (waiting.size) setTimeout(() => fail('Missing system observation.'), 5000);
+      }, fail);
+    } catch (error) { fail(error); }
+  }
   system(host: Host) {
     const key = JSON.stringify([host.id, connectionKey(host)]);
     let request = this.systemRequests.get(key);
     if (!request) {
-      request = this.call<InventorySystemResponse>('host_system_info', { id: host.id })
+      request = this.enqueue(host.id)
         .finally(() => this.systemRequests.delete(key));
       this.systemRequests.set(key, request);
     }

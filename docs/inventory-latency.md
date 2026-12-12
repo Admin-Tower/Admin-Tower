@@ -62,3 +62,21 @@ JavaScript memory inside the renderer. The fixture emulates native IPC on
 loopback and counts payload bytes separately from browser network traffic.
 These measurements describe the visible inventory scheduler. To measure
 native process RSS or SSH transport bytes, run a separate VM network capture.
+
+## Batched inventory observations
+
+The desktop receives up to four saved IDs per observation request. Each response
+streams independently to its row. A single target still uses the individual
+command. The Chromium fixture counts calls across the UI boundary, including
+single-target calls. It asserts fewer than 100 initial calls for 200 hosts.
+
+| Simulated hosts | Initial observation calls | First row | All initial facts | Refresh response |
+|---:|---:|---:|---:|---:|
+| 10 | 3 | 524 ms | 659 ms | 151 ms |
+| 50 | 13 | 823 ms | 1,241 ms | 513 ms |
+| 200 | 50 | 700 ms | 1,638 ms | 937 ms |
+
+This local run used the same 10 ms simulated response delay and one Chromium
+worker. The 200-host fixture previously needed one IPC request per host. The
+number of per-host SSH observations is unchanged. Timing depends on controller
+load and does not measure native SSH execution.

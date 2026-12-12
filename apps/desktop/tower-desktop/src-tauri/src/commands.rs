@@ -449,6 +449,45 @@ mod tests {
     }
 }
 
+#[derive(serde::Serialize)]
+pub struct Observation {
+    id: String,
+    result: Result<crate::admin::SystemInfo>,
+}
+
+#[tauri::command]
+pub async fn host_system_batch(
+    state: State<'_, Arc<Backend>>,
+    ids: Vec<String>,
+    progress: tauri::ipc::Channel<Observation>,
+) -> Result<()> {
+    if ids.is_empty() || ids.len() > 4 || ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len() {
+        return Err("Choose one to four distinct saved hosts.".into());
+    }
+    for id in &ids { crate::inventory::validate_id(id)?; }
+    let backend = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut hosts: HashMap<_, _> = backend.store.list()?.into_iter().map(|host| (host.id.clone(), host)).collect();
+        std::thread::scope(|scope| {
+            let mut workers = Vec::new();
+            for id in ids {
+                let target = hosts.remove(&id);
+                let backend = &backend;
+                let progress = &progress;
+                workers.push(scope.spawn(move || {
+                    let result = target.ok_or_else(|| "Host no longer exists.".to_owned())
+                        .and_then(|host| crate::admin::observe_system(&backend.store, &backend.environment, host));
+                    progress.send(Observation { id, result }).map_err(|_| "Inventory view disconnected.".to_owned())
+                }));
+            }
+            for worker in workers {
+                worker.join().map_err(|_| "Inventory observation failed.".to_owned())??;
+            }
+            Ok(())
+        })
+    }).await.map_err(|_| "Inventory batch did not complete.".to_owned())?
+}
+
 #[tauri::command]
 pub async fn host_system_info(
     state: State<'_, Arc<Backend>>,

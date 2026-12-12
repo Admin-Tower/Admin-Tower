@@ -493,7 +493,10 @@ fn run_remote_command(
 
 /// Collect inventory metadata and a bounded health snapshot in one SSH request.
 pub fn system_info(store: &Store, environment: &Environment, id: &str) -> Result<SystemInfo> {
-    let host = store.get(id)?;
+    observe_system(store, environment, store.get(id)?)
+}
+
+pub fn observe_system(store: &Store, environment: &Environment, host: Host) -> Result<SystemInfo> {
     let output = run_remote_command(
         &host,
         environment,

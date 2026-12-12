@@ -1,4 +1,7 @@
+import { inventoryBatch } from './inventory-batch';
 import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => inventoryBatch(page));
 
 test('keeps context, reviews row actions in place and switches hosts directly', async ({ page }, testInfo) => {
   const errors: string[] = [];

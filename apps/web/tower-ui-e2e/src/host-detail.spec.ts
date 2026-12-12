@@ -1,4 +1,7 @@
+import { inventoryBatch } from './inventory-batch';
 import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => inventoryBatch(page));
 
 test('host detail reviews actions, refreshes results and keeps firewall read-only', async ({ page }, testInfo) => {
   await page.addInitScript(() => {

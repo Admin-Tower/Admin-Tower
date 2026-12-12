@@ -108,6 +108,7 @@ pub fn run() {
         commands::list_terminals,
         commands::connect_host,
         commands::host_system_info,
+        commands::host_system_batch,
         commands::inspect_host,
         commands::service_journal,
         commands::host_evidence,

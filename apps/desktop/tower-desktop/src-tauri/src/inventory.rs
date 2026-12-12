@@ -619,9 +619,18 @@ impl Store {
             .open(&path)
             .map_err(|_| "Cannot open inventory lock.")?;
         protected_file(&path, true)?;
-        // SAFETY: flock operates on this live owned descriptor; dropping it releases the lock.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err("Inventory is busy in another window. Please retry.".into());
+        // A burst of completed observations must not cause sibling writes to be lost.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(150);
+        loop {
+            // SAFETY: flock operates on this live owned descriptor, released by StoreLock.
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                break;
+            }
+            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::WouldBlock
+                || std::time::Instant::now() >= deadline {
+                return Err("Inventory is busy in another window. Please retry.".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
         }
         Ok(StoreLock(file))
     }

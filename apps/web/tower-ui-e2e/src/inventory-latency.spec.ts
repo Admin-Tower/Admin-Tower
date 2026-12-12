@@ -1,4 +1,7 @@
+import { inventoryBatch } from './inventory-batch';
 import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => inventoryBatch(page));
 
 for (const size of [10, 50, 200]) {
   test(`inventory latency with ${size} simulated hosts`, async ({ page }, testInfo) => {
@@ -55,6 +58,8 @@ for (const size of [10, 50, 200]) {
     await expect.poll(answered, { timeout: 20_000 }).toBeGreaterThanOrEqual(size);
     await expect(page.locator('.os-summary').filter({ hasText: 'Ubuntu 24.04 LTS' })).toHaveCount(Math.min(size, 40));
     const allFactsMs = performance.now() - coldStart;
+    const nativeCalls = await page.evaluate(() => (window as unknown as { inventoryCalls(): number }).inventoryCalls());
+    if (size === 200) expect(nativeCalls).toBeLessThan(100);
     const beforeRefresh = await answered();
     const refresh = performance.now();
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -81,7 +86,7 @@ for (const size of [10, 50, 200]) {
       await page.keyboard.press('PageUp');
       await expect(list.getByRole('heading', { name: 'Server 120' })).toBeVisible();
     }
-    const report = { size, firstRowMs, allFactsMs, refreshFactsMs, quickPingMs };
+    const report = { size, nativeCalls, firstRowMs, allFactsMs, refreshFactsMs, quickPingMs };
     if (process.env['AT_INVENTORY_PERF_GATE'] === '1') {
       expect(firstRowMs, 'first inventory row').toBeLessThan(4000);
       expect(allFactsMs, 'all inventory facts').toBeLessThan(12000);
