@@ -18,6 +18,8 @@ struct Issue {
 
 #[derive(Deserialize)]
 struct Report {
+    #[serde(default)]
+    checks: std::collections::BTreeMap<String, String>,
     current: String,
     ubuntu: bool,
     target: Option<String>,
@@ -31,6 +33,7 @@ struct Report {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Assessment {
+    checks: std::collections::BTreeMap<String, String>,
     host_id: String,
     host_name: String,
     host_revision: String,
@@ -115,6 +118,7 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
         Ok(report) => report,
         Err(_) => {
             return Assessment {
+                checks: Default::default(),
                 host_id: host.id.clone(),
                 host_name: host.settings.name.clone(),
                 host_revision: host_revision(host, None),
@@ -134,16 +138,30 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
             };
         }
     };
+    if let Some(reason) = &host.settings.maintenance_exclusion {
+        report.issues.push(Issue {
+            severity: "blocked".into(),
+            message: format!("Maintenance excluded · {reason}"),
+            next_step: "Review the exclusion with the host owner.".into(),
+        });
+    }
     let mut application_baseline = None;
+    report.checks.insert("workload".into(), if host.settings.maintenance_check.is_some() {
+        "unknown"
+    } else {
+        "not-configured"
+    }.into());
     if report.ubuntu {
         if let Some(check) = &host.settings.maintenance_check {
             if let Err(error) = check.run(host, env) {
+                report.checks.insert("workload".into(), crate::maintenance_health::outcome(&error).into());
                 report.issues.push(Issue {
                     severity: "blocked".into(),
                     message: format!("Application health baseline failed. {error}"),
                     next_step: "Restore the application and check readiness again.".into(),
                 });
             } else {
+                report.checks.insert("workload".into(), "passed".into());
                 application_baseline = Some("passed");
             }
         }
@@ -153,6 +171,7 @@ pub fn assess(host: &Host, env: &Environment) -> Assessment {
         host_name: host.settings.name.clone(),
         host_revision: host_revision(host, report.machine_id.as_deref()),
         state: state(&report),
+        checks: report.checks,
         current: Some(report.current),
         target: report.target,
         issues: report.issues,
@@ -221,8 +240,17 @@ mod tests {
     }
 
     #[test]
+    fn fleet_probe_fixtures() {
+        let status = std::process::Command::new("/usr/bin/python3")
+            .args(["-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_upgrade_readiness.py"])
+            .status().unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
     fn assessment_requires_a_confirmed_target_and_no_failed_checks() {
         let mut report = Report {
+            checks: Default::default(),
             current: "Ubuntu".into(),
             ubuntu: true,
             target: None,

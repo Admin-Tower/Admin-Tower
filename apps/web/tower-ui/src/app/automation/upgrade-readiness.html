@@ -107,6 +107,25 @@
     @if (run.pending()) { <p role="status">Checking hosts… Results appear when the assessment completes.</p> }
     @if (run.completed(); as completed) {
       <p class="text-sm">Last assessment {{ completed | date:'medium' }}</p>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <caption class="text-left font-semibold">Fleet readiness · Ubuntu release checks</caption>
+          <thead><tr><th scope="col">Host</th>@for (column of columns; track column.key) { <th scope="col" class="p-2">{{ column.label }}</th> }</tr></thead>
+          <tbody>
+            @for (result of run.results(); track result.hostId) {
+              <tr class="border-t border-[var(--tower-border)]">
+                <th scope="row">{{ result.hostName }}</th>
+                @for (column of columns; track column.key) {
+                  @let status = result.checks?.[column.key] ?? 'unknown';
+                  <td class="p-2" [class.text-emerald-700]="status === 'passed'" [class.text-amber-800]="status !== 'passed' && status !== 'not-configured'">
+                    {{ status === 'not-configured' ? 'Not configured' : status }}
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
       <ul class="grid list-none gap-3 p-0" aria-label="Upgrade readiness results">
         @for (result of run.results(); track result.hostId) {
           <li class="rounded-xl border border-[var(--tower-border)] p-4">

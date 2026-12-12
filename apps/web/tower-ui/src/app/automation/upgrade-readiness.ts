@@ -10,6 +10,7 @@ import { AutomationService, AutomationTargets } from './automation.service';
 import { HealthOutcomeView, HealthOutcomes } from './health-outcomes';
 
 interface Assessment {
+  checks?: Record<string, string>;
   hostId: string;
   hostName: string;
   hostRevision: string;
@@ -117,6 +118,10 @@ export class UpgradeReadiness implements OnInit {
     : this.selection.hosts().filter(host => host.id === this.hostId));
   readonly canCheck = computed(() => this.desktop && !this.loading() && !this.error() && !this.run.pending()
     && this.hosts().length > 0 && this.hosts().length <= 32 && (this.hostId !== null || !this.selection.missingCount()));
+  readonly columns = [
+    { key: 'SSH startup', label: 'SSH startup' }, { key: 'privilege', label: 'Privilege' },
+    { key: 'free space', label: 'Disk' }, { key: 'package state', label: 'Packages' }, { key: 'workload', label: 'Workload' },
+  ];
   readonly labels = { ready: 'Ready for pilot review', blocked: 'Blocked', unknown: 'Unknown' };
 
   constructor() {

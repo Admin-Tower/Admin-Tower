@@ -28,11 +28,23 @@ def assess():
         issue("blocked", "This host does not run Ubuntu.", "Choose an Ubuntu Server host.")
         return report
 
+    report["checks"] = {}
+
     def probe(label, next_step, check):
+        before = len(issues)
         try:
             check()
         except (OSError, ValueError, SystemError, ImportError, subprocess.SubprocessError):
             issue("unknown", f"Could not verify {label}.", next_step)
+
+        findings = issues[before:]
+        report["checks"][label] = ("blocked" if any(item["severity"] == "blocked" for item in findings)
+                                   else "unknown" if findings else "passed")
+
+    def privilege():
+        if os.geteuid() != 0 and command("/usr/bin/sudo", "-n", "--", "/usr/bin/true").returncode:
+            issue("blocked", "Non-interactive privilege escalation failed.",
+                  "Verify the maintenance identity and its approved sudo policy.")
 
     def disk():
         seen = set()
@@ -128,6 +140,7 @@ def assess():
               "Verify that ssh.socket or ssh.service is enabled and active, then check readiness again.")
 
     probe("system identity", "Verify this Ubuntu installation and check readiness again.", identity)
+    probe("privilege", "Verify root or non-interactive sudo availability.", privilege)
     probe("SSH startup", "Check the SSH service and socket on this host.", ssh_startup)
     probe("free space", "Check the root, /var and /boot filesystems.", disk)
     probe("package state", "Check dpkg and APT access on the host.", packages)
