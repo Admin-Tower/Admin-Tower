@@ -538,6 +538,8 @@ the process viewer is [htop](https://github.com/htop-dev/htop).
 
 ### Verification
 
+Start with the [clean checkout and fixture prerequisites](docs/development-fixtures.md).
+
 ```sh
 pnpm nx lint tower-ui
 pnpm nx test tower-ui
