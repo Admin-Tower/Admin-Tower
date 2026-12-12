@@ -2,7 +2,8 @@
 
 The release maintainer owns the promotion decision and records the exact source
 commit, CI run, installer checksum, and rollback choice in the pull request.
-Use disposable Ubuntu environments for pilot acceptance.
+Use disposable Ubuntu environments for pilot acceptance. The [0.1.0 support contract](release-support.md)
+records the host and controller matrix and the candidate acceptance criteria.
 
 ## Review the candidate
 
