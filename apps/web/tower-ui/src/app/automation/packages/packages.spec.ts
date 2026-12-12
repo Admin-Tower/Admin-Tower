@@ -151,6 +151,18 @@ describe('Ubuntu package updates', () => {
     expect(service.apply).not.toHaveBeenCalled();
   });
 
+  it('displays every post-install mismatch alongside the approved version', async () => {
+    const plan = { ...review.results[0].plan, packages: ['a', 'b', 'c', 'd'].map(name => ({ name, fromVersion: '1', toVersion: '2' })) };
+    service.latest.mockResolvedValue({ ...review, phase: 'finished', results: [{ ...review.results[0], state: 'failed',
+      plan, installedVersions: { a: '2', b: null, c: '1' } }] });
+    await component.poll(); fixture.detectChanges();
+    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('a · approved 2 · Verified');
+    expect(text).toContain('b · approved 2 · Missing');
+    expect(text).toContain('c · approved 2 · Mismatch · installed 1');
+    expect(text).toContain('d · approved 2 · Unconfirmed');
+  });
+
   it.each([true, false])('explains a completed empty preview with deferred packages: %s', async (hasDeferred) => {
     const result = structuredClone(review.results[0]);
     result.plan!.packages = [];

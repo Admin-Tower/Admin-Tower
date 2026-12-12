@@ -97,6 +97,8 @@ fn previous_review(run: Option<&Run>, host: &Host, kernel: bool) -> Option<Vec<P
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostResult {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub installed_versions: std::collections::BTreeMap<String, Option<String>>,
     #[serde(skip)]
     previous_packages: Option<Vec<Package>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -439,6 +441,7 @@ impl Packages {
             results: hosts
                 .into_iter()
                 .map(|host| HostResult {
+                    installed_versions: Default::default(),
                     previous_packages: if dependencies { None } else { previous_review(session.run.as_ref(), &host, kernel) },
                     review_changes: None,
                     transitions: Vec::new(),
@@ -1004,6 +1007,21 @@ fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> R
             host.reboot_required = value["rebootRequired"]
                 .as_bool()
                 .unwrap_or(host.reboot_required);
+            if matches!(state, "successful" | "failed") {
+                if let (Some(plan), Some(versions)) = (&host.plan, value["installedVersions"].as_object()) {
+                    for package in &plan.packages {
+                        if let Some(version) = versions.get(&package.name) {
+                            let installed = match version {
+                                Value::Null => None,
+                                Value::String(v) if v.len() <= 256 && !v.is_empty()
+                                    && v.bytes().all(|b| b.is_ascii_alphanumeric() || b".+-:~".contains(&b)) => Some(v.clone()),
+                                _ => continue,
+                            };
+                            host.installed_versions.insert(package.name.clone(), installed);
+                        }
+                    }
+                }
+            }
             if state == "ready" {
                 host.plan = Some(
                     serde_json::from_value(value["plan"].clone())
@@ -1359,6 +1377,7 @@ mod tests {
             pause_requested: false,
             results: (1..=2)
                 .map(|i| HostResult {
+                    installed_versions: Default::default(),
                     previous_packages: None,
                     review_changes: None,
                     transitions: Vec::new(),

@@ -34,6 +34,7 @@ export interface PackageRun {
   stopRequested: boolean;
   pauseRequested?: boolean;
   results: {
+    installedVersions?: Record<string, string | null>;
     reviewChanges?: { added: string[]; removed: string[]; changed: PackagePlan['packages'] };
     healthOutcomes?: HealthOutcomes;
     observedAt?: number;

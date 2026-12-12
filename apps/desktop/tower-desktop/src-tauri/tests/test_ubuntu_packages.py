@@ -246,6 +246,12 @@ class PackageTests(unittest.TestCase):
         changes.assert_called_once_with(cache)
         self.assertEqual(json.loads((self.directory / 'result.json').read_text())['state'], 'failed')
 
+    def test_installed_versions_distinguish_absent_and_unexpected_versions(self):
+        cache = {'curl': SimpleNamespace(installed=SimpleNamespace(version='1')),
+                 'lib': SimpleNamespace(installed=None)}
+        self.assertEqual(helper.installed_versions(cache, [{'name': n} for n in ('curl', 'lib', 'missing')]),
+                         {'curl': '1', 'lib': None, 'missing': None})
+
     def test_success_requires_commit_versions_and_post_checks(self):
         review = self.review()
         cache = MagicMock()
@@ -261,6 +267,7 @@ class PackageTests(unittest.TestCase):
             helper.worker(self.directory, review['digest'])
         cache.commit.assert_called_once_with(allow_unauthenticated=False)
         self.assertTrue((self.directory / "archives").is_dir())
+        self.assertEqual(json.loads((self.directory / 'result.json').read_text())['installedVersions'], {'curl:amd64': '2'})
         self.assertEqual(json.loads((self.directory / 'result.json').read_text())['state'], 'successful')
 
     def test_repository_failure_does_not_produce_an_applicable_preview(self):

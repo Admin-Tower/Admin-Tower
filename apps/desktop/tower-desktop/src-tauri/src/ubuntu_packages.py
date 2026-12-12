@@ -450,9 +450,22 @@ def launch(directory, identifier, expected_digest):
         return {'state': 'running', 'message': 'Updating packages on the server.'}
 
 
+def installed_versions(cache, packages):
+    versions = {}
+    for package in packages:
+        name = package['name']
+        try:
+            installed = cache[name].installed
+        except KeyError:
+            installed = None
+        versions[name] = installed.version if installed else None
+    return versions
+
+
 def worker(directory, expected_digest):
     import apt
     import apt_pkg
+    evidence = {}
     try:
         with (ROOT / 'update.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -486,20 +499,22 @@ def worker(directory, expected_digest):
                     if not cache.commit(allow_unauthenticated=False):
                         raise RuntimeError('APT did not complete successfully.')
                 cache.open()
-                for package in review['plan']['packages']:
-                    installed = cache[package['name']].installed
-                    if not installed or installed.version != package['toVersion']:
-                        raise RuntimeError('Installed versions do not match the approved plan.')
+                packages = review['plan']['packages']
+                versions = installed_versions(cache, packages)
+                evidence['installedVersions'] = versions
+                mismatches = [p['name'] for p in packages if versions[p['name']] != p['toVersion']]
+                if mismatches:
+                    raise RuntimeError('Installed versions differ from the approved plan for ' + ', '.join(mismatches))
             audit = command(['/usr/bin/dpkg', '--audit'])
             new_failures = sorted(set(failed_services()) - set(review['plan']['failedServices']))
             if audit or new_failures:
                 raise RuntimeError('Post-update checks failed: ' + audit + ' ' + ', '.join(new_failures))
             write_json(directory / 'result.json', {
-                'state': 'successful', 'rebootRequired': kernel or Path('/var/run/reboot-required').exists(),
+                **evidence, 'state': 'successful', 'rebootRequired': kernel or Path('/var/run/reboot-required').exists(),
                 'message': 'Approved versions installed; package database and failed-service checks passed. Application health is not checked.'})
     except Exception as error:
         write_json(directory / 'result.json', {
-            'state': 'failed', 'rebootRequired': Path('/var/run/reboot-required').exists(),
+            **evidence, 'state': 'failed', 'rebootRequired': Path('/var/run/reboot-required').exists(),
             'message': str(error)[:8000] + ' Inspect the host before retrying; packages may have changed.'})
 
 
