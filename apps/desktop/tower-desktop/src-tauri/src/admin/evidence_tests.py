@@ -19,3 +19,17 @@ with patch("os.access", return_value=True), patch("__main__.probe", disk_probe):
 with patch("os.access", return_value=False):
     assert "smartctl" in disk_health()[0]["text"]
 
+
+from types import SimpleNamespace
+fake_apt = SimpleNamespace(init=lambda: None, SourceList=lambda: SimpleNamespace(
+    read_main_list=lambda: True, list=[SimpleNamespace(uri="https://user:private@repo.example/secret?token=hidden", dist="noble")]))
+with patch.dict(sys.modules, {"apt_pkg": fake_apt}), patch.object(Path, "stat", return_value=SimpleNamespace(st_mtime=1700000000)), \
+        patch("__main__.probe", return_value=dict(available=True, text="GPG error: NO_PUBKEY secret")):
+    rows = evidence("repositories", "")
+    assert "repo.example · noble" in rows[0]["text"] and "2023-" in rows[1]["text"]
+    assert "signature failure" in rows[2]["text"]
+    assert all(value not in str(rows) for value in ("private", "secret", "hidden"))
+with patch.dict(sys.modules, {"apt_pkg": fake_apt}), patch.object(Path, "stat", side_effect=FileNotFoundError), \
+        patch("__main__.probe", return_value=dict(available=False, text="private")):
+    assert not any(row["available"] for row in repositories()[1:])
+

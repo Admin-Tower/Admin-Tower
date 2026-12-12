@@ -67,7 +67,61 @@ def disk_health():
     return rows
 
 
+def repositories():
+    from datetime import datetime, timezone
+    from urllib.parse import urlsplit
+    import re
+    try:
+        import apt_pkg
+        apt_pkg.init()
+        sources = apt_pkg.SourceList()
+        sources.read_main_list()
+    except (ImportError, OSError, SystemError, ValueError):
+        return [dict(label="APT sources", available=False,
+                     text="Cannot load APT configuration. Check python3-apt, source syntax and file access.")]
+    names = set()
+    for entry in sources.list:
+        try:
+            url = urlsplit(entry.uri)
+            host = url.hostname or ""
+            if url.scheme == "file":
+                host = "Local repository"
+            elif not re.fullmatch(r"[a-zA-Z0-9.:-]+", host):
+                host = "Other repository"
+            suite = entry.dist if re.fullmatch(r"[a-zA-Z0-9._+-]{1,80}", entry.dist) else "custom suite"
+            names.add(f"{host} · {suite}")
+        except ValueError:
+            names.add("Invalid source address")
+    rows = [dict(label="Enabled APT sources", available=bool(names),
+                 text="\n".join(sorted(names)[:100]) or "No enabled sources reported.")]
+    try:
+        stamp = Path("/var/lib/apt/periodic/update-success-stamp").stat().st_mtime
+        when = datetime.fromtimestamp(stamp, timezone.utc).isoformat()
+    except (OSError, ValueError, OverflowError):
+        when = None
+    rows.append(dict(label="Last successful refresh · APT success stamp", available=bool(when),
+                     text=when or "No readable success stamp. Last successful refresh is unknown."))
+    journal = probe("APT journal", ["/usr/bin/journalctl", "--no-pager", "--unit=apt-daily.service",
+                     "--unit=apt-daily-upgrade.service", "--since=7 days ago", "--lines=100", "--output=cat"])
+    log = journal["text"].lower()
+    categories = [title for title, patterns in [
+        ("Signing key or signature failure", ("no_pubkey", "signature", "not signed", "gpg error")),
+        ("Name resolution failure", ("could not resolve", "temporary failure resolving")),
+        ("TLS verification failure", ("certificate verification failed", "tls handshake")),
+        ("Metadata expired or inconsistent", ("hash sum mismatch", "release file expired")),
+        ("Repository fetch failure", ("failed to fetch", "failed to download", "failed to update")),
+    ] if any(pattern in log for pattern in patterns)]
+    readable = journal["available"] and not any(word in log for word in
+        ("permission denied", "not seeing messages", "no journal files"))
+    rows.append(dict(label="APT service failures · up to 100 recent lines over seven days", available=readable,
+                     text=("\n".join(categories) or "No recognized failures in the available entries.")
+                     if readable else "APT journal unavailable or access restricted."))
+    return rows
+
+
 def evidence(kind, unit):
+    if kind == 'repositories':
+        return repositories()
     if kind == 'disk-health':
         return disk_health()
     if kind == "sudo":
