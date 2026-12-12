@@ -33,7 +33,7 @@ fn snapshot() -> Vec<u8> {
     let mut text = "AT1\tprotocol\t0\tMQ==\n".to_owned();
     for id in SECTION_IDS {
         let (code, output) = match *id {
-            "system" => (0, "ID=debian\nHostname: fixture"),
+            "system" => (0, "ID=debian\nVERSION_ID=12\nHostname: fixture"),
             "nftables" => (1, "Operation not permitted"),
             "ufw" => (127, "not installed"),
             "logs" => (124, ""),
@@ -268,7 +268,13 @@ fn live_linux_debian_maintenance() {
     wait(&mut || !packages.latest(&store).unwrap().unwrap().active);
     let run = packages.latest(&store).unwrap().unwrap();
     assert_eq!(run.results[0].state, "successful", "{:?}", run.results);
-    println!("Reviewed Debian packages installed and verified.");
+    for package in &plan.packages {
+        let version = run.results[0].installed_versions[&package.name].as_ref().unwrap();
+        assert_eq!(version, &package.to_version);
+        println!("Verified {} {} -> {}", package.name, package.from_version, version);
+    }
+    assert!(plan.packages.iter().any(|pkg| pkg.name.split(':').next() == Some("admin-tower-rehearsal")
+        && pkg.from_version == "1.0" && pkg.to_version == "2.0"));
     let reboots = crate::reboots::Reboots::default();
     let preview = reboots
         .preview(&store, &environment, "Debian VM".into(), vec![host])
@@ -286,7 +292,8 @@ fn live_linux_debian_maintenance() {
         run.results[0].boot_id,
         run.results[0].observed_boot.as_ref().unwrap().boot_id
     );
-    println!("Separate Debian reboot review verified a new boot.");
+    println!("SSH restored after Debian reboot {} -> {}", run.results[0].boot_id,
+        run.results[0].observed_boot.as_ref().unwrap().boot_id);
 }
 
 #[test]
@@ -372,9 +379,13 @@ fn live_linux_ubuntu_kernel() {
 
 #[test]
 fn capabilities_distinguish_ubuntu_debian_and_unsupported_writes() {
-    let ubuntu = capabilities("ID=ubuntu\nID_LIKE=debian");
+    let ubuntu = capabilities("ID=ubuntu\nVERSION_ID=\"24.04\"\nID_LIKE=debian");
     assert!(ubuntu.package_updates && ubuntu.reboot && ubuntu.release_upgrade);
-    let debian = capabilities("ID=\"debian\"");
+    assert!(!capabilities("ID=debian").accounts);
+    assert!(!capabilities("ID=debian\nVERSION_ID=14").package_updates);
+    assert!(!capabilities("ID=ubuntu\nVERSION_ID=26.04").release_upgrade);
+    let debian = capabilities("ID=\"debian\"\nVERSION_ID=12");
+    assert_eq!(debian.version, "12");
     assert!(debian.inspect && debian.accounts && debian.services && !debian.release_upgrade);
     let other = capabilities("ID=fedora\nID_LIKE=ubuntu");
     assert!(other.inspect && !other.accounts && !other.reboot);

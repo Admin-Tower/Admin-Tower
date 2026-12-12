@@ -289,7 +289,9 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(helper.installed_versions(cache, [{'name': n} for n in ('curl', 'lib', 'missing')]),
                          {'curl': '1', 'lib': None, 'missing': None})
 
-    def test_success_requires_commit_versions_and_post_checks(self):
+    @patch('pwd.getpwnam', return_value=SimpleNamespace(pw_uid=42))
+    @patch('os.chown')
+    def test_success_requires_commit_versions_and_post_checks(self, chown, account):
         review = self.review()
         cache = MagicMock()
         cache.commit.return_value = True
@@ -303,7 +305,11 @@ class PackageTests(unittest.TestCase):
                 patch.object(helper, 'failed_services', return_value=[]):
             helper.worker(self.directory, review['digest'])
         cache.commit.assert_called_once_with(allow_unauthenticated=False)
-        self.assertTrue((self.directory / "archives").is_dir())
+        partial = self.directory / 'archives/partial'
+        self.assertTrue(partial.is_dir())
+        self.assertEqual(partial.stat().st_mode & 0o777, 0o700)
+        account.assert_called_once_with('_apt')
+        chown.assert_called_once_with(partial, 42, 0, follow_symlinks=False)
         self.assertEqual(json.loads((self.directory / 'result.json').read_text())['installedVersions'], {'curl:amd64': '2'})
         self.assertEqual(json.loads((self.directory / 'result.json').read_text())['state'], 'successful')
 

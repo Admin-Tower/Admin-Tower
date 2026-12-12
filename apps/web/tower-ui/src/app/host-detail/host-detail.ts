@@ -561,13 +561,16 @@ export class HostDetail {
       void this.observeCapacity(snapshot);
     }
     const saved = this.overview();
-    if (!snapshot.capabilities && saved?.capabilities) snapshot = { ...snapshot, capabilities: saved.capabilities };
+    const previousHost = this.host();
+    const sameConnection = !snapshot.target || (previousHost && connectionKey(previousHost) === connectionKey(snapshot.target));
+    if (!compare && !snapshot.capabilities && saved?.capabilities && sameConnection) {
+      snapshot = { ...snapshot, capabilities: saved.capabilities };
+    }
     const previous = new Map(this.overview()?.sections.map(section => [section.id, section]));
     snapshot = { ...snapshot, sections: snapshot.sections.map(section => {
       const old = previous.get(section.id);
       return old && old.output === section.output && old.status === section.status && old.truncated === section.truncated ? old : section;
     }) };
-    const previousHost = this.host();
     if (snapshot.target && previousHost && snapshot.target.id === previousHost.id) {
       if (connectionKey(previousHost) !== connectionKey(snapshot.target)) {
         this.resetHandover(); this.evidence.set(null);

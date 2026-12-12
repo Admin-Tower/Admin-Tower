@@ -6,9 +6,9 @@
       <header><div><h1>{{ selected.settings.name }}</h1><p class="endpoint">{{ selected.settings.username }}&#64;{{ selected.settings.address }}:{{ selected.settings.port }}</p></div>
         <div class="actions"><button matButton (click)="refresh()" [disabled]="locked() || refreshing()">{{ busy() || refreshing() ? 'Working…' : 'Refresh' }}</button>
           <button matButton="tonal" (click)="prepare({kind: 'inspect', elevated: true})" [disabled]="locked() || !terminal">Inspect with sudo</button>
-          @if (overview()?.capabilities?.releaseUpgrade !== false) { <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a> }
+          @if (overview()?.capabilities?.releaseUpgrade) { <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a> }
           <button matButton (click)="runner.runQuick(selected.id)" [disabled]="runner.quickPending().has(selected.id)">Ping</button>
-          <button matButton (click)="quickReboots.quickReboot(selected)" [disabled]="quickReboots.rebootPending() || quickReboots.rowReboot()?.active || overview()?.capabilities?.reboot === false">Reboot</button>
+          <button matButton (click)="quickReboots.quickReboot(selected)" [disabled]="quickReboots.rebootPending() || quickReboots.rowReboot()?.active || !overview()?.capabilities?.reboot">Reboot</button>
           <button matButton="filled" (click)="connect()" [disabled]="locked() || !terminal">Open terminal</button></div>
       </header>
       @if (quickPingStatus(); as ping) { <p class="notice" role="status">Ping · {{ ping }}</p> }
@@ -151,16 +151,31 @@
       }
       <button matButton type="button" [disabled]="!handoverPreview().length" (click)="downloadHandover()">Download selected findings</button>
     </details>
-    @if (!snapshot.supported) { <p class="notice">Account and service changes require Ubuntu or Debian. Available inspection results are shown below.</p> }
+    @if (tab() === 'system') {
+      @if (snapshot.capabilities; as profile) {
+        <details class="notice">
+          <summary>Host capabilities · {{ profile.distro || 'Unknown OS' }} {{ profile.version || 'version unknown' }} · {{ profile.accounts ? 'Administration available' : 'Inspection only' }}</summary>
+          <p>Inspection requires trusted SSH. Changes require elevated access and a fresh review.</p>
+          <dl class="facts">
+            <dt>Accounts</dt><dd>{{ profile.accounts ? 'Requires local account tools' : 'Unavailable' }}</dd>
+            <dt>Services</dt><dd>{{ profile.services ? 'Requires systemd' : 'Unavailable' }}</dd>
+            <dt>Package updates</dt><dd>{{ profile.packageUpdates ? 'Requires APT, Python APT and trusted repositories' : 'Unavailable' }}</dd>
+            <dt>Reboot</dt><dd>{{ profile.reboot ? 'Requires systemd and SSH enabled at boot' : 'Unavailable' }}</dd>
+            <dt>Release upgrade</dt><dd>{{ profile.releaseUpgrade ? 'Check readiness and confirm a recovery checkpoint' : 'Unavailable' }}</dd>
+          </dl>
+          <p>Unavailable operations have not been verified for this release. Each action checks its prerequisites when run.</p>
+        </details>
+      } @else { <p class="notice">Refresh to verify the operating system and available actions.</p> }
+    }
     @if (tab() === 'storage') { <button matButton (click)="loadEvidence('disk-health')">Read disk health</button> }
-    @if (tab() === 'system') { <button matButton (click)="loadEvidence('repositories')">Inspect APT repositories</button> }
+    @if (tab() === 'system' && snapshot.capabilities?.packageUpdates) { <button matButton (click)="loadEvidence('repositories')">Inspect APT repositories</button> }
     @if (tab() === 'system') { <button matButton (click)="loadEvidence('clock')">Check time synchronization</button> }
     @if (tab() === 'system' && certificateTarget(); as target) {
       <button matButton (click)="loadEvidence('certificate', target)">Verify HTTPS certificate for configured service</button>
     }
     @if (tab() === 'processes') { <button matButton (click)="loadEvidence('workloads')">Inspect container workloads</button> }
     @if (tab() === 'system') { <dl class="facts">@for (fact of facts(); track fact.label) { <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div> }</dl> }
-    @if (tab() === 'system' && snapshot.capabilities?.distro === 'ubuntu') {
+    @if (tab() === 'system' && snapshot.capabilities?.distro === 'ubuntu' && snapshot.capabilities?.packageUpdates) {
       <details class="notice" (toggle)="$any($event.target).open && loadKernels()">
         <summary>Kernel versions</summary>
         @if (kernelBusy()) { <p role="status">Reading kernel versions…</p> }

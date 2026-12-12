@@ -547,6 +547,16 @@ def worker(directory, expected_digest):
                     if not archives.is_absolute():
                         raise RuntimeError('APT archive directory is not configured.')
                     archives.mkdir(mode=0o755, parents=True, exist_ok=True)
+                    # Minimal cloud images can omit both cache directories.
+                    partial = archives / 'partial'
+                    try:
+                        partial.mkdir(mode=0o700)
+                    except FileExistsError:
+                        if partial.is_symlink() or not partial.is_dir():
+                            raise RuntimeError('Invalid APT partial archive directory.')
+                    else:
+                        import pwd
+                        os.chown(partial, pwd.getpwnam('_apt').pw_uid, 0, follow_symlinks=False)
                     if not cache.commit(allow_unauthenticated=False):
                         raise RuntimeError('APT did not complete successfully.')
                 cache.open()

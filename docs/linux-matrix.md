@@ -27,6 +27,23 @@ ADMIN_TOWER_VM_SSH_USER=debian ADMIN_TOWER_EXPECT_DISTRO=debian NX_DAEMON=false 
   bash apps/desktop/tower-desktop/tests/rehearse-debian-maintenance.sh
 ```
 
+### Debian 12 Bookworm, amd64
+
+The checksum-verified cloud guest exposed a missing APT download directory.
+After the worker fix, a fresh guest verified both reviewed packages through
+the native Ansible maintenance flow. The installed versions matched the plan.
+
+| Package | Before | Verified after |
+| --- | --- | --- |
+| admin-tower-rehearsal:amd64 | 1.0 | 2.0 |
+| python3-oauthlib:amd64 | 3.2.2-1 | 3.2.2-1+deb12u1 |
+
+A separately reviewed reboot changed the boot ID from
+`d4951995-c9f5-4b45-80a5-9a04a2bf1465` to
+`9a46d348-fa38-447d-8364-baef35d32b2b`. Strict SSH returned using the
+original pinned host key. To reproduce, use the Bookworm image in the
+command above. Additional eligible versions depend on repository state.
+
 ## Fedora and RHEL inspection evaluation
 
 | Fixture | Observed | Remaining evidence |

@@ -193,6 +193,20 @@ describe('HostDetail', () => {
     expect(component.handoverPreview()).toEqual([]);
     expect(component.findingKeys()).toContain('system.Kernel');
   });
+  it('shows versioned capabilities and disables unverified maintenance', async () => {
+    service.inspect.mockResolvedValue({ ...overview, supported: false, capabilities: {
+      distro: 'fedora', version: '45', inspect: true, accounts: false, services: false,
+      packageUpdates: false, reboot: false, releaseUpgrade: false,
+    } });
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    const page: HTMLElement = fixture.nativeElement;
+    expect(page.textContent).toContain('fedora 45');
+    expect(page.textContent).toContain('Inspection only');
+    expect(page.textContent).not.toContain('Upgrade readiness');
+    expect(Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === 'Reboot')?.disabled).toBe(true);
+  });
+
   it('disables changes on unsupported hosts', async () => {
     service.inspect.mockResolvedValue({ ...overview, supported: false });
     const fixture = TestBed.createComponent(HostDetail); await fixture.whenStable();

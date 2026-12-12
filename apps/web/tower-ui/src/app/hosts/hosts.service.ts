@@ -47,7 +47,7 @@ export type HostAction =
   | { kind: 'service'; unit: string; verb: 'start' | 'stop' | 'restart' | 'reload' | 'enable' | 'disable' }
   | { kind: 'inspect'; elevated: boolean };
 export interface HostSection { id: string; status: string; output: string; truncated: boolean }
-export interface HostCapabilities { distro: string; inspect: boolean; accounts: boolean; services: boolean; packageUpdates: boolean; reboot: boolean; releaseUpgrade: boolean }
+export interface HostCapabilities { distro: string; version?: string; inspect: boolean; accounts: boolean; services: boolean; packageUpdates: boolean; reboot: boolean; releaseUpgrade: boolean }
 export interface HostOverview { target?: Host | null; collectedAt: number; elevated: boolean; supported: boolean; capabilities?: HostCapabilities; sections: HostSection[] }
 export type EvidenceKind = 'sudo' | 'service' | 'failure' | 'storage' | 'kernel-preview' | 'workloads' | 'certificate' | 'clock' | 'repositories' | 'disk-health';
 export interface HostEvidence { remoteMillis?: number; label: string; available: boolean; text: string }

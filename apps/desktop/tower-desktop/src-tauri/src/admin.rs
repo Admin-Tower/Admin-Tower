@@ -135,6 +135,8 @@ pub struct Overview {
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     distro: String,
+    #[serde(default)]
+    version: String,
     inspect: bool,
     accounts: bool,
     services: bool,
@@ -146,17 +148,22 @@ pub struct Capabilities {
 fn capabilities(os_release: &str) -> Capabilities {
     let distro = os_release.lines().find_map(|line| line.strip_prefix("ID="))
         .map(|value| value.trim_matches(['"', '\''])).unwrap_or_default();
-    let ubuntu = distro == "ubuntu";
-    let supported = ubuntu || distro == "debian";
-    let maintenance = ubuntu || distro == "debian" && os_release.lines().any(|line| {
-        line.strip_prefix("VERSION_ID=").is_some_and(|version| matches!(version.trim_matches(['"', '\'']), "12" | "13"))
-    });
+    let version = os_release.lines().find_map(|line| line.strip_prefix("VERSION_ID="))
+        .map(|v| v.trim_matches(['"', '\'']))
+        .filter(|v| v.len() <= 16 && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+        .unwrap_or_default();
+    let ubuntu = distro == "ubuntu" && matches!(version, "24.04" | "26.04");
+    let supported = ubuntu || distro == "debian" && matches!(version, "12" | "13");
     let distro = if distro.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') && distro.len() <= 32 {
         distro
     } else {
         ""
     };
-    Capabilities { distro: distro.into(), inspect: true, accounts: supported, services: supported, package_updates: maintenance, reboot: maintenance, release_upgrade: ubuntu }
+    Capabilities {
+        distro: distro.into(), version: version.into(), inspect: true,
+        accounts: supported, services: supported, package_updates: supported,
+        reboot: supported, release_upgrade: ubuntu && version == "24.04",
+    }
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -352,7 +359,7 @@ fn parse_overview(bytes: &[u8], elevated: bool) -> Result<Overview> {
     if !protocol || !complete || sections.len() != SECTION_IDS.len() {
         return Err("Host returned an incomplete snapshot; previous data was retained.".into());
     }
-    let capabilities = capabilities(sections.iter().find(|s| s.id == "system").map_or("", |s| s.output.as_str()));
+    let capabilities = capabilities(sections.iter().find(|s| s.id == "system" && s.status == "ok" && !s.truncated).map_or("", |s| s.output.as_str()));
     Ok(Overview {
         target: None,
         collected_at: now(),
