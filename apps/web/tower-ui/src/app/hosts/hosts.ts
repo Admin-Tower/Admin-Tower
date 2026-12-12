@@ -122,6 +122,7 @@ export class Hosts implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly preferences = inventoryPreferences();
   private systemQueue: Host[] = [];
+  private readonly retries = new Map<string, { settings: string; failures: number; next: number }>();
   private activeInspections = 0;
   private readonly activeSystemRequests = new Set<string>();
   readonly automation = inject(AutomationService);
@@ -557,6 +558,7 @@ export class Hosts implements OnInit {
   private queueSystemInfo(hosts: Host[]) {
     this.healthClock.set(Date.now());
     hosts = hosts.filter(host => !this.activeSystemRequests.has(JSON.stringify([host.id, connectionKey(host)])));
+    if (!hosts.length) return;
     this.systemInfo.update(current => ({
       ...current,
       ...Object.fromEntries(hosts.map(host => {
@@ -579,6 +581,9 @@ export class Hosts implements OnInit {
   private cancelObsoleteSystemProbes() {
     const revisions = new Map(this.hosts().map(host => [host.id, connectionKey(host)]));
     this.systemQueue = this.systemQueue.filter(host => revisions.get(host.id) === connectionKey(host));
+    for (const [id, retry] of this.retries) {
+      if (revisions.get(id) !== retry.settings) this.retries.delete(id);
+    }
   }
 
   private inspectNext() {
@@ -621,12 +626,17 @@ export class Hosts implements OnInit {
       const rawUptime = value('UptimeSeconds:');
       const uptime = rawUptime ? Number(rawUptime) : NaN;
       this.healthClock.set(Date.now());
+      this.retries.delete(host.id);
       this.systemInfo.update(info => ({ ...info, [host.id]: { ...pending, name,
         hostname: value('Hostname:') || pending.hostname, kernel: value('Kernel:') || pending.kernel,
         uptimeSeconds: Number.isFinite(uptime) && uptime >= 0 ? Math.floor(uptime) : undefined,
         updatedAt: overview.collectedAt ? overview.collectedAt * 1000 : Date.now(), health: overview.health, kernelInventory: overview.kernelInventory ?? pending.kernelInventory, pending: false, error: '' } }));
     } catch (error) {
-      if (current()) this.systemInfo.update(info => ({ ...info, [host.id]: {
+      if (!current()) return;
+      const failures = (this.retries.get(host.id)?.failures ?? 0) + 1;
+      const delay = Math.min(300000, 15000 * 2 ** Math.min(failures - 1, 5));
+      this.retries.set(host.id, { settings: connectionKey(host), failures, next: Date.now() + delay });
+      this.systemInfo.update(info => ({ ...info, [host.id]: {
         ...pending, pending: false,
         error: error instanceof Error ? error.message : typeof error === 'string' ? error : 'Could not inspect this host. Open Overview for details.',
       } }));
@@ -646,6 +656,8 @@ export class Hosts implements OnInit {
       if (document.visibilityState === 'hidden') return;
       this.queueSystemInfo(this.hosts().filter(host => {
         const info = this.systemInfo()[host.id];
+        const retry = this.retries.get(host.id);
+        if (retry && retry.settings === connectionKey(host) && Date.now() < retry.next) return false;
         return !info?.pending && (!info?.name || !!info.error || Date.now() - info.updatedAt >= 60000);
       }));
     }, 15000);

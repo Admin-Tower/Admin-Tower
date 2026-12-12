@@ -489,6 +489,26 @@ describe('Hosts', () => {
     expect(component.systemInfo()[saved.id]).toBeUndefined();
   });
 
+  it('backs off repeated failures, permits manual refresh and resets after recovery', async () => {
+    vi.useFakeTimers();
+    try {
+      fixture.destroy();
+      service.system.mockClear().mockRejectedValue('SSH unavailable');
+      fixture = TestBed.createComponent(Hosts); component = fixture.componentInstance;
+      await component.ngOnInit(); await Promise.resolve();
+      expect(service.system).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(service.system).toHaveBeenCalledTimes(3);
+      service.system.mockResolvedValueOnce({ ...overview, collectedAt: Date.now() / 1000 });
+      component.refreshHostFacts(saved);
+      expect(service.system).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(service.system).toHaveBeenCalledTimes(5);
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(service.system).toHaveBeenCalledTimes(6);
+    } finally { fixture.destroy(); vi.useRealTimers(); }
+  });
+
   it('automatically retries failed OS refreshes without a manual refresh', async () => {
     vi.useFakeTimers();
     try {
