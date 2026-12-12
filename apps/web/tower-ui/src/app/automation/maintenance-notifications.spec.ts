@@ -1,12 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { invoke } from '@tauri-apps/api/core';
 import { HostsService } from '../hosts/hosts.service';
 import { PackageUpdatesService } from './packages/package-updates.service';
 import { RebootsService } from './reboot/reboots.service';
-import { MaintenanceNotifications, readNotices } from './maintenance-notifications';
+import { MaintenanceNotifications, NOTIFICATION_IPC, readNotices } from './maintenance-notifications';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 describe('maintenance notifications', () => {
   beforeEach(() => {
@@ -23,9 +21,10 @@ describe('maintenance notifications', () => {
   it.each([['successful', 'completed'], ['failed', 'blocked'], ['unknown', 'unresolved']] as const)(
     'independently mutes and restores %s alerts', async (state, outcome) => {
       vi.useFakeTimers();
+      const invoke = vi.fn();
       let id = 'initial';
       TestBed.configureTestingModule({ providers: [
-        provideRouter([]), { provide: HostsService, useValue: { desktop: true } },
+        provideRouter([]), { provide: NOTIFICATION_IPC, useValue: invoke }, { provide: HostsService, useValue: { desktop: true } },
         { provide: PackageUpdatesService, useValue: { latest: async () => ({ id, results: [{ host: { id: 'alpha' }, state }] }) } },
         { provide: RebootsService, useValue: { latest: async () => null } },
       ] });

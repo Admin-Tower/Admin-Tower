@@ -1,9 +1,11 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { invoke } from '@tauri-apps/api/core';
 import { Host, HostsService } from '../hosts/hosts.service';
 import { PackageUpdatesService } from './packages/package-updates.service';
 import { RebootsService } from './reboot/reboots.service';
+
+export const NOTIFICATION_IPC = new InjectionToken<typeof invoke>("notification IPC", { providedIn: "root", factory: () => invoke });
 
 type Action = 'packages' | 'reboot' | 'release-upgrade';
 type Outcome = 'completed' | 'blocked' | 'unresolved';
@@ -43,6 +45,7 @@ function initialPreference() {
 
 @Injectable({ providedIn: 'root' })
 export class MaintenanceNotifications {
+  private readonly invoke = inject(NOTIFICATION_IPC);
   private readonly inventory = inject(HostsService);
   private readonly packages = inject(PackageUpdatesService);
   private readonly reboots = inject(RebootsService);
@@ -120,10 +123,10 @@ export class MaintenanceNotifications {
   }
 
   private async observeRelease() {
-    const job = await invoke<RunState | null>('latest_release_upgrade');
+    const job = await this.invoke<RunState | null>('latest_release_upgrade');
     if (!job || ['successful', 'restored', 'failed'].includes(job.state)) return job;
     if (this.router.url.startsWith('/automation/upgrade-readiness')) return job;
-    return invoke<RunState | null>('observe_release_upgrade');
+    return this.invoke<RunState | null>('observe_release_upgrade');
   }
 
   private observe(action: Action, entries: RunState[], revision: number, initialize: boolean) {
@@ -151,13 +154,13 @@ export class MaintenanceNotifications {
 
   private async notify(action: Action, outcome: Outcome, entry: RunState, revision: number) {
     try {
-      const selected = await invoke<boolean>('notify_maintenance', { action, outcome });
+      const selected = await this.invoke<boolean>('notify_maintenance', { action, outcome });
       if (selected && revision === this.revision) {
         const route = action === 'release-upgrade' ? 'upgrade-readiness' : action;
         const host = entry.host.id;
         // The timeline keeps the exact reference available when a newer run replaces the current one.
         const current = action === 'packages' ? await this.packages.latest() : action === 'reboot' ? await this.reboots.latest()
-          : await invoke<RunState | null>('latest_release_upgrade');
+          : await this.invoke<RunState | null>('latest_release_upgrade');
         if (revision !== this.revision) return;
         if (current?.id === entry.id) await this.router.navigate(['/automation', route], { queryParams: { host } });
         else await this.router.navigate(['/hosts', host], { queryParams: { run: entry.id } });
