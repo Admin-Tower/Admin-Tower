@@ -1028,6 +1028,8 @@ mod tests {
             .contains("preserved"));
         assert_eq!(fs::read_to_string(file).unwrap(), "broken");
     }
+    crate::run_records::shutdown_test!("reboots::tests::forced_shutdown_never_replays_dispatch");
+
     #[test]
     fn journal_write_failure_stops_before_remote_contact() {
         let directory = test_directory();
