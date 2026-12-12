@@ -323,6 +323,39 @@ pub async fn import_inventory_hosts(
 }
 
 #[tauri::command]
+pub async fn open_recovery_console(
+    state: State<'_, Arc<Backend>>,
+    id: String,
+    expected: String,
+) -> Result<()> {
+    blocking(state.inner().clone(), move |b| {
+        let saved = b.store.get(&id)?;
+        let mut command = console_command(&saved, &expected)?;
+        let status = command
+            .status()
+            .map_err(|_| "Cannot start the system browser. Check the desktop GIO installation.")?;
+        if !status.success() {
+            return Err("Cannot open recovery console. Check your default HTTPS browser.".into());
+        }
+        Ok(())
+    })
+    .await
+}
+
+pub(crate) fn console_command(host: &Host, expected: &str) -> Result<std::process::Command> {
+    let saved = host.settings.console_url.as_deref()
+        .filter(|value| *value == expected)
+        .ok_or("Console link changed. Refresh the host before opening it.")?;
+    let url = crate::inventory::console_link(saved)?;
+    let mut command = std::process::Command::new("/usr/bin/gio");
+    command.args(["open", url.as_str()])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    Ok(command)
+}
+
+#[tauri::command]
 pub async fn host_trust(
     state: State<'_, Arc<Backend>>,
     id: String,
@@ -477,7 +510,7 @@ mod tests {
                 assert!(error.to_string().contains("not allowed"), "{cmd}: {error}");
             }
         }
-        for cmd in ["host_trust", "save_host", "connect_host", "edit_inventory_tag",
+        for cmd in ["open_recovery_console", "host_trust", "save_host", "connect_host", "edit_inventory_tag",
                     "apply_packages", "apply_reboots", "host_system_batch", "review_host_action"] {
             let mut missing = request(local, cmd);
             missing.body = tauri::ipc::InvokeBody::Json(serde_json::json!({}));

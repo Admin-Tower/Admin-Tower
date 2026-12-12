@@ -189,6 +189,11 @@ fn operator_notes_and_console_links_are_stored_but_not_exported() {
     assert_eq!(stored.id, saved.id);
     assert_eq!(stored.settings.maintenance_note, entry.maintenance_note);
     assert_eq!(stored.settings.console_url, entry.console_url);
+    let link = entry.console_url.as_deref().unwrap();
+    let command = crate::commands::console_command(&stored, link).unwrap();
+    assert_eq!(command.get_program(), "/usr/bin/gio");
+    assert_eq!(command.get_args().collect::<Vec<_>>(), ["open", link]);
+    assert!(crate::commands::console_command(&stored, "https://other.example").is_err());
     let export = store.export_metadata().unwrap().to_string();
     assert!(!export.contains("recovery console"));
     assert!(!export.contains("console.example.net"));
@@ -197,9 +202,15 @@ fn operator_notes_and_console_links_are_stored_but_not_exported() {
         "https://operator@console.example.net",
         "https://console.example.net?token=fixture",
         "javascript:alert(1)",
+        "https://console.example.net/#secret",
+        "https://console.example.net/\nother",
+        "https://@console.example.net",
+        "https:///console.example.net",
+        "https://console.example.net\\other",
     ] {
         entry.console_url = Some(bad_link.into());
-        assert!(inventory::validate_host(&entry).is_err());
+        assert!(inventory::console_link(bad_link).is_err());
+        assert!(store.save(None, entry.clone()).is_err());
     }
 }
 

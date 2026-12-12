@@ -15,7 +15,8 @@
       @if (selected.settings.maintenanceNote || selected.settings.consoleUrl) {
         <details class="notice"><summary>Maintenance notes and recovery</summary>
           @if (selected.settings.maintenanceNote) { <p class="whitespace-pre-wrap break-words">{{ selected.settings.maintenanceNote }}</p> }
-          @if (selected.settings.consoleUrl; as url) { <a [href]="url" target="_blank" rel="noopener noreferrer">Open recovery console</a> }
+          @if (selected.settings.consoleUrl; as url) { <p class="break-all">{{ url }}</p>
+            <button type="button" matButton [disabled]="locked()" (click)="openConsole()">Open recovery console in browser</button> }
         </details>
       }
       @if (quickRebootStatus(); as reboot) {

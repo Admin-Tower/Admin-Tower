@@ -36,6 +36,7 @@ fn main() {
             "list_hosts",
             "save_host",
             "host_trust",
+            "open_recovery_console",
             "edit_inventory_tag",
             "delete_host",
             "list_identities",

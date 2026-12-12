@@ -24,6 +24,19 @@ describe('HostDetail', () => {
     await TestBed.configureTestingModule({ imports: [HostDetail], providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { paramMap: params } }, { provide: HostsService, useValue: service }] }).compileComponents();
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it('hands the displayed console link to the desktop without navigating the webview', async () => {
+    const expected = 'https://console.example.net/servers/one';
+    service.list.mockResolvedValue([{ ...host, settings: { ...host.settings, consoleUrl: expected } }]);
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    expect(fixture.nativeElement.querySelector('a[href^="https://console.example.net"]')).toBeNull();
+    await fixture.componentInstance.openConsole();
+    expect(invoke).toHaveBeenCalledWith('open_recovery_console', { id: host.id, expected }, undefined);
+    expect(fixture.componentInstance.connectionStatus()).toContain('system browser');
+  });
+
   it('distinguishes an empty unit journal from unavailable diagnostics', async () => {
     const invoke = vi.fn().mockResolvedValueOnce({ id: 'serviceJournal', status: 'ok', output: '', truncated: false })
       .mockRejectedValueOnce('Journal unavailable');

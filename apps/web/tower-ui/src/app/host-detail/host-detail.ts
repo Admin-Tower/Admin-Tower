@@ -214,6 +214,16 @@ export class HostDetail {
       if (search) { event.preventDefault(); search.focus(); }
     }
   }
+  async openConsole() {
+    const host = this.host();
+    const expected = host?.settings.consoleUrl;
+    if (!host || !expected || this.locked()) return;
+    this.connectionStatus.set('');
+    await this.perform(async generation => {
+      await invoke('open_recovery_console', { id: host.id, expected });
+      if (generation === this.generation) this.connectionStatus.set('Recovery console sent to the system browser.');
+    });
+  }
   async connect() {
     const host = this.host(); if (!host || !this.terminal || this.locked()) return;
     await this.perform(async generation => {

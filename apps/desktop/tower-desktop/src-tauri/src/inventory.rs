@@ -253,20 +253,7 @@ pub fn validate_host(host: &HostInput) -> Result<()> {
         return Err("Maintenance notes allow up to 2,000 bytes of plain text.".into());
     }
     if let Some(value) = &host.console_url {
-        let url = tauri::Url::parse(value).map_err(|_| "Enter a valid HTTPS console link.")?;
-        if value.len() > 512
-            || url.scheme() != "https"
-            || url.host().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-        {
-            return Err(
-                "Use an HTTPS console link without credentials, query parameters, or a fragment."
-                    .into(),
-            );
-        }
+        parse_console_link(value)?;
     }
     if host.tags.len() > 20 || host.tags.iter().collect::<HashSet<_>>().len() != host.tags.len() {
         return Err("Choose up to 20 unique host tags.".into());
@@ -334,6 +321,38 @@ pub fn validate_host(host: &HostInput) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn console_link(value: &str) -> Result<tauri::Url> {
+    let url = parse_console_link(value)?;
+    if !value.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+        || value.contains('\\')
+        || value.chars().any(|c| c.is_control() || c.is_whitespace())
+        || value[8..].starts_with('/')
+        || value[8..].split('/').next().is_some_and(|authority| authority.contains('@'))
+    {
+        return Err("Update the saved link to a complete HTTPS URL without whitespace.".into());
+    }
+    Ok(url)
+}
+
+// Preserve readability of older profiles while enforcing canonical syntax at launch.
+fn parse_console_link(value: &str) -> Result<tauri::Url> {
+    let url = tauri::Url::parse(value).map_err(|_| "Enter a valid HTTPS console link.")?;
+    if value.len() > 512
+        || url.scheme() != "https"
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(
+            "Use an HTTPS console link without credentials, query parameters, or a fragment."
+                .into(),
+        );
+    }
+    Ok(url)
 }
 
 pub fn validate_id(id: &str) -> Result<()> {
@@ -564,6 +583,9 @@ impl Store {
                 })
                 .and_then(|settings| {
                     validate_host(&settings)?;
+                    if let Some(link) = &settings.console_url {
+                        console_link(link)?;
+                    }
                     Ok(settings)
                 });
             let (status, detail) = match settings {
@@ -756,6 +778,9 @@ impl Store {
 
     pub fn save(&self, id: Option<String>, settings: HostInput) -> Result<Host> {
         validate_host(&settings)?;
+        if let Some(link) = &settings.console_url {
+            console_link(link)?;
+        }
         let _lock = self.lock()?;
         let mut inventory = self.read()?;
         let host = if let Some(id) = id {

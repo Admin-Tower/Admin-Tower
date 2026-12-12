@@ -46,6 +46,7 @@ macro_rules! desktop_commands {
         restore_inventory,
         save_host,
         host_trust,
+        open_recovery_console,
         edit_inventory_tag,
         delete_host,
         list_identities,
