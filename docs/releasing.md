@@ -168,3 +168,13 @@ Substitute the downloaded filename and the source commit from the associated
 GitHub release or workflow run. The workflow verifies each original installer
 and requires verification to fail for a copy with changed bytes. The earlier
 pilot predates this signing workflow. See [GitHub's artifact attestation guide](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
+
+## Removing the desktop package
+
+Close the app and run `sudo apt-get remove admin-tower`. This removes the
+desktop binary and leaves each user's private profile under
+`${XDG_DATA_HOME:-$HOME/.local/share}/io.github.admintower.desktop`.
+Keep it for reinstallation and recovery. Removing the app does not cancel
+remote maintenance. Reconcile unresolved runs before retiring the profile.
+The installer smoke test checks journal bytes, ownership and permissions
+after removal on both supported architectures.
