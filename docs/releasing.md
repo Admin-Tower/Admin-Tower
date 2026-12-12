@@ -5,6 +5,15 @@ commit, CI run, installer checksum, and rollback choice in the pull request.
 Use disposable Ubuntu environments for pilot acceptance. The [0.1.0 support contract](release-support.md)
 records the host and controller matrix and the candidate acceptance criteria.
 
+## Required checks on main
+
+Open a promotion pull request from `dev` into `main`. GitHub Actions must
+report success for **Linux workspace checks (amd64)** and **Linux workspace
+checks (arm64)** on the pull request. Update the branch and rerun checks if
+`main` changes after review. The release maintainer merges the pull request
+after reviewing the exact candidate and its evidence. Installer provenance
+is a separate push-run check and is required before distribution.
+
 ## Review the candidate
 
 1. Select the current commit on `dev` and open a pull request into `main`.
