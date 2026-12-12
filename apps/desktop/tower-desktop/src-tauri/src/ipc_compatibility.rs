@@ -88,3 +88,56 @@ fn legacy_profile_and_interrupted_journals_keep_the_ipc_contract() {
     assert_eq!(observed["recoveryRequired"], false);
     assert_eq!(observed["logs"], "");
 }
+
+#[test]
+fn typed_maintenance_fixture_matches_native_requests_and_responses() {
+    fn contains(actual: &Value, expected: &Value) {
+        match expected {
+            Value::Object(fields) => {
+                for (key, value) in fields {
+                    contains(
+                        actual.get(key).unwrap_or_else(|| panic!("missing {key}")),
+                        value,
+                    );
+                }
+            }
+            Value::Array(items) => {
+                assert_eq!(actual.as_array().unwrap().len(), items.len());
+                for (index, item) in items.iter().enumerate() {
+                    contains(&actual[index], item);
+                }
+            }
+            _ => assert_eq!(actual, expected),
+        }
+    }
+
+    let source =
+        include_str!("../../../../web/tower-ui/src/app/automation/maintenance-contract.spec.ts");
+    let fixture: Value = serde_json::from_str(
+        source
+            .split_once("const contract = ")
+            .unwrap()
+            .1
+            .split_once(" satisfies ")
+            .unwrap()
+            .0,
+    )
+    .unwrap();
+    let targets: crate::inventory::AutomationTargets =
+        serde_json::from_value(fixture["targets"].clone()).unwrap();
+    assert_eq!(targets.host_ids, [ID]);
+    assert!(targets.group_ids.is_empty());
+    let expected = &fixture["run"];
+    let mut pkg = expected.clone();
+    pkg["results"][0]["digest"] = json!("");
+    let mut reboot = expected.clone();
+    reboot["results"][0]["bootId"] = json!("");
+    contains(
+        &wire(serde_json::from_value::<packages::Run>(pkg).unwrap()),
+        expected,
+    );
+    contains(
+        &wire(serde_json::from_value::<reboots::Run>(reboot).unwrap()),
+        expected,
+    );
+}
