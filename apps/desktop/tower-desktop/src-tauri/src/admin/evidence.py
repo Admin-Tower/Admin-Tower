@@ -23,7 +23,53 @@ def probe(label, argv):
     return {"label": label, "available": status == 0, "text": text}
 
 
+def disk_health():
+    import re
+    from time import monotonic
+    deadline = monotonic() + 16
+    command = next((p for p in ("/usr/sbin/smartctl", "/usr/bin/smartctl") if os.access(p, os.X_OK)), None)
+    if not command:
+        return [dict(label="Disk health", available=False, text="smartctl is unavailable. Check smartmontools on this host.")]
+    listing = probe("Block devices", ["/usr/bin/lsblk", "--nodeps", "--noheadings", "--raw", "--output", "NAME,TYPE"])
+    devices = [line.split()[0] for line in listing["text"].splitlines()
+               if re.fullmatch(r"[a-zA-Z0-9._-]+ +disk", line)]
+    if not listing["available"] or not devices:
+        return [dict(label="Disk health", available=False, text="No readable disk devices reported by lsblk.")]
+    rows = []
+    for device in devices[:16]:
+        if monotonic() > deadline:
+            break
+        label = "/dev/" + device
+        result = probe(label, [command, "-j", "-H", "-A", label])
+        try:
+            data = json.loads(result["text"])
+            values = []
+            passed = (data.get("smart_status") or {}).get("passed")
+            if isinstance(passed, bool):
+                values.append("SMART health · " + ("Passed" if passed else "Failed"))
+            for group, field, title in [
+                ("temperature", "current", "Temperature °C"),
+                ("power_on_time", "hours", "Power-on hours"),
+                ("nvme_smart_health_information_log", "percentage_used", "Endurance used %"),
+                ("nvme_smart_health_information_log", "media_errors", "Media errors"),
+            ]:
+                value = (data.get(group) or {}).get(field)
+                if type(value) is int:
+                    values.append(f"{title} · {value}")
+        except (ValueError, AttributeError):
+            values = []
+        reason = "Device unavailable or SMART unsupported. Check device access and smartctl support."
+        if "permission denied" in result["text"].lower() or "operation not permitted" in result["text"].lower():
+            reason = "The SSH account lacks permission to read this device."
+        rows.append(dict(label=label, available=bool(values), text="\n".join(values) or reason))
+    if len(rows) < len(devices):
+        rows.append(dict(label="Partial results", available=False, text="Reached the device or time limit."))
+    return rows
+
+
 def evidence(kind, unit):
+    if kind == 'disk-health':
+        return disk_health()
     if kind == "sudo":
         return [probe("Effective sudo policy", ["/usr/bin/sudo", "-n", "-l"])]
     if kind == "failure":

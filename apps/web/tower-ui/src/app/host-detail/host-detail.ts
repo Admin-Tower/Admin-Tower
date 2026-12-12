@@ -13,7 +13,7 @@ import { LiveHtop } from './live-htop/live-htop';
 import { Accounts } from './accounts/accounts';
 import { Firewall } from './firewall/firewall';
 import { InspectionTable } from './inspection-table/inspection-table';
-import { ActionReview, connectionKey, Host, HostAction, HostEvidence, HostOperation, HostOverview, HostSection, HostsService, Terminal } from '../hosts/hosts.service';
+import { ActionReview, connectionKey, Host, HostAction, EvidenceKind, HostEvidence, HostOperation, HostOverview, HostSection, HostsService, Terminal } from '../hosts/hosts.service';
 import { listenerEvidence } from './firewall/firewall-data';
 import { AutomationRunner } from '../automation/automation-runner.service';
 import { QuickReboot } from '../automation/reboot/quick-reboot.service';
@@ -181,8 +181,8 @@ export class HostDetail {
       if (this.host()?.id === host.id) this.kernelError.set(this.message(error));
     } finally { this.kernelBusy.set(false); }
   }
-  readonly evidence = signal<{ hostId: string; unit?: string; kind: 'sudo' | 'service' | 'failure' | 'storage' | 'kernel-preview'; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
-  async loadEvidence(kind: 'sudo' | 'service' | 'failure' | 'storage' | 'kernel-preview', unit?: string) {
+  readonly evidence = signal<{ hostId: string; unit?: string; kind: EvidenceKind; loading: boolean; rows?: HostEvidence[]; error?: string } | null>(null);
+  async loadEvidence(kind: EvidenceKind, unit?: string) {
     const host = this.host();
     if (!host) return;
     const pending = { hostId: host.id, kind, unit, loading: true };

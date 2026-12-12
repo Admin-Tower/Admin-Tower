@@ -606,3 +606,14 @@ assert {"--priority=warning", "--lines=40", "--since=24 hours ago", "--unit=exam
         .unwrap()
         .success());
 }
+
+#[test]
+fn diagnostic_evidence_fixtures() {
+    let source = include_str!("evidence.py").split("if __name__").next().unwrap();
+    let tests = include_str!("evidence_tests.py");
+    assert!(std::process::Command::new("python3")
+        .args(["-c", &format!("{source}\n{tests}")])
+        .status()
+        .unwrap()
+        .success());
+}
