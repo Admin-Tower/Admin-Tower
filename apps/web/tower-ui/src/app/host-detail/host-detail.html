@@ -165,6 +165,15 @@
       </div></details>
     }
     @if (tab() === 'services') {
+      @if (serviceChanges(); as changes) {
+        <section class="notice" aria-label="Failed service comparison">
+          @if (changes.since) {
+            <p>Failed units · {{ changes.since * 1000 | date:'medium' }} → {{ changes.time * 1000 | date:'medium' }}</p>
+            <p>Newly failed · {{ changes.added.join(', ') || 'None' }}</p>
+            <p>Resolved · {{ changes.resolved.join(', ') || 'None' }}</p>
+          } @else { <p>First failed-unit snapshot saved. Refresh to compare.</p> }
+        </section>
+      } @else { <p>Service comparison needs a complete failed-unit snapshot and local storage.</p> }
       <details id="service-editor" class="action-editor" [open]="serviceActions()" (toggle)="serviceActions.set($any($event.target).open)"><summary>Service actions <span>Start, stop, restart or change startup behavior</span></summary>
       <form class="service-form" (ngSubmit)="prepare({kind: 'service', unit, verb})"><h2>Manage a service</h2>
         <label>Service <select name="unit" [(ngModel)]="unit" required><option value="">Select installed service</option>@for (name of units(); track name) { <option [value]="name">{{ name }}</option> }</select></label>

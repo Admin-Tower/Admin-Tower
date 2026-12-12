@@ -1,3 +1,4 @@
+import { failedUnits, observationKey, recordFailures } from './service-history';
 import { downloadJson } from '../download-json';
 import { MAINTENANCE_ACTIONS, MaintenanceEntry, recoveryEvidence } from '../automation/maintenance-entry';
 import { afterNextRender, Component, HostListener, DestroyRef, Injector, computed, effect, inject, signal } from '@angular/core';
@@ -58,6 +59,21 @@ export class HostDetail {
     return host && target?.id === host.id && connectionKey(target) === connectionKey(host)
       ? this.quickReboots.rebootFeedback() : null;
   });
+  readonly serviceChanges = signal<ReturnType<typeof recordFailures>>(null);
+  private failureRevision = 0;
+  private async compareServices(snapshot: HostOverview) {
+    const revision = ++this.failureRevision;
+    const host = snapshot.target ?? this.host();
+    const sample = failedUnits(snapshot);
+    this.serviceChanges.set(null);
+    if (!host || !sample || host.id !== this.host()?.id) return;
+    try {
+      const key = await observationKey(host);
+      if (revision === this.failureRevision && !this.destroyRef.destroyed) {
+        this.serviceChanges.set(recordFailures(key, sample));
+      }
+    } catch { /* Comparison is optional when secure local storage is unavailable. */ }
+  }
   readonly maintenance = signal<MaintenanceEntry[]>([]);
   readonly maintenanceError = signal('');
   readonly maintenanceLoading = signal(false);
@@ -182,6 +198,7 @@ export class HostDetail {
       clearTimeout(this.timer); clearTimeout(this.refreshTimer); ++this.refreshRevision; this.refreshing.set(false);
       this.visited.set(new Set([this.tab()]));
       this.host.set(null); this.overview.set(null); this.review.set(null); this.operation.set(null); this.error.set(''); this.connectionStatus.set(''); this.kernels.set(null); this.kernelError.set('');
+      ++this.failureRevision; this.serviceChanges.set(null);
       this.journal.set(null); this.evidence.set(null);
       this.cancelDiskUsage();
       this.diskUsage.set(null);
@@ -399,12 +416,14 @@ export class HostDetail {
       const sections = [...(this.overview()?.sections ?? []).filter(section => !updated.has(section.id)), ...job.overview.sections];
       const previous = this.overview();
       const partial = previous?.sections.some(section => !updated.has(section.id));
+      if (updated.has('failedServices')) void this.compareServices(job.overview);
       this.applySnapshot({ ...job.overview, sections,
         ...(partial ? { collectedAt: previous!.collectedAt, elevated: previous!.elevated } : {}),
-      });
+      }, false);
     }
   }
-  private applySnapshot(snapshot: HostOverview) {
+  private applySnapshot(snapshot: HostOverview, compare = true) {
+    if (compare) void this.compareServices(snapshot);
     const saved = this.overview();
     if (!snapshot.capabilities && saved?.capabilities) snapshot = { ...snapshot, capabilities: saved.capabilities };
     const previous = new Map(this.overview()?.sections.map(section => [section.id, section]));
