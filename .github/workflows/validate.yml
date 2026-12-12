@@ -93,6 +93,20 @@ jobs:
       - name: Angular lint, tests and build
         run: pnpm nx run-many -t lint test build -p tower-ui --output-style=static
 
+      - name: Cache dev Rust test dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/desktop/tower-desktop/src-tauri/target/debug/deps
+            apps/desktop/tower-desktop/src-tauri/target/debug/build
+            apps/desktop/tower-desktop/src-tauri/target/debug/.fingerprint
+            !apps/desktop/tower-desktop/src-tauri/target/debug/.fingerprint/tower-desktop-*
+            !apps/desktop/tower-desktop/src-tauri/target/debug/build/tower-desktop-*
+            !apps/desktop/tower-desktop/src-tauri/target/debug/deps/*app_lib*
+            !apps/desktop/tower-desktop/src-tauri/target/debug/deps/*tower_desktop*
+          key: rust-debug-v1-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'apps/desktop/tower-desktop/src-tauri/Cargo.toml', 'apps/desktop/tower-desktop/src-tauri/Cargo.lock') }}
+
       - name: Rust tests and Clippy
         env:
           CARGO_TERM_COLOR: always
