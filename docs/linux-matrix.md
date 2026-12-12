@@ -171,3 +171,8 @@ It checks the reported aarch64 kernel, collects the native host snapshot
 and runs an APT review. Package apply is explicitly unset. Both Nx targets
 disable result caching. This tests an emulated managed host. Native arm64
 desktop packaging has separate CI evidence.
+
+The verified generic Bookworm guest reported Linux `6.1.0-58-arm64`
+on aarch64. Both uncached Nx targets passed with pinned SSH. The Ansible
+preview reported one eligible update and zero deferred packages. No package
+was applied. The fixture uses direct kernel boot and does not qualify UEFI.
