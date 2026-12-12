@@ -198,3 +198,27 @@ python3 .github/scripts/installer-sbom.py /path/to/Admin-Tower_0.1.0_amd64.deb "
 The draft workflow repeats these checks for both architectures before attaching
 the two inventories to the release. A valid checksum alone cannot establish
 the origin of the bill of materials.
+
+## Offline installer verification
+
+On a connected trusted workstation, fetch the exact Debian installer and
+record its reviewed full source commit independently. With the GitHub CLI,
+prepare the provenance and trusted roots in a clean directory.
+
+```bash
+gh attestation download "$package" --repo Admin-Tower/Admin-Tower
+gh attestation trusted-root > trusted_root.jsonl
+```
+
+Transfer the package and its sha256-prefixed JSONL bundle to the offline
+machine. Deliver the trusted root and verifier through a separately trusted
+channel. Confirm the full commit against the approved release record. Use
+the exact bundle filename emitted by the download command.
+
+```bash
+bash .github/scripts/offline-installer.sh "$package" "$bundle" trusted_root.jsonl "$commit" refs/heads/main
+```
+
+The check requires both successful verification and rejection of an altered
+temporary copy. Development rehearsals use refs/heads/dev. Refresh the
+trusted root from a trusted connected workstation for each release.
