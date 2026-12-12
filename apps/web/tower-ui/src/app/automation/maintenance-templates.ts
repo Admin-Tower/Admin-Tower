@@ -10,6 +10,8 @@ export interface Policy {
   window: MaintenanceWindow | null;
   size: number;
   failureLimit: number;
+  tagLimit?: number;
+  groupLimit?: number;
   canary: string;
   minimumHealthy: number;
 }
@@ -28,6 +30,7 @@ function valid(item: Template): boolean {
   if (!p || (item.schedule !== undefined && !validSchedule(item.schedule)) || (item.members !== undefined && !validMembers(item.members)) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80 ||
       !['packages', 'kernel', 'reboot'].includes(item.action) ||
       !ids(item.targets?.hostIds) || !ids(item.targets?.groupIds) || !item.targets.hostIds.length && !item.targets.groupIds.length ||
+      [p.tagLimit, p.groupLimit].some(n => n !== undefined && (!Number.isInteger(n) || n < 1 || n > p.size)) ||
       !Number.isInteger(p.size) || p.size < 1 || p.size > 4 || !Number.isInteger(p.failureLimit) ||
       p.failureLimit < 1 || p.failureLimit > p.size || typeof p.canary !== 'string' ||
       !Number.isInteger(p.minimumHealthy) || p.minimumHealthy < 1) return false;

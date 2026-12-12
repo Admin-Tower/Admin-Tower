@@ -47,7 +47,7 @@ export class Packages implements OnInit {
     const targets = this.submitted?.id === run.id ? this.submitted.targets :
       { hostIds: run.results.map(r => r.host.id), groupIds: [] };
     this.templates.save({ name: name.trim(), members: members(this.reviewHostsSnapshot()), targets, action: run.kernel ? 'kernel' : 'packages',
-      policy: { window, minimumHealthy: 1, canary: this.canaryHostId(), size: this.batchSize(), failureLimit: this.failureLimit() } });
+      policy: { window, ...this.domainLimits(), minimumHealthy: 1, canary: this.canaryHostId(), size: this.batchSize(), failureLimit: this.failureLimit() } });
   }
   async useTemplate(item: Template) {
     if (!this.canUseTemplate() || item.action === 'reboot') return;
@@ -58,6 +58,8 @@ export class Packages implements OnInit {
       this.submitted = { id: run.id, targets: item.targets };
       this.maintenanceWindow.set(item.policy.window);
       this.batchSize.set(item.policy.size);
+      this.tagLimit.set(item.policy.tagLimit ?? 0);
+      this.groupLimit.set(item.policy.groupLimit ?? 0);
       this.failureLimit.set(item.policy.failureLimit);
       this.canaryHostId.set(item.policy.canary);
       return run;
@@ -77,6 +79,38 @@ export class Packages implements OnInit {
   readonly maintenanceWindow = signal<MaintenanceWindow | null | undefined>(null);
   readonly canaryHostId = signal('');
   readonly batchSize = signal(1);
+  readonly tagLimit = signal(0);
+  readonly groupLimit = signal(0);
+  readonly domainLimits = computed(() => ({
+    ...(this.tagLimit() ? { tagLimit: this.tagLimit() } : {}),
+    ...(this.groupLimit() ? { groupLimit: this.groupLimit() } : {}),
+  }));
+  readonly domainConflict = computed(() => {
+    const run = this.run();
+    if (!run || run.phase === 'review' && this.canaryHostId()) return '';
+    const limits = run.phase === 'paused' ? run.batchPolicy : this.domainLimits();
+    if (!limits?.tagLimit && !limits?.groupLimit) return '';
+    for (const [index, batch] of this.reviewedBatches().entries()) {
+      if (limits.tagLimit) {
+        const counts = new Map<string, number>();
+        for (const { host } of batch) {
+          for (const tag of new Set(host.settings.tags)) {
+            const count = (counts.get(tag) ?? 0) + 1;
+            if (count > limits.tagLimit) return `Batch ${index + 1} exceeds the limit for tag ${tag}.`;
+            counts.set(tag, count);
+          }
+        }
+      }
+      if (limits.groupLimit) {
+        for (const group of this.selection.groups()) {
+          const ids = new Set(group.memberIds);
+          if (batch.filter(r => ids.has(r.host.id)).length > limits.groupLimit)
+            return `Batch ${index + 1} exceeds the limit for group ${group.name}.`;
+        }
+      }
+    }
+    return '';
+  });
   readonly failureLimit = signal(1);
   readonly reviewedBatches = computed(() => {
     const remaining = this.run()?.results.filter(result => result.state === 'ready') ?? [];
@@ -145,7 +179,7 @@ export class Packages implements OnInit {
     && !this.run()?.readOnly && !this.run()?.active && !this.unresolved() && this.selection.selectedHosts().length > 0 && !this.selection.missingCount());
   readonly canApply = computed(() => {
     const run = this.run();
-    return this.desktop && !this.pending() && !this.pollError() && !!run && !run.dependencies && !run.readOnly && !run.active &&
+    return this.desktop && !this.pending() && !this.pollError() && !!run && !this.domainConflict() && !run.dependencies && !run.readOnly && !run.active &&
       (run.phase !== 'review' || !this.canaryHostId() || run.results.some(r => r.host.id === this.canaryHostId() && r.plan?.packages.length)) &&
       (!run.kernel || run.results.every(({ plan }) => plan?.bootRequiredMiB && plan.kernelFlavor && plan.runningKernel && plan.bootTarget)) &&
       ['review', 'canary-review', 'paused'].includes(run.phase)
@@ -205,6 +239,8 @@ export class Packages implements OnInit {
       this.maintenanceWindow.set(null);
       this.canaryHostId.set('');
       this.batchSize.set(1);
+      this.tagLimit.set(0);
+      this.groupLimit.set(0);
       this.failureLimit.set(1);
       this.selection.consume(targets);
       return run;
@@ -216,13 +252,15 @@ export class Packages implements OnInit {
     if (!run || !this.canApply() || window === undefined) return;
     const canary = run.phase === 'review' ? this.canaryHostId() || undefined : undefined;
     const size = this.batchSize();
-    const batch = run.phase !== 'paused' && !canary && size > 1 ? { size, failureLimit: this.failureLimit() } : undefined;
+    const batch = run.phase !== 'paused' && !canary && size > 1 ? { size, failureLimit: this.failureLimit(), ...this.domainLimits() } : undefined;
     await this.perform(() => batch ? this.service.apply(run.id, window ?? undefined, canary, batch)
       : window || canary ? this.service.apply(run.id, window ?? undefined, canary)
       : this.service.apply(run.id));
   }
   changeBatchSize(size: number) {
     this.batchSize.set(size);
+    this.tagLimit.update(n => Math.min(n, size));
+    this.groupLimit.update(n => Math.min(n, size));
     this.failureLimit.update(limit => Math.min(size, limit));
   }
   async refresh() {

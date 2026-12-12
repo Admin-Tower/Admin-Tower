@@ -131,10 +131,40 @@ pub struct HostResult {
 pub(crate) struct BatchPolicy {
     size: usize,
     failure_limit: usize,
+    #[serde(default)]
+    tag_limit: Option<usize>,
+    #[serde(default)]
+    group_limit: Option<usize>,
 }
 
 impl BatchPolicy {
+    fn check_domains(self, hosts: &[Host], groups: &[inventory::Group]) -> Result<()> {
+        if let Some(limit) = self.tag_limit {
+            let mut counts = std::collections::HashMap::new();
+            for host in hosts {
+                for tag in host.settings.tags.iter().collect::<std::collections::HashSet<_>>() {
+                    let count = counts.entry(tag).or_insert(0usize);
+                    *count += 1;
+                    if *count > limit {
+                        return Err(format!("Batch exceeds the limit of {limit} concurrent hosts for tag {tag}."));
+                    }
+                }
+            }
+        }
+        if let Some(limit) = self.group_limit {
+            for group in groups {
+                if hosts.iter().filter(|h| group.member_ids.contains(&h.id)).count() > limit {
+                    return Err(format!("Batch exceeds the limit of {limit} concurrent hosts for group {}.", group.name));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn validate(self) -> Result<()> {
+        if [self.tag_limit, self.group_limit].into_iter().flatten().any(|limit| !(1..=self.size).contains(&limit)) {
+            return Err("Choose domain limits between one and the batch size.".into());
+        }
         if !(2..=4).contains(&self.size) || !(1..=self.size).contains(&self.failure_limit) {
             return Err(
                 "Choose two to four hosts per batch and a failure limit within the batch size."
@@ -550,6 +580,12 @@ impl Packages {
                 })
                 .map(|result| result.host.clone())
                 .collect();
+            if policy.group_limit.is_some() || policy.tag_limit.is_some() {
+                let groups = store.groups()?;
+                for batch in targets.chunks(policy.size) {
+                    policy.check_domains(batch, &groups)?;
+                }
+            }
             if targets.chunks(policy.size).any(|batch| {
                 batch
                     .iter()
@@ -788,6 +824,11 @@ fn execute_batches(
         .filter_map(|(index, result)| (result.state == "ready").then_some(index))
         .collect();
     for batch in ready.chunks(policy.size) {
+        if policy.group_limit.is_some() || policy.tag_limit.is_some() {
+            let store = Store { directory: directory.to_owned() };
+            let hosts = batch.iter().map(|&index| store.get(&snapshot.results[index].host.id)).collect::<Result<Vec<_>>>()?;
+            policy.check_domains(&hosts, &store.groups()?)?;
+        }
         {
             let mut session = shared.lock().map_err(|_| "Run unavailable.")?;
             if session.closing {
@@ -1500,6 +1541,24 @@ mod tests {
     }
 
     #[test]
+    fn domain_limits_count_overlapping_tags_and_groups() {
+        let mut hosts: Vec<_> = fixture().results.into_iter().map(|r| r.host).collect();
+        hosts[0].settings.tags = vec!["a".into(), "shared".into()];
+        hosts[1].settings.tags = vec!["b".into(), "shared".into()];
+        let groups = vec![inventory::Group {
+            id: "group".into(), name: "Database".into(), matching_tag: None,
+            member_ids: hosts.iter().map(|h| h.id.clone()).collect(),
+        }];
+        let mut policy = BatchPolicy { size: 2, failure_limit: 1, tag_limit: Some(1), group_limit: Some(1) };
+        assert!(policy.check_domains(&hosts, &groups).unwrap_err().contains("shared"));
+        policy.tag_limit = Some(2);
+        assert!(policy.check_domains(&hosts, &groups).unwrap_err().contains("Database"));
+        assert!(policy.check_domains(&hosts[..1], &groups).is_ok());
+        policy.group_limit = Some(0);
+        assert!(policy.validate().is_err());
+    }
+
+    #[test]
     fn rolling_batches_wait_for_all_active_hosts_and_honor_failure_limit() {
         let directory = test_directory();
         let env = Environment {
@@ -1520,7 +1579,7 @@ mod tests {
             let first_batch_started = std::sync::atomic::AtomicUsize::new(0);
             let first_batch_finished = std::sync::atomic::AtomicUsize::new(0);
             use std::sync::atomic::Ordering::SeqCst;
-            execute_batches(&shared, directory.path(), &env, BatchPolicy { size: 2, failure_limit: limit }, |host, _, mode, _, _| {
+            execute_batches(&shared, directory.path(), &env, BatchPolicy { size: 2, failure_limit: limit, tag_limit: None, group_limit: None }, |host, _, mode, _, _| {
                 assert_eq!(mode, "apply");
                 if host.settings.name == "Host 3" {
                     assert_eq!(first_batch_finished.load(SeqCst), 2);

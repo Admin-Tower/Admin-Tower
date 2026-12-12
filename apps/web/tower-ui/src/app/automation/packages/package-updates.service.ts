@@ -6,7 +6,7 @@ import { HealthOutcomes } from '../health-outcomes';
 import { MaintenanceWindow } from '../maintenance-window';
 
 export type DeferredReason = 'held' | 'protected' | 'phased' | 'dependencies';
-export interface BatchPolicy { size: number; failureLimit: number }
+export interface BatchPolicy { size: number; failureLimit: number; tagLimit?: number; groupLimit?: number }
 
 export interface PackagePlan {
   dependencyReview?: { name: string; protected: boolean; action: 'install' | 'replace' | 'remove'; fromVersion: string; toVersion: string }[];

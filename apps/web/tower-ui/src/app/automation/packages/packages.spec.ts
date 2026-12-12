@@ -31,6 +31,28 @@ describe('Ubuntu package updates', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('blocks shared domains and submits the reviewed limits for compatible batches', async () => {
+    const results = ['1','2'].map(id => {
+      const row = structuredClone(review.results[0]);
+      row.host.id = id;
+      row.host.settings.tags = ['shared', id];
+      return row;
+    });
+    service.latest.mockResolvedValue({ ...review, results });
+    await component.poll();
+    component.changeBatchSize(2); component.tagLimit.set(1);
+    expect(component.domainConflict()).toContain('tag shared');
+    await component.apply();
+    expect(service.apply).not.toHaveBeenCalled();
+    component.tagLimit.set(2); component.groupLimit.set(1);
+    component.selection.groups.set([{ id: 'ops', name: 'DB', memberIds: ['1','2'] }]);
+    expect(component.domainConflict()).toContain('group DB');
+    component.selection.groups.set([{ id: 'ops', name: 'DB', memberIds: ['1'] }]);
+    await component.apply();
+    expect(service.apply).toHaveBeenCalledExactlyOnceWith(review.id, undefined, undefined,
+      { size: 2, failureLimit: 1, tagLimit: 2, groupLimit: 1 });
+  });
+
   it('shows the exclusion reason outside the eligible host list', async () => {
     service.latest.mockResolvedValue({ ...review, excluded: [{ id: 'excluded', name: 'DB', reason: 'Snapshot running' }] });
     await component.poll(); fixture.detectChanges();

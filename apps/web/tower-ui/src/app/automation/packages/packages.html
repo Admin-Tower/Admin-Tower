@@ -225,6 +225,18 @@
                   </select>
                 </label>
                 @if (batchSize() > 1) {
+                  <label class="block text-sm">Maximum concurrent hosts per shared tag
+                    <select [value]="tagLimit()" (change)="tagLimit.set(+$any($event.target).value)">
+                      <option value="0">Batch size</option>
+                      @for (n of [1, 2, 3, 4]; track n) { @if (n <= batchSize()) { <option [value]="n">{{ n }}</option> } }
+                    </select>
+                  </label>
+                  <label class="block text-sm">Maximum concurrent hosts per group
+                    <select [value]="groupLimit()" (change)="groupLimit.set(+$any($event.target).value)">
+                      <option value="0">Batch size</option>
+                      @for (n of [1, 2, 3, 4]; track n) { @if (n <= batchSize()) { <option [value]="n">{{ n }}</option> } }
+                    </select>
+                  </label>
                   <label class="block text-sm">Stop after failures in one batch
                     <select [value]="failureLimit()" (change)="failureLimit.set(+$any($event.target).value)">
                       @for (limit of [1, 2, 3, 4]; track limit) {
@@ -251,6 +263,7 @@
                 <button matButton [disabled]="pending() || maintenanceWindow() === undefined" (click)="saveTemplate(templateName.value)">Save template</button>
               </div>
             }
+            @if (domainConflict()) { <p role="alert" class="text-amber-800">{{ domainConflict() }} Reduce concurrency or revise the target selection.</p> }
             <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">
               @if (latest.phase === 'paused') { Resume reviewed rollout }
               @else if (latest.kernel) { Install reviewed kernel }
