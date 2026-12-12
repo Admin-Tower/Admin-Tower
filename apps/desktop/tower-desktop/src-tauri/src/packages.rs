@@ -88,6 +88,8 @@ impl BatchPolicy {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<u64>,
     #[serde(default)]
     pub kernel: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -298,6 +300,7 @@ impl Packages {
             }
         }
         let run = Run {
+            approved_at: None,
             kernel,
             batch_policy: None,
             canary_host_id: None,
@@ -408,6 +411,10 @@ impl Packages {
                 return Err("Hosts in the same batch must use distinct SSH endpoints.".into());
             }
         }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_secs();
         for result in &run.results {
             if result.state != "ready" {
                 continue;
@@ -417,10 +424,6 @@ impl Packages {
                 return Err("Inventory changed since preview. Preview again.".into());
             }
             let plan = result.plan.as_ref().ok_or("Missing package preview.")?;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|e| e.to_string())?
-                .as_secs();
             if now < plan.created_at || now - plan.created_at > 900 {
                 return Err("Preview expired. Preview again.".into());
             }
@@ -438,6 +441,7 @@ impl Packages {
         if !continuing {
             run.canary_host_id = canary_host_id;
         }
+        run.approved_at.get_or_insert(now);
         run.phase = "apply".into();
         run.active = true;
         run.stop_requested = false;
@@ -1107,8 +1111,30 @@ mod tests {
             .tempdir()
             .unwrap()
     }
+    #[test]
+    fn approval_and_host_snapshot_survive_restart() {
+        let directory = test_directory();
+        let mut run = fixture();
+        run.active = false;
+        run.phase = "finished".into();
+        run.approved_at = Some(12345);
+        run.results[0].state = "successful".into();
+        save(directory.path(), &run).unwrap();
+        let mut session = Session::default();
+        initialize(&mut session, directory.path()).unwrap();
+        let restored = session.run.unwrap();
+        assert_eq!(restored.id, run.id);
+        assert_eq!(restored.approved_at, Some(12345));
+        assert_eq!(restored.results[0].state, "successful");
+        assert_eq!(
+            serde_json::to_value(&restored.results[0].host).unwrap(),
+            serde_json::to_value(&run.results[0].host).unwrap()
+        );
+    }
+
     fn fixture() -> Run {
         Run {
+            approved_at: None,
             kernel: false,
             batch_policy: None,
             canary_host_id: None,

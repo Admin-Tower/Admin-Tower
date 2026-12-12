@@ -60,6 +60,8 @@ pub struct HostResult {
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_kernel: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) minimum_healthy: Option<usize>,
@@ -255,6 +257,7 @@ impl Reboots {
             }
         }
         let run = Run {
+            approved_at: None,
             expected_kernel,
             minimum_healthy: None,
             window: None,
@@ -330,16 +333,16 @@ impl Reboots {
         } else {
             None
         };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_secs();
         for result in &run.results {
             let current = store.get(&result.host.id)?;
             if serde_json::to_value(&current).ok() != serde_json::to_value(&result.host).ok() {
                 return Err("Inventory changed since preview. Preview again.".into());
             }
             let plan = result.plan.as_ref().ok_or("Missing reboot review.")?;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|e| e.to_string())?
-                .as_secs();
             if now < plan.created_at || now - plan.created_at > 900 {
                 return Err("Preview expired. Preview again.".into());
             }
@@ -349,6 +352,7 @@ impl Reboots {
         }
         run.window = window;
         run.minimum_healthy = minimum_healthy;
+        run.approved_at.get_or_insert(now);
         run.phase = "apply".into();
         run.active = true;
         run.stop_requested = false;
@@ -791,8 +795,30 @@ mod tests {
             .tempdir()
             .unwrap()
     }
+    #[test]
+    fn approval_and_host_snapshot_survive_restart() {
+        let directory = test_directory();
+        let mut run = fixture();
+        run.active = false;
+        run.phase = "finished".into();
+        run.approved_at = Some(12345);
+        run.results[0].state = "successful".into();
+        save(directory.path(), &run).unwrap();
+        let mut session = Session::default();
+        initialize(&mut session, directory.path()).unwrap();
+        let restored = session.run.unwrap();
+        assert_eq!(restored.id, run.id);
+        assert_eq!(restored.approved_at, Some(12345));
+        assert_eq!(restored.results[0].state, "successful");
+        assert_eq!(
+            serde_json::to_value(&restored.results[0].host).unwrap(),
+            serde_json::to_value(&run.results[0].host).unwrap()
+        );
+    }
+
     fn fixture() -> Run {
         Run {
+            approved_at: None,
             expected_kernel: None,
             minimum_healthy: None,
             window: None,
