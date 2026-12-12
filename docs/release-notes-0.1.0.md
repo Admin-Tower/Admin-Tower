@@ -17,25 +17,33 @@ before confirming a change. Quick Reboot dispatches with one click.
   the host before taking further action. Never retry an uncertain dispatch
   solely because the desktop closed.
 
-### Verify both downloads
+### Verify both installers and their software inventories
 
-In an empty directory, use GitHub CLI and compare against the independently
+In an empty directory, use GitHub CLI and jq to compare against the independently
 reviewed main commit shown above. Stop on any failure.
 
 ```bash
 set -eu
 expected=REVIEWED_MAIN_SHA
 repo=Admin-Tower/Admin-Tower
-gh release download v0.1.0 --repo "$repo" -p '*.deb' -p SHA256SUMS -p SOURCE_COMMIT
+gh release download v0.1.0 --repo "$repo" -p '*.deb' -p '*.cdx.json' -p SHA256SUMS -p SOURCE_COMMIT
 test "$(cat SOURCE_COMMIT)" = "$expected"
 sha256sum --check SHA256SUMS
 for arch in amd64 arm64; do
   file="Admin-Tower_0.1.0_${arch}.deb"
   test "$(dpkg-deb --field "$file" Architecture)" = "$arch"
   test "$(dpkg-deb --field "$file" Version)" = 0.1.0
-  gh attestation verify "$file" --repo "$repo" \
-    --signer-workflow "$repo/.github/workflows/validate.yml" \
-    --source-digest "$expected" --source-ref refs/heads/main
+  sbom="${file%.deb}.cdx.json"
+  for artifact in "$file" "$sbom"; do
+    gh attestation verify "$artifact" --repo "$repo" \
+      --signer-workflow "$repo/.github/workflows/validate.yml" \
+      --source-digest "$expected" --source-ref refs/heads/main
+  done
+  jq -e --arg sha "$(sha256sum "$file" | cut -d' ' -f1)" --arg source "$expected" '
+    .metadata.component |
+      any(.hashes[]; .alg == "SHA-256" and .content == $sha) and
+      any(.properties[]; .name == "admin-tower:source-commit" and .value == $source)
+  ' "$sbom"
 done
 ```
 

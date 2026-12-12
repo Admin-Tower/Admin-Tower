@@ -140,7 +140,7 @@ while the desktop can reach the guest.
 After promotion, run **Stage Linux release draft** on `main` and provide the
 successful **Workspace validation** push run ID for the current `main` commit.
 The workflow verifies both package checksums, provenance, architecture and
-version before attaching the two packages, combined checksum manifest, and
+version before attaching both packages, their CycloneDX reports, the checksum manifest, and
 source commit to a draft. Review that draft and add the release notes before
 publishing. A duplicate release tag stops draft creation.
 
