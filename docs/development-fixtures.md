@@ -43,3 +43,11 @@ sparse overlay. Run the preflight with vm instead of transport. Follow the
 [Linux matrix](linux-matrix.md) for verified images, SSH users, firmware,
 and separate ARM emulation requirements. Guest targets need the VM wrapper
 and its generated credentials. Never supply an inventory host.
+
+## Python helper compatibility
+
+Run `python3 apps/desktop/tower-desktop/tests/helper-compatibility.py` as
+a normal user with ansible-playbook on PATH. The CI matrix uses Python 3.12
+with ansible-core 2.19 and Python 3.14 with 2.20. Both exercise the same
+non-root preview and status refusals directly and through local Ansible.
+This checks the JSON response boundary without invoking privileged actions.
