@@ -22,19 +22,23 @@ import { downloadBlob, downloadJson } from '../download-json';
 
 const SYSTEM_INSPECTION_LIMIT = 4;
 const INVENTORY_WINDOW = 40;
+const refreshSeconds = { quiet: 300, balanced: 60, active: 30 };
+type RefreshProfile = keyof typeof refreshSeconds;
+
 const INVENTORY_PREFERENCES = 'admin-tower.inventory-view.v1';
 
 function inventoryPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(INVENTORY_PREFERENCES) ?? '{}');
     return {
+      profile: (saved?.profile === 'quiet' || saved?.profile === 'active' ? saved.profile : 'balanced') as RefreshProfile,
       layout: saved?.layout === 'cards' ? 'cards' as const : 'list' as const,
       sort: saved?.sort === 'address' || saved?.sort === 'username' ? saved.sort as string : 'name',
       search: typeof saved?.search === 'string' ? saved.search.slice(0, 256) : '',
       attentionOnly: saved?.attentionOnly === true,
     };
   } catch {
-    return { layout: 'list' as const, sort: 'name', search: '', attentionOnly: false };
+    return { profile: 'balanced' as const, layout: 'list' as const, sort: 'name', search: '', attentionOnly: false };
   }
 }
 
@@ -370,6 +374,7 @@ export class Hosts implements OnInit {
     }
   }
   private systemTimer?: ReturnType<typeof setInterval>;
+  readonly profile = signal<RefreshProfile>(this.preferences.profile);
   readonly sort = signal(this.preferences.sort);
   readonly layout = signal<'cards' | 'list'>(this.preferences.layout);
   readonly inventoryPage = signal(0);
@@ -531,7 +536,7 @@ export class Hosts implements OnInit {
   constructor() {
     effect(() => {
       const saved = {
-        sort: this.sort(), layout: this.layout(), search: this.search().slice(0, 256),
+        profile: this.profile(), sort: this.sort(), layout: this.layout(), search: this.search().slice(0, 256),
         attentionOnly: this.attentionOnly(),
       };
       try { localStorage.setItem(INVENTORY_PREFERENCES, JSON.stringify(saved)); }
@@ -690,7 +695,7 @@ export class Hosts implements OnInit {
         const info = this.systemInfo()[host.id];
         const retry = this.retries.get(host.id);
         if (retry && retry.settings === connectionKey(host) && Date.now() < retry.next) return false;
-        return !info?.pending && (!info?.name || !!info.error || Date.now() - info.updatedAt >= 60000);
+        return !info?.pending && (!info?.name || !!info.error || Date.now() - info.updatedAt >= refreshSeconds[this.profile()] * 1000);
       }));
     }, 15000);
     const params = this.route.snapshot.queryParamMap;

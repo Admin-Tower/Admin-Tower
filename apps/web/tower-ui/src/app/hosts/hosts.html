@@ -188,7 +188,11 @@
       @if (overlap(); as shared) {
         <p role="status" class="text-sm text-[var(--tower-muted)]">Showing hosts in both <strong>{{ group()?.name }}</strong> and <strong>{{ shared.name }}</strong>.<button matButton (click)="overlapId.set('')">Clear overlap</button></p>
       }
-      <div class="inventory-summary"><span>{{ filtered().length }} of {{ hosts().length }} hosts</span><label>Sort by <select [value]="sort()" (change)="sort.set($any($event.target).value)"><option value="name">Name</option><option value="address">Address</option><option value="username">SSH user</option></select></label>@if (search()) { <button matButton (click)="search.set('')">Clear search</button> }</div>
+      <div class="inventory-summary"><span>{{ filtered().length }} of {{ hosts().length }} hosts</span><label>Refresh facts <select [value]="profile()" (change)="profile.set($any($event.target).value)">
+          <option value="quiet">Quiet · 5 min</option>
+          <option value="balanced">Balanced · 1 min</option>
+          <option value="active">Active · 30 sec</option>
+        </select></label><label>Sort by <select [value]="sort()" (change)="sort.set($any($event.target).value)"><option value="name">Name</option><option value="address">Address</option><option value="username">SSH user</option></select></label>@if (search()) { <button matButton (click)="search.set('')">Clear search</button> }</div>
       <details class="my-3">
         <summary>Export filtered health report</summary>
         <p>Exports {{ filtered().length }} matching hosts with their latest system and health observations.</p>

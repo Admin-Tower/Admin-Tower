@@ -103,3 +103,22 @@ Reproduce with a verified local Ubuntu cloud image on a KVM controller.
 ```sh
 NX_DAEMON=false bash apps/desktop/tower-desktop/tests/with-ubuntu-vm.sh VERIFIED_CLOUD_IMAGE -- pnpm nx run tower-desktop:profile-inventory --output-style=static
 ```
+
+## Inventory refresh profiles (#146)
+
+Choose **Refresh facts** in Hosts. The controller remembers this preference
+locally. Each visible inventory starts with one observation per host. For a
+healthy host the following rates exclude that initial load.
+
+| Profile | Minimum age for refresh | Scheduled observations per host in five minutes |
+|---|---:|---:|
+| Quiet | 5 minutes | 1 |
+| Balanced (default) | 1 minute | 5 |
+| Active | 30 seconds | 10 |
+
+The scheduler checks every 15 seconds, skips pending requests and pauses while
+hidden or offline. Slow responses and queueing can reduce these rates. A fact
+older than two minutes still shows as stale in Quiet mode. Failed probes use
+a separate retry schedule of 15, 30, 60, 120, 240 and then 300 seconds.
+Manual refresh and reconnect can request observations sooner. These settings
+control system facts only and do not schedule Ansible Ping or maintenance.

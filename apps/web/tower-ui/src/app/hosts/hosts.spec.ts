@@ -521,6 +521,24 @@ describe('Hosts', () => {
     expect(component.systemInfo()[saved.id].error).toBe('');
   });
 
+  it.each([['quiet', 1], ['balanced', 5], ['active', 10]] as const)(
+    'limits successful %s observations over five minutes', async (profile, calls) => {
+      vi.useFakeTimers();
+      try {
+        fixture.destroy();
+        service.system.mockClear().mockImplementation(async () => ({ ...overview, collectedAt: Date.now() / 1000 }));
+        fixture = TestBed.createComponent(Hosts);
+        component = fixture.componentInstance;
+        component.profile.set(profile);
+        fixture.detectChanges();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(service.system).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(300000);
+        expect(service.system).toHaveBeenCalledTimes(1 + calls);
+      } finally { fixture.destroy(); vi.useRealTimers(); }
+    },
+  );
+
   it('backs off repeated failures, permits manual refresh and resets after recovery', async () => {
     vi.useFakeTimers();
     try {
