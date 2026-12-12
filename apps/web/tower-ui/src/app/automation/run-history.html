@@ -18,6 +18,14 @@
   @else if (error()) { <p role="alert">History unavailable. Refresh to retry.</p> }
   @else {
     <p role="status">{{ matches().length }} matching host records</p>
+    @if (matches().length) {
+      <p class="text-sm break-words">Local snapshot from {{ observedAt() }}. Refresh before exporting to include recent changes.</p>
+      <div class="my-2 flex flex-wrap gap-3">
+        <button class="underline" (click)="exportTrends('csv')">Download filtered trends CSV</button>
+        <button class="underline" (click)="exportTrends('json')">Download filtered trends JSON</button>
+      </div>
+      @if (exportFailed()) { <p role="alert">Could not download trends.</p> }
+    }
     @for (row of matches().slice(0, limit()); track row.host + '/' + row.id + '/' + row.action) {
       <a class="block break-all py-2 underline" [routerLink]="['/hosts', row.host]" [queryParams]="{run: row.id}">
         {{ row.day || 'Undated' }} · {{ row.name }} · {{ row.action }} · {{ row.outcome }} · {{ row.id }}

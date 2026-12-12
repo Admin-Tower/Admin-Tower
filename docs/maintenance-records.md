@@ -75,3 +75,21 @@ recent transitions and application check outcomes. Older entries may have
 no transition or check data. The report excludes host settings, machine IDs,
 credentials, raw output, command lines and messages. The run ID and timestamps
 can still correlate activity, so share reports only with intended recipients.
+
+## Run history and trend exports
+
+Open **Automation → Run history**. Filter by current or recorded host name,
+host ID, run ID, action, UTC day and outcome. Select a result to open its
+host timeline. Each matching host in a rollout contributes one record.
+Both downloads cover all filtered results, including those beyond Show more.
+
+CSV and JSON count records per UTC day and recorded outcome. The date uses
+approval time first, then the saved plan or archive time, then the last
+transition. Missing dates use the undated bucket. Unrecognized states count
+as unknown. JSON schema 1 stores day, outcome and count in buckets. CSV
+uses dayUtc, outcome and count. Both include observedAtUtc, the local history
+read time. Neither export includes names, identifiers or raw logs.
+
+History reflects retained records for current inventory hosts. A missing day
+does not establish that no work occurred. The snapshot can become stale while
+open. Refresh history before exporting. Failed refreshes disable export.

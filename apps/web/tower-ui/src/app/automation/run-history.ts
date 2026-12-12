@@ -1,3 +1,5 @@
+import { downloadBlob, downloadJson } from '../download-json';
+import { trends, trendsCsv } from './maintenance-trends';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { invoke } from '@tauri-apps/api/core';
@@ -34,6 +36,22 @@ export function filterRuns(rows: HistoryRow[], query: string, action: string, ou
 })
 export class RunHistory {
   private readonly inventory = inject(HostsService);
+  readonly observedAt = signal('');
+  readonly exportFailed = signal(false);
+
+  exportTrends(format: 'csv' | 'json') {
+    const observedAtUtc = this.observedAt();
+    if (!observedAtUtc || this.loading() || this.error() || !this.matches().length) return;
+    this.exportFailed.set(false);
+    try {
+      if (format === 'json') {
+        downloadJson('maintenance-trends.json', { schemaVersion: 1, observedAtUtc, buckets: trends(this.matches()) });
+      } else {
+        downloadBlob('maintenance-trends.csv', new Blob([trendsCsv(this.matches(), observedAtUtc)], { type: 'text/csv;charset=utf-8' }));
+      }
+    } catch { this.exportFailed.set(true); }
+  }
+
   readonly rows = signal<HistoryRow[]>([]);
   readonly loading = signal(false);
   readonly error = signal(false);
@@ -63,6 +81,7 @@ export class RunHistory {
         invoke<Record<string, MaintenanceEntry[]>>('search_maintenance_history'),
         this.inventory.list(),
       ]);
+      this.observedAt.set(new Date().toISOString());
       this.rows.set(historyRows(history, new Map(hosts.map(host => [host.id, host.settings.name]))));
     } catch { this.error.set(true); }
     finally { this.loading.set(false); }
