@@ -228,9 +228,6 @@ fn agent_identities(environment: &Environment) -> Result<Vec<AgentIdentity>> {
             }
         }
     };
-    if !status.success() {
-        return Err("SSH agent is unavailable or has no loaded identities.".into());
-    }
     use std::io::{Seek, SeekFrom};
     output
         .seek(SeekFrom::Start(0))
@@ -242,6 +239,12 @@ fn agent_identities(environment: &Environment) -> Result<Vec<AgentIdentity>> {
         .map_err(|_| "Cannot read public identities.")?;
     if text.len() > 1024 * 1024 {
         return Err("SSH agent identity response is too large.".into());
+    }
+    if status.code() == Some(1) && text.trim() == "The agent has no identities." {
+        return Err("SSH agent is available but empty. Load the selected identity in this desktop session, then recheck.".into());
+    }
+    if !status.success() {
+        return Err("SSH agent is unavailable. Check the desktop session and agent socket, then recheck.".into());
     }
     parse_agent_keys(&text)
 }

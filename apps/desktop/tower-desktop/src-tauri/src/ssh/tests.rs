@@ -1408,3 +1408,28 @@ fn trust_review_is_port_scoped_and_excludes_key_comments() {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
     assert!(trust::review(&env, &host).is_err());
 }
+
+#[test]
+fn empty_agent_is_distinct_from_an_unavailable_socket() {
+    let (root, mut env, _) = fixture();
+    assert!(identities(&env)
+        .agent_error
+        .unwrap()
+        .contains("No SSH agent"));
+    let socket = root.path().join("empty.sock");
+    let mut agent = ChildGuard(
+        Command::new("/usr/bin/ssh-agent")
+            .args(["-D", "-a"])
+            .arg(&socket)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for(&socket, &mut agent);
+    env.agent_socket = Some(socket);
+    assert!(identities(&env)
+        .agent_error
+        .unwrap()
+        .contains("available but empty"));
+}

@@ -827,6 +827,14 @@ export class Hosts implements OnInit {
     }, { injector: this.injector });
   }
 
+  async recheckIdentities() {
+    await this.perform(async () => {
+      const result = await this.service.identities();
+      this.identities.set(result);
+      this.status.set(result.agentError || 'SSH agent rechecked. Loaded identities: ' + result.agentIdentities.length);
+    });
+  }
+
   identityUnavailable(): boolean {
     const { kind, identity } = this.form.getRawValue();
     return !!identity && (kind === 'agent'

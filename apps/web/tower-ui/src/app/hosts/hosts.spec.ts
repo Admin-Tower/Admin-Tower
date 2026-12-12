@@ -690,6 +690,20 @@ describe('Hosts', () => {
     expect(service.save).not.toHaveBeenCalled();
   });
 
+  it('rechecks the agent without changing the saved identity or refreshing hosts', async () => {
+    component.edit({ ...saved, settings: { ...saved.settings, authentication: { kind: 'agent', fingerprint: 'selected' } } });
+    service.identities.mockResolvedValue({ agentIdentities: [{ fingerprint: 'other' }], keyFiles: [], agentError: null });
+    await component.recheckIdentities();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('selected identity is not loaded');
+    expect(component.form.controls.identity.value).toBe('selected');
+    service.identities.mockResolvedValue({ agentIdentities: [{ fingerprint: 'selected' }], keyFiles: [], agentError: null });
+    await component.recheckIdentities();
+    expect(component.identityUnavailable()).toBe(false);
+    expect(service.list).toHaveBeenCalledTimes(1);
+    expect(service.save).not.toHaveBeenCalled();
+  });
+
   it('saves metadata and the selected key reference only', async () => {
     component.edit();
     component.form.setValue({ name: 'Production', address: 'server.example.com', username: 'admin', port: 22, kind: 'keyFile', identity: 'id_ed25519' });

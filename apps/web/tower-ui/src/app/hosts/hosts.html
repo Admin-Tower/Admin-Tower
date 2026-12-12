@@ -132,6 +132,10 @@
           @if (form.controls.kind.value === 'agent') {
             <p class="hint">Only the selected agent identity will be offered to this host.</p>
             @if (identities().agentError) { <p class="hint">{{ identities().agentError }}</p> }
+            @else if (identityUnavailable()) {
+              <p class="hint">The selected identity is not loaded. Load it in this session and recheck the agent.</p>
+            }
+            <button type="button" matButton (click)="recheckIdentities()" [disabled]="busy()">Recheck SSH agent</button>
           } @else {
             <p class="hint">Only safe file candidates are listed; OpenSSH checks their key format. Passphrases are entered in the terminal.</p>
             @if (identities().keyError) { <p class="hint">{{ identities().keyError }}</p> }
