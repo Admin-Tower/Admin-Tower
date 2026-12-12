@@ -103,6 +103,10 @@ fn import_legacy(path: &Path, id: &str) -> Result<()> {
 }
 
 fn save(path: &Path, run: &Run, replace: bool) -> Result<()> {
+    write_journal(path, run, replace).map_err(crate::run_records::persistence_error)
+}
+
+fn write_journal(path: &Path, run: &Run, replace: bool) -> Result<()> {
     let parent = path
         .parent()
         .ok_or("Missing release upgrade journal directory.")?;

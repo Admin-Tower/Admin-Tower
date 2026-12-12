@@ -6,6 +6,10 @@ use std::{
     path::Path,
 };
 
+pub(crate) fn persistence_error(error: String) -> String {
+    format!("Could not save the maintenance journal ({error}). Check free disk space and private profile permissions. Preserve the journal, restart Admin-Tower and verify the host before retrying.")
+}
+
 pub(crate) fn import_once(directory: &Path, action: &str, id: &str, bytes: &[u8]) -> Result<()> {
     inventory::validate_id(id)?;
     let parent = directory.join("maintenance-runs").join("imported-v1");

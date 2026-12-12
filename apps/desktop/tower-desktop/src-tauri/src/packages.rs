@@ -157,6 +157,10 @@ pub struct Packages {
 }
 
 fn save(directory: &Path, run: &Run) -> Result<()> {
+    write_journal(directory, run).map_err(crate::run_records::persistence_error)
+}
+
+fn write_journal(directory: &Path, run: &Run) -> Result<()> {
     // Remote logs stay on the host; do not let output exhaust the durable state journal.
     let mut durable = run.clone();
     for result in &mut durable.results {
@@ -370,7 +374,7 @@ impl Packages {
         if session.closing {
             return Err("Application is closing.".into());
         }
-        let run = session.run.as_mut().ok_or("Preview packages first.")?;
+        let mut run = session.run.clone().ok_or("Preview packages first.")?;
         let paused = run.phase == "paused";
         let continuing = run.phase == "canary-review" || paused;
         if run.id != id
@@ -462,8 +466,9 @@ impl Packages {
         run.active = true;
         run.stop_requested = false;
         run.pause_requested = false;
-        save(&store.directory, run)?;
+        save(&store.directory, &run)?;
         let accepted = run.clone();
+        session.run = Some(run);
         let mode = if !continuing && accepted.canary_host_id.is_some() {
             "canary"
         } else {
@@ -478,13 +483,14 @@ impl Packages {
             .lock()
             .map_err(|_| "Package updates unavailable.")?;
         initialize(&mut session, &store.directory)?;
-        let run = session.run.as_mut().ok_or("No package run exists.")?;
+        let mut run = session.run.clone().ok_or("No package run exists.")?;
         if run.id != id || run.active {
             return Err("Run changed or is already being monitored.".into());
         }
         run.active = true;
-        save(&store.directory, run)?;
+        save(&store.directory, &run)?;
         let accepted = run.clone();
+        session.run = Some(run);
         session.recovery_pending = false;
         self.spawn(&mut session, store.directory.clone(), env.clone(), "status")?;
         Ok(accepted)
@@ -1145,7 +1151,16 @@ mod tests {
         fs::remove_file(&records).unwrap();
         for _ in 0..2 {
             let mut session = Session::default();
-            initialize(&mut session, root).unwrap();
+            // Parallel tests can briefly inherit the previous lock across fork/exec.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while let Err(error) = initialize(&mut session, root) {
+                assert!(
+                    error.contains("another Admin-Tower instance")
+                        && std::time::Instant::now() < deadline,
+                    "{error}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
             let recovered = session.run.unwrap();
             assert_eq!(recovered.record_version, 1);
             assert_eq!(recovered.results[0].state, "unknown");
@@ -1424,6 +1439,26 @@ mod tests {
             .contains("preserved"));
         assert_eq!(fs::read_to_string(file).unwrap(), "broken");
     }
+    #[test]
+    fn journal_write_failure_stops_before_remote_contact() {
+        let directory = test_directory();
+        fs::create_dir(directory.path().join(JOURNAL)).unwrap();
+        let shared = Arc::new(Mutex::new(Session {
+            run: Some(fixture()),
+            ..Default::default()
+        }));
+        let env = Environment {
+            home: directory.path().to_owned(),
+            agent_socket: None,
+        };
+        let error = execute(&shared, directory.path(), &env, "apply", |_, _, _, _, _| {
+            panic!("must not dispatch without a durable journal")
+        }).unwrap_err();
+        assert!(error.contains("disk space"));
+        assert!(error.contains("permissions"));
+        assert!(error.contains("verify the host"));
+    }
+
     #[test]
     fn dispatch_is_journaled_before_contact_and_failure_stops_remaining_hosts() {
         let directory = test_directory();
