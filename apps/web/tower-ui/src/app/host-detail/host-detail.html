@@ -257,8 +257,26 @@
       @if (item.id === 'system' || item.id === 'cpu') {
         <details class="section-details"><summary>{{ labels[item.id] }} details</summary><tower-inspection-table [section]="item" [title]="labels[item.id]" /></details>
       } @else {
-        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChangeServices() || !terminal" (selected)="selectRow(item.id, $event)" (openNotes)="openRunbook($event)" (failureEvidence)="loadEvidence('failure', $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
+        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChangeServices() || !terminal" (selected)="selectRow(item.id, $event)" [trackedMounts]="trackedMounts()" (trackMount)="toggleCapacity($event)" (openNotes)="openRunbook($event)" (failureEvidence)="loadEvidence('failure', $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
         @if (item.id === 'storage') {
+          @if (capacityError()) { <p role="status">{{ capacityError() }}</p> }
+          @for (mount of trackedMounts(); track mount) {
+            @let trend = capacity()[mount];
+            <details class="notice">
+              <summary>{{ mount }} · {{ trend.device }} · {{ trend.samples.length }} capacity samples · {{ trend.status }}</summary>
+              <p>Last 48 observations in this profile. Clear history stops tracking this mount.</p>
+              <button matButton (click)="toggleCapacity(mount)">Clear history for {{ mount }}</button>
+              <table class="w-full text-left">
+                <thead><tr><th>Observed</th><th>Used</th><th>Available</th><th>Capacity</th></tr></thead>
+                <tbody>
+                  @for (point of trend.samples; track point.at) {
+                    <tr><td>{{ point.at * 1000 | date:'medium' }}</td><td>{{ point.used }} / {{ point.total }}</td>
+                      <td>{{ point.available }}</td><td><meter min="0" max="100" [value]="point.percent" [attr.aria-label]="mount + ' used'"></meter> {{ point.percent }}%</td></tr>
+                  }
+                </tbody>
+              </table>
+            </details>
+          }
           @if (diskUsage(); as usage) {
             <section class="notice" aria-label="Disk usage details">
               <h3>Disk usage on {{ usage.mount }}</h3>

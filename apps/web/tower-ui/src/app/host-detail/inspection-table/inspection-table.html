@@ -37,7 +37,9 @@
                   <button matButton (click)="diagnostic.emit(row[0])" [attr.aria-label]="'Recent journal for ' + row[0]">Recent journal</button>
                 }
                 @if (section().id === 'storage') {
-                  <button matButton (click)="diagnostic.emit(row[5])" [attr.aria-label]="'Disk usage for ' + row[5]">Disk usage</button>
+                  <button matButton (click)="trackMount.emit(row[6])" [attr.aria-pressed]="trackedMounts().includes(row[6])"
+                    [attr.aria-label]="'Track capacity for ' + row[6]">{{ trackedMounts().includes(row[6]) ? 'Clear history' : 'Track capacity' }}</button>
+                  <button matButton (click)="diagnostic.emit(row[6])" [attr.aria-label]="'Disk usage for ' + row[6]">Disk usage</button>
                 }
                 @if (actionLabel()) {
                   @if (quickServices()) { @for (action of serviceActions(row); track action.verb) { <button matButton [disabled]="actionsDisabled()" (click)="serviceAction.emit({kind: 'service', unit: row[0], verb: action.verb})" [attr.aria-label]="action.label + ' ' + row[0]">{{ action.label }}</button> } }

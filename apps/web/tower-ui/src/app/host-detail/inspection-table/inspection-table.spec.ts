@@ -10,6 +10,19 @@ describe('InspectionTable', () => {
     fixture.componentRef.setInput('section', section); fixture.componentRef.setInput('title', 'Processes');
     await fixture.whenStable(); return fixture;
   }
+  it('sends the entire mount path to both storage actions', async () => {
+    const fixture = await setup();
+    fixture.componentRef.setInput('section', { ...section, id: 'storage', output: '/dev/sda1 ext4 100G 28G 72G 28% /media/my disk' });
+    const usage = vi.fn(), track = vi.fn();
+    fixture.componentInstance.diagnostic.subscribe(usage);
+    fixture.componentInstance.trackMount.subscribe(track);
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('[aria-label="Disk usage for /media/my disk"]').click();
+    fixture.nativeElement.querySelector('[aria-label="Track capacity for /media/my disk"]').click();
+    expect(usage).toHaveBeenCalledWith('/media/my disk');
+    expect(track).toHaveBeenCalledWith('/media/my disk');
+  });
+
   it('sorts numerically with accessible headers and paginates before rendering', async () => {
     const fixture = await setup(), table = fixture.componentInstance;
     expect(table.visible()).toHaveLength(25); expect(table.visible()[0][0]).toBe('62');

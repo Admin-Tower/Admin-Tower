@@ -1,3 +1,4 @@
+import { savedCapacity, Trends, updateCapacity } from './capacity-history';
 import { failedUnits, observationKey, recordFailures } from './service-history';
 import { downloadJson } from '../download-json';
 import { MAINTENANCE_ACTIONS, MaintenanceEntry, recoveryEvidence } from '../automation/maintenance-entry';
@@ -101,6 +102,45 @@ export class HostDetail {
   readonly maintenanceLoading = signal(false);
   readonly journal = signal<{ unit: string; loading: boolean; data?: HostSection; error?: string } | null>(null);
   readonly journalFilter = signal({ unit: '', minutes: 60, priority: null as number | null, text: '' });
+  readonly capacity = signal<Trends>({});
+  readonly trackedMounts = computed(() => Object.keys(this.capacity()));
+  readonly capacityError = signal('');
+  private capacityRevision = 0;
+  private capacityKey = '';
+  private capacitySnapshot?: HostOverview;
+  async observeCapacity(snapshot: HostOverview) {
+    const host = snapshot.target ?? this.host();
+    if (!host || host.id !== this.host()?.id) return;
+    const revision = ++this.capacityRevision;
+    this.capacityKey = '';
+    this.capacitySnapshot = snapshot;
+    try {
+      const key = 'admin-tower.capacity.v1.' + await observationKey(host);
+      if (this.destroyRef.destroyed || revision !== this.capacityRevision) return;
+      const previous = savedCapacity(key);
+      this.capacityKey = key;
+      this.storeCapacity(updateCapacity(previous, snapshot));
+    } catch { this.capacityError.set('Capacity history is unavailable.'); }
+  }
+  toggleCapacity(mount: string) {
+    if (!this.capacityKey || !this.capacitySnapshot || !mount.startsWith('/')) {
+      this.capacityError.set('Wait for a complete storage snapshot before tracking this mount.');
+      return;
+    }
+    if (!this.capacity()[mount] && this.trackedMounts().length >= 16) {
+      this.capacityError.set('Track up to 16 mounts at a time.');
+      return;
+    }
+    this.storeCapacity(updateCapacity(this.capacity(), this.capacitySnapshot, mount));
+  }
+  private storeCapacity(trends: Trends) {
+    this.capacity.set(trends);
+    try {
+      if (Object.keys(trends).length) localStorage.setItem(this.capacityKey, JSON.stringify(trends));
+      else localStorage.removeItem(this.capacityKey);
+      this.capacityError.set('');
+    } catch { this.capacityError.set('Could not persist capacity history locally.'); }
+  }
   readonly diskUsage = signal<{ mount: string; requestId?: string; result?: DiskUsage; error?: string } | null>(null);
   readonly maintenanceActions = MAINTENANCE_ACTIONS;
   readonly timelineOpen = signal(false);
@@ -225,6 +265,11 @@ export class HostDetail {
       this.journal.set(null); this.evidence.set(null);
       this.cancelDiskUsage();
       this.diskUsage.set(null);
+      ++this.capacityRevision;
+      this.capacityKey = '';
+      this.capacitySnapshot = undefined;
+      this.capacity.set({});
+      this.capacityError.set('');
       this.accountActions.set(false); this.serviceActions.set(false);
       this.username = this.group = this.member = this.membershipGroup = this.unit = '';
       if (this.service.desktop) void this.load(params.get('id') ?? '', generation);
@@ -439,6 +484,7 @@ export class HostDetail {
       const sections = [...(this.overview()?.sections ?? []).filter(section => !updated.has(section.id)), ...job.overview.sections];
       const previous = this.overview();
       const partial = previous?.sections.some(section => !updated.has(section.id));
+      if (updated.has('storage')) void this.observeCapacity(job.overview);
       if (updated.has('failedServices')) void this.compareServices(job.overview);
       this.applySnapshot({ ...job.overview, sections,
         ...(partial ? { collectedAt: previous!.collectedAt, elevated: previous!.elevated } : {}),
@@ -446,7 +492,10 @@ export class HostDetail {
     }
   }
   private applySnapshot(snapshot: HostOverview, compare = true) {
-    if (compare) void this.compareServices(snapshot);
+    if (compare) {
+      void this.compareServices(snapshot);
+      void this.observeCapacity(snapshot);
+    }
     const saved = this.overview();
     if (!snapshot.capabilities && saved?.capabilities) snapshot = { ...snapshot, capabilities: saved.capabilities };
     const previous = new Map(this.overview()?.sections.map(section => [section.id, section]));
