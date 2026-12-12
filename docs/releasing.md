@@ -105,7 +105,10 @@ container. Run `tests/smoke-desktop-package-upgrade.sh` from the desktop
 project as root inside the container with the previous and candidate
 package paths. It verifies the installed candidate executable and checks
 that the host, group, and unresolved journal identities and stored bytes
-match across package replacement.
+match across package replacement. The same rehearsal then reinstalls the previous
+package, preserves the candidate profile, restores the pre-upgrade backup,
+and verifies that the previous app can open the restored profile and journal.
+Run the rehearsal only in a disposable Ubuntu desktop environment.
 
 ## Disposable-VM pilot checklist
 
