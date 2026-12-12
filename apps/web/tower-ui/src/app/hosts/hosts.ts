@@ -29,10 +29,19 @@ type RefreshProfile = keyof typeof refreshSeconds;
 
 const INVENTORY_PREFERENCES = 'admin-tower.inventory-view.v1';
 
+const defaultColumns = ['Groups', 'OS', 'Hostname', 'Health'];
+const availableColumns = [...defaultColumns, 'Kernel', 'Uptime', 'Tags'];
+
+function inventoryColumns(saved: unknown) {
+  return Array.isArray(saved) && saved.every(column => availableColumns.includes(column))
+    ? availableColumns.filter(column => saved.includes(column)) : defaultColumns;
+}
+
 function inventoryPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem(INVENTORY_PREFERENCES) ?? '{}');
     return {
+      columns: inventoryColumns(saved?.columns),
       profile: (saved?.profile === 'quiet' || saved?.profile === 'active' ? saved.profile : 'balanced') as RefreshProfile,
       layout: saved?.layout === 'cards' ? 'cards' as const : 'list' as const,
       sort: saved?.sort === 'address' || saved?.sort === 'username' ? saved.sort as string : 'name',
@@ -40,7 +49,7 @@ function inventoryPreferences() {
       attentionOnly: saved?.attentionOnly === true,
     };
   } catch {
-    return { profile: 'balanced' as const, layout: 'list' as const, sort: 'name', search: '', attentionOnly: false };
+    return { columns: defaultColumns, profile: 'balanced' as const, layout: 'list' as const, sort: 'name', search: '', attentionOnly: false };
   }
 }
 
@@ -401,6 +410,21 @@ export class Hosts implements OnInit {
   private systemTimer?: ReturnType<typeof setInterval>;
   readonly profile = signal<RefreshProfile>(this.preferences.profile);
   readonly sort = signal(this.preferences.sort);
+  readonly availableColumns = availableColumns;
+  readonly columns = signal(this.preferences.columns);
+
+  toggleColumn(column: string) {
+    this.columns.update(current => current.includes(column)
+      ? current.filter(item => item !== column) : [...current, column]);
+  }
+
+  resetColumns() { this.columns.set(defaultColumns); }
+
+  uptime(seconds?: number | null) {
+    if (seconds == null) return 'Unknown';
+    return Math.floor(seconds / 86400) + 'd ' + Math.floor(seconds / 3600 % 24) + 'h ' + Math.floor(seconds / 60 % 60) + 'm';
+  }
+
   readonly layout = signal<'cards' | 'list'>(this.preferences.layout);
   readonly inventoryPage = signal(0);
   readonly triageViews = inject(TriageViews);
@@ -535,6 +559,7 @@ export class Hosts implements OnInit {
     this.search.set(view?.search ?? '');
     this.attentionOnly.set(view?.attentionOnly ?? false);
     this.sort.set(view?.sort ?? 'name');
+    this.columns.set(inventoryColumns(view?.columns));
     this.layout.set(view?.layout ?? 'list');
     this.inventoryPage.set(0);
   }
@@ -542,7 +567,7 @@ export class Hosts implements OnInit {
     const sort = this.sort();
     const name = this.triageViewName().trim();
     const saved = this.triageViews.save({ name, tag: this.tagFilter(), ping: this.pingFilter(), search: this.search().slice(0, 256),
-      attentionOnly: this.attentionOnly(), sort: sort === 'address' || sort === 'username' ? sort : 'name', layout: this.layout() });
+      attentionOnly: this.attentionOnly(), sort: sort === 'address' || sort === 'username' ? sort : 'name', columns: this.columns(), layout: this.layout() });
     this.triageViewError.set(saved ? '' : 'Use a new name. You can save up to 20 views.');
     if (saved) {
       this.currentTriageView.set(name.slice(0, 60));
@@ -608,7 +633,7 @@ export class Hosts implements OnInit {
   constructor() {
     effect(() => {
       const saved = {
-        profile: this.profile(), sort: this.sort(), layout: this.layout(), search: this.search().slice(0, 256),
+        profile: this.profile(), sort: this.sort(), columns: this.columns(), layout: this.layout(), search: this.search().slice(0, 256),
         attentionOnly: this.attentionOnly(),
       };
       try { localStorage.setItem(INVENTORY_PREFERENCES, JSON.stringify(saved)); }

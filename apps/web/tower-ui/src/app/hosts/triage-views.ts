@@ -7,6 +7,7 @@ export interface TriageView {
   ping?: string;
   attentionOnly: boolean;
   sort: 'name' | 'address' | 'username';
+  columns?: string[];
   layout: 'cards' | 'list';
 }
 

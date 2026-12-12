@@ -68,6 +68,7 @@ describe('Hosts', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('restores view preferences and ignores unsupported saved options', async () => {
+    component.toggleColumn('Kernel');
     component.search.set('production');
     component.sort.set('address');
     component.layout.set('cards');
@@ -76,11 +77,12 @@ describe('Hosts', () => {
     fixture.destroy();
     fixture = TestBed.createComponent(Hosts);
     component = fixture.componentInstance;
+    expect(component.columns()).toContain('Kernel');
     expect([component.search(), component.sort(), component.layout(), component.attentionOnly()])
       .toEqual(['production', 'address', 'cards', true]);
     fixture.destroy();
     localStorage.setItem('admin-tower.inventory-view.v1', JSON.stringify({
-      sort: 'unsupported', layout: 'grid', search: 4, attentionOnly: 'true',
+      columns: ['invalid'], sort: 'unsupported', layout: 'grid', search: 4, attentionOnly: 'true',
     }));
     fixture = TestBed.createComponent(Hosts);
     component = fixture.componentInstance;
@@ -90,6 +92,7 @@ describe('Hosts', () => {
   });
 
   it('saves, restores and deletes a named triage view', () => {
+    component.toggleColumn('Kernel');
     component.search.set('production');
     component.attentionOnly.set(true);
     component.sort.set('address');
@@ -97,7 +100,9 @@ describe('Hosts', () => {
     component.saveTriageView();
     component.applyTriageView('');
     expect([component.search(), component.attentionOnly(), component.sort()]).toEqual(['', false, 'name']);
+    expect(component.columns()).not.toContain('Kernel');
     component.applyTriageView('Production attention');
+    expect(component.columns()).toContain('Kernel');
     expect([component.search(), component.attentionOnly(), component.sort()]).toEqual(['production', true, 'address']);
     component.deleteTriageView();
     expect(component.triageViews.views()).toEqual([]);

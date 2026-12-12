@@ -307,6 +307,9 @@ test.describe('inventory with mocked native IPC', () => {
     await expect(inventory).not.toHaveClass(/card-view/);
     await expect(production.getByText('~/.ssh/id_ed25519', { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByText("Inventory columns", { exact: true }).click();
+    for (const name of ["Kernel", "Uptime", "Tags"]) await page.getByRole("checkbox", { name, exact: true }).check();
+    await expect(production.getByText(/Uptime at last check/)).toBeVisible();
     await production.getByRole('button', { name: 'Open terminal for Production' }).scrollIntoViewIfNeeded();
     await expect(production.getByRole('button', { name: 'Open terminal for Production' })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

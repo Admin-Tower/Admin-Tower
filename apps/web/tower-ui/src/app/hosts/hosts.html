@@ -221,6 +221,15 @@
           <option value="active">Active · 30 sec</option>
         </select></label><label>Sort by <select [value]="sort()" (change)="sort.set($any($event.target).value)"><option value="name">Name</option><option value="address">Address</option><option value="username">SSH user</option></select></label>@if (search()) { <button matButton (click)="search.set('')">Clear search</button> }</div>
       <details class="my-3">
+        <summary>Inventory columns</summary>
+        <div class="flex flex-wrap items-center gap-3">
+          @for (column of availableColumns; track column) {
+            <label><input type="checkbox" [checked]="columns().includes(column)" (change)="toggleColumn(column)" /> {{ column }}</label>
+          }
+          <button type="button" matButton (click)="resetColumns()">Reset columns</button>
+        </div>
+      </details>
+      <details class="my-3">
         <summary>Export filtered health report</summary>
         <p>Exports {{ filtered().length }} matching hosts with their latest system and health observations.</p>
         <button matButton type="button" (click)="exportHealth('json')">Download health JSON</button>
@@ -353,21 +362,28 @@
                 }
                 <p class="endpoint"><ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'SSH user', value: host.settings.username}" />&#64;<ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Address', value: host.settings.address}" /></p>
               @if (!groupEditing() && selection.groupHostIds().has(host.id)) { <p class="!m-0 text-xs text-blue-700">Included via selected group</p> }
-              <div class="mt-1 flex flex-wrap gap-1" role="group" [attr.aria-label]="'Groups for ' + host.settings.name">
-                @for (membership of memberships().get(host.id) ?? []; track membership.id) {
-                  <button type="button" class="max-w-full cursor-pointer rounded-full border border-[var(--tower-border)] px-2 py-0.5 text-xs hover:bg-[var(--mat-sys-surface-container)] focus-visible:outline-2 focus-visible:outline-blue-600" [attr.aria-label]="'View group ' + membership.name" [routerLink]="'/groups'"><span class="mr-1 inline-block size-1.5 rounded-full" [style.background-color]="groupColor(membership.id)" aria-hidden="true"></span><span class="break-words">{{ membership.name }}</span></button>
-                } @empty {
-                  <span class="text-xs text-[var(--tower-muted)]">Ungrouped</span>
-                }
-              </div>
+              @if (columns().includes('Tags')) { <p class="break-all text-xs">Tags · {{ host.settings.tags?.join(', ') || 'None' }}</p> }
+              @if (columns().includes('Groups')) {
+                <div class="mt-1 flex flex-wrap gap-1" role="group" [attr.aria-label]="'Groups for ' + host.settings.name">
+                  @for (membership of memberships().get(host.id) ?? []; track membership.id) {
+                    <button type="button" class="max-w-full cursor-pointer rounded-full border border-[var(--tower-border)] px-2 py-0.5 text-xs hover:bg-[var(--mat-sys-surface-container)] focus-visible:outline-2 focus-visible:outline-blue-600" [attr.aria-label]="'View group ' + membership.name" [routerLink]="'/groups'"><span class="mr-1 inline-block size-1.5 rounded-full" [style.background-color]="groupColor(membership.id)" aria-hidden="true"></span><span class="break-words">{{ membership.name }}</span></button>
+                  } @empty {
+                    <span class="text-xs text-[var(--tower-muted)]">Ungrouped</span>
+                  }
+                </div>
+              }
               </div>
               <div class="host-summary">
+                @if (columns().includes('Kernel')) { <p class="break-all text-xs">Kernel · {{ systemInfo()[host.id]?.kernel || 'Unknown' }}</p> }
+                @if (columns().includes('Uptime')) { <p class="text-xs">Uptime at last check · {{ uptime(systemInfo()[host.id]?.uptimeSeconds) }}</p> }
               @if (host.settings.port !== 22) { <p class="host-port">Port <ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Port', value: host.settings.port}" /></p> }
               @if (systemInfo()[host.id]; as system) {
-                <p class="os-summary" [attr.aria-busy]="system.pending" [matTooltip]="system.error ? (system.name ? 'Last known OS · ' : '') + system.error : (system.pending ? 'Refreshing OS information…' : '')">
-                  <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M4 4h16v12H4z M8 20h8 M12 16v4'}" />
-                  <span class="sr-only">Operating system: </span>@if (system.name) { <ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Operating system', value: system.name}" /> } @else { {{ system.pending ? 'Detecting OS…' : 'OS not yet detected' }} }
-                </p>
+                @if (columns().includes('OS')) {
+                  <p class="os-summary" [attr.aria-busy]="system.pending" [matTooltip]="system.error ? (system.name ? 'Last known OS · ' : '') + system.error : (system.pending ? 'Refreshing OS information…' : '')">
+                    <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M4 4h16v12H4z M8 20h8 M12 16v4'}" />
+                    <span class="sr-only">Operating system: </span>@if (system.name) { <ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Operating system', value: system.name}" /> } @else { {{ system.pending ? 'Detecting OS…' : 'OS not yet detected' }} }
+                  </p>
+                }
                 <p class="my-1 text-xs text-[var(--tower-muted)]">
                   {{ observationStatus(system) }}
                   @if (system.updatedAt) {
@@ -378,37 +394,41 @@
               <button type="button" class="my-1 cursor-pointer text-xs underline disabled:cursor-default disabled:no-underline"
                 (click)="refreshHostFacts(host)" [disabled]="controllerOffline() || !!systemInfo()[host.id]?.pending"
                 [attr.aria-label]="'Refresh system information for ' + host.settings.name">Refresh system info</button>
-              <div class="my-1 flex min-w-0 flex-wrap items-center gap-1 text-xs">
-                <span class="text-[var(--tower-muted)]">Hostname:</span>
-                @if (systemInfo()[host.id]?.hostname; as hostname) {
-                  <ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Hostname', value: hostname}" />
-                } @else { <span>{{ systemInfo()[host.id]?.pending ? 'Detecting…' : 'Not reported' }}</span> }
-                <button mat-icon-button type="button" (click)="editHostname(host)" [disabled]="!!hostnameEdits()[host.id]?.pending" matTooltip="Change system hostname" [attr.aria-label]="'Change hostname for ' + host.settings.name">
-                  <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M16 3l5 5 M3 21l5-1L21 7a2 2 0 0 0-4-4L4 16z'}" />
-                </button>
-              </div>
-              @if (healthByHost().get(host.id); as status) {
-                <div class="my-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" [attr.aria-label]="'Health for ' + host.settings.name">
-                  @if (status.health; as health) {
-                    @for (disk of health.disk.low; track disk.mount) {
-                      <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" [routerLink]="['/hosts', host.id]" [queryParams]="{tab: 'storage'}">Disk space low · {{ disk.mount }} {{ disk.percent }}%</a>
-                    }
-                    @if (health.failedServices) {
-                      <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" [routerLink]="['/hosts', host.id]" [queryParams]="{tab: 'services'}">Failed services · {{ health.failedServices }}</a>
-                    }
-                    @if (health.rebootRequired) {
-                      <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" routerLink="/automation/reboot" [queryParams]="{host: host.id}">Reboot required</a>
-                    }
-                    <span class="text-[var(--tower-muted)]">{{ status.stale ? 'Stale · last checked' : 'Checked' }} {{ health.collectedAt * 1000 | date:'short' }}</span>
-                    @if (!status.stale) {
-                      @if (!health.disk.complete) { <span>Disk status unknown</span> }
-                      @if (health.failedServices === null) { <span>Service status unknown</span> }
-                      @if (health.rebootRequired === null) { <span>Reboot status unknown</span> }
-                    }
-                  }
-                  @if (status.unknown && (!status.health || status.stale)) { <span>Health unknown</span> }
-                  @if (!status.unknown && !status.attention) { <span>Healthy</span> }
+              @if (columns().includes('Hostname')) {
+                <div class="my-1 flex min-w-0 flex-wrap items-center gap-1 text-xs">
+                  <span class="text-[var(--tower-muted)]">Hostname:</span>
+                  @if (systemInfo()[host.id]?.hostname; as hostname) {
+                    <ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Hostname', value: hostname}" />
+                  } @else { <span>{{ systemInfo()[host.id]?.pending ? 'Detecting…' : 'Not reported' }}</span> }
+                  <button mat-icon-button type="button" (click)="editHostname(host)" [disabled]="!!hostnameEdits()[host.id]?.pending" matTooltip="Change system hostname" [attr.aria-label]="'Change hostname for ' + host.settings.name">
+                    <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M16 3l5 5 M3 21l5-1L21 7a2 2 0 0 0-4-4L4 16z'}" />
+                  </button>
                 </div>
+              }
+              @if (columns().includes('Health')) {
+                @if (healthByHost().get(host.id); as status) {
+                  <div class="my-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" [attr.aria-label]="'Health for ' + host.settings.name">
+                    @if (status.health; as health) {
+                      @for (disk of health.disk.low; track disk.mount) {
+                        <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" [routerLink]="['/hosts', host.id]" [queryParams]="{tab: 'storage'}">Disk space low · {{ disk.mount }} {{ disk.percent }}%</a>
+                      }
+                      @if (health.failedServices) {
+                        <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" [routerLink]="['/hosts', host.id]" [queryParams]="{tab: 'services'}">Failed services · {{ health.failedServices }}</a>
+                      }
+                      @if (health.rebootRequired) {
+                        <a class="rounded bg-amber-50 px-2 py-1 text-amber-900 underline" routerLink="/automation/reboot" [queryParams]="{host: host.id}">Reboot required</a>
+                      }
+                      <span class="text-[var(--tower-muted)]">{{ status.stale ? 'Stale · last checked' : 'Checked' }} {{ health.collectedAt * 1000 | date:'short' }}</span>
+                      @if (!status.stale) {
+                        @if (!health.disk.complete) { <span>Disk status unknown</span> }
+                        @if (health.failedServices === null) { <span>Service status unknown</span> }
+                        @if (health.rebootRequired === null) { <span>Reboot status unknown</span> }
+                      }
+                    }
+                    @if (status.unknown && (!status.health || status.stale)) { <span>Health unknown</span> }
+                    @if (!status.unknown && !status.attention) { <span>Healthy</span> }
+                  </div>
+                }
               }
               <div class="my-1 min-w-0 text-xs" [attr.aria-label]="'Reachable ports for ' + host.settings.name">
                 <div class="flex min-w-0 items-center gap-1">
