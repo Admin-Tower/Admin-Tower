@@ -72,8 +72,19 @@ jobs:
           COMMIT: ${{ steps.candidate.outputs.commit }}
         run: |
           set -euo pipefail
-          printf 'Candidate commit: `%s`\n\nValidation: %s/%s/actions/runs/%s\n' \
-            "$COMMIT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RUN_ID" > release-notes.md
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/contents/docs/release-notes-${TAG#v}.md?ref=$COMMIT" \
+            --jq .content | base64 --decode > template.md
+          test -s template.md
+          {
+            printf 'Source [%s](%s/commit/%s)\n\n' "$COMMIT" "$base" "$COMMIT"
+            printf '[Native builds, installer lifecycle and provenance](%s/actions/runs/%s) · ' "$base" "$RUN_ID"
+            printf '[Support matrix](%s/blob/%s/docs/release-support.md)\n\n' "$base" "$COMMIT"
+            printf '### SHA-256\n\n```text\n'
+            cat release/SHA256SUMS
+            printf '```\n\n'
+            sed "s/REVIEWED_MAIN_SHA/$COMMIT/g" template.md
+          } > release-notes.md
           gh release create "$TAG" release/*.deb release/SHA256SUMS release/SOURCE_COMMIT \
             --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --draft \
             --title "$TAG" --notes-file release-notes.md
