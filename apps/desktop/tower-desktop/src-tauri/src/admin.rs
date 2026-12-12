@@ -574,7 +574,7 @@ fn certificate_target(host: &Host, expected: Option<&str>) -> Result<()> {
 
 fn read_evidence(root: &Path, variables: serde_json::Value, kind: &str, unit: Option<&str>) -> Result<serde_json::Value> {
     match (kind, unit) {
-        ("sudo" | "clock" | "repositories" | "storage" | "kernel-preview" | "disk-health", None) => {}
+        ("sudo" | "workloads" | "clock" | "repositories" | "storage" | "kernel-preview" | "disk-health", None) => {}
         ("certificate", Some(_)) => {}
         ("service" | "failure", Some(unit)) => unit_name(unit)?,
         _ => return Err("Invalid host evidence request.".into()),

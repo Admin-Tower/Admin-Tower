@@ -55,3 +55,17 @@ with patch("socket.create_connection") as connect, patch("ssl.create_default_con
     context.return_value.wrap_socket.side_effect = error
     assert "Expired" in certificate("https://service.example")[0]["text"]
 
+
+def workload_probe(label, args):
+    assert "Env" not in str(args) and "logs" not in args
+    if "ps" in args:
+        return dict(available=True, text="a"*64 + "\nbbbbbbbbbbbb")
+    assert "--format" in args
+    return dict(available=True, text="a"*64 + " running 2 unhealthy\nbbbbbbbbbbbb private 3 token=hidden")
+with patch("os.access", return_value=True), patch("__main__.probe", workload_probe):
+    rows = evidence("workloads", "")
+    assert len(rows) == 4 and "restarts 2" in rows[0]["text"] and "unhealthy" in rows[0]["text"]
+    assert "hidden" not in str(rows) and "private" not in str(rows)
+with patch("os.access", return_value=False):
+    assert not workloads()[0]["available"]
+

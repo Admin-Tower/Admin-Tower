@@ -144,6 +144,7 @@
     @if (tab() === 'system' && certificateTarget(); as target) {
       <button matButton (click)="loadEvidence('certificate', target)">Verify HTTPS certificate · {{ target }}</button>
     }
+    @if (tab() === 'processes') { <button matButton (click)="loadEvidence('workloads')">Inspect container workloads</button> }
     @if (tab() === 'system') { <dl class="facts">@for (fact of facts(); track fact.label) { <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div> }</dl> }
     @if (tab() === 'system' && snapshot.capabilities?.distro === 'ubuntu') {
       <details class="notice" (toggle)="$any($event.target).open && loadKernels()">
@@ -219,7 +220,7 @@
       </details>
     }
     @if (evidence(); as current) {
-      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || ((current.kind === 'service' || current.kind === 'failure') && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage') || (current.kind === 'kernel-preview' && tab() === 'system') || (current.kind === 'certificate' && tab() === 'system') || (current.kind === 'clock' && tab() === 'system') || (current.kind === 'repositories' && tab() === 'system') || (current.kind === 'disk-health' && tab() === 'storage'))) {
+      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || ((current.kind === 'service' || current.kind === 'failure') && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage') || (current.kind === 'kernel-preview' && tab() === 'system') || (current.kind === 'workloads' && tab() === 'processes') || (current.kind === 'certificate' && tab() === 'system') || (current.kind === 'clock' && tab() === 'system') || (current.kind === 'repositories' && tab() === 'system') || (current.kind === 'disk-health' && tab() === 'storage'))) {
         <section class="notice" aria-label="Host inspection evidence">
           @if (current.unit) { <h2>{{ current.unit }}</h2> }
           @if (current.loading) { <p role="status">Reading host evidence…</p> }

@@ -155,7 +155,65 @@ def certificate(target):
         return [dict(label=label, available=False, text="Could not verify the configured HTTPS service.")]
 
 
+def workloads():
+    import re
+    rows = []
+    for runtime in ("docker", "podman"):
+        binary = "/usr/bin/" + runtime
+        if not os.access(binary, os.X_OK):
+            continue
+        command = [binary]
+        if runtime == "docker":
+            command += ["--host=unix:///var/run/docker.sock"]
+        else:
+            command += ["--remote=false"]
+        result = probe(runtime, command + ["ps", "--all", "--quiet", "--no-trunc"])
+        if not result["available"]:
+            rows.append(dict(label=runtime, available=False,
+                             text="Cannot list local containers. Check runtime availability and account access."))
+            continue
+        ids = result["text"].splitlines()
+        if not ids:
+            rows.append(dict(label=runtime, available=True, text="No containers reported."))
+            continue
+        truncated = ids[-1] == "Output truncated."
+        if truncated:
+            ids = ids[:40]
+        if not all(re.fullmatch(r"[a-f0-9]{12,64}", item) for item in ids):
+            rows.append(dict(label=runtime, available=False, text="Unexpected or truncated container list."))
+            continue
+        # Select only state fields in the runtime. Never request environment, labels or logs.
+        # Assemble Go delimiters on the host so the Ansible argument contains no Jinja expressions.
+        def field(name):
+            return "{" * 2 + name + "}" * 2
+        template = " ".join([field(".Id" if runtime == "docker" else ".ID"),
+                             field(".State.Status"), field(".RestartCount"),
+                             field("if .State.Health") + field(".State.Health.Status") +
+                             field("else") + "none" + field("end")])
+        result = probe(runtime, command + ["inspect", "--type=container", "--format", template] + ids[:40])
+        observed = set()
+        for line in result["text"].splitlines():
+            fields = line.split()
+            if len(fields) != 4:
+                continue
+            identifier, state, restarts, health = fields
+            if (identifier not in ids[:40] or identifier in observed or
+                    state not in {"created", "initialized", "running", "paused", "restarting", "removing", "exited", "dead", "stopped", "configured"} or
+                    not re.fullmatch(r"[0-9]{1,10}", restarts) or
+                    health not in {"none", "starting", "healthy", "unhealthy"}):
+                continue
+            observed.add(identifier)
+            rows.append(dict(label=f"{runtime} · {identifier[:12]}", available=True,
+                             text=f"{state} · restarts {restarts} · health {health}"))
+        if truncated or len(observed) != len(ids):
+            rows.append(dict(label=runtime + " · partial results", available=False,
+                             text=f"{len(observed)} containers reported. Check runtime support or access. Limit 40."))
+    return rows or [dict(label="Workloads", available=False, text="Docker and Podman clients unavailable.")]
+
+
 def evidence(kind, unit):
+    if kind == 'workloads':
+        return workloads()
     if kind == 'certificate':
         return certificate(unit)
     if kind == 'clock':
