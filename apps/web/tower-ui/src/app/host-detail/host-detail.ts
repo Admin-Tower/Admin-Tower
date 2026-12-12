@@ -64,6 +64,7 @@ export class HostDetail {
   readonly journalFilter = signal({ unit: '', minutes: 60, priority: null as number | null, text: '' });
   readonly diskUsage = signal<{ mount: string; requestId?: string; result?: DiskUsage; error?: string } | null>(null);
   readonly maintenanceActions = MAINTENANCE_ACTIONS;
+  readonly timelineOpen = signal(false);
   readonly maintenanceRun = signal<string | null>(null);
   readonly displayedMaintenance = computed(() => {
     const run = this.maintenanceRun();
@@ -170,11 +171,13 @@ export class HostDetail {
     effect(() => { const tab = this.tab(); this.visited.update(tabs => tabs.has(tab) ? tabs : new Set([...tabs, tab])); });
     this.route.queryParamMap?.pipe(takeUntilDestroyed()).subscribe(params => {
       this.maintenanceRun.set(params.get('run'));
+      if (this.maintenanceRun()) this.timelineOpen.set(true);
       const tab = params.get('tab');
       this.tab.set(this.tabs.some(t => t.id === tab) ? tab! : 'system');
     });
     this.route.paramMap.pipe(takeUntilDestroyed()).subscribe(params => {
       const generation = ++this.generation;
+      this.timelineOpen.set(!!this.maintenanceRun());
       clearTimeout(this.timer); clearTimeout(this.refreshTimer); ++this.refreshRevision; this.refreshing.set(false);
       this.visited.set(new Set([this.tab()]));
       this.host.set(null); this.overview.set(null); this.review.set(null); this.operation.set(null); this.error.set(''); this.connectionStatus.set(''); this.kernels.set(null); this.kernelError.set('');

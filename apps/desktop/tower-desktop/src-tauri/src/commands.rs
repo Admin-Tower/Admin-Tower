@@ -145,6 +145,12 @@ fn maintenance_index(
                 entries.push(Entry {
                     id: run.id.clone(),
                     action: "packages",
+                    archived: false,
+                    snapshot: Some(maintenance_history::Snapshot::new(
+                        &result.host,
+                        run.approved_at,
+                        run.kernel,
+                    )),
                     state: result.state,
                     archived_at: result.plan.map(|plan| plan.created_at),
                 });
@@ -157,6 +163,12 @@ fn maintenance_index(
                 entries.push(Entry {
                     id: run.id.clone(),
                     action: "reboot",
+                    archived: false,
+                    snapshot: Some(maintenance_history::Snapshot::new(
+                        &result.host,
+                        run.approved_at,
+                        false,
+                    )),
                     state: result.state,
                     archived_at: result.plan.map(|plan| plan.created_at),
                 });

@@ -11,6 +11,28 @@ use std::{
 const HISTORY_LIMIT: usize = 20;
 static HISTORY_WRITE: Mutex<()> = Mutex::new(());
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Snapshot {
+    name: String,
+    address: String,
+    port: u16,
+    approved_at: Option<u64>,
+    kernel: bool,
+}
+
+impl Snapshot {
+    pub(crate) fn new(host: &inventory::Host, approved_at: Option<u64>, kernel: bool) -> Self {
+        Self {
+            name: host.settings.name.clone(),
+            address: host.settings.address.clone(),
+            port: host.settings.port,
+            approved_at,
+            kernel,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Entry {
@@ -18,6 +40,8 @@ pub(crate) struct Entry {
     pub action: &'static str,
     pub state: String,
     pub archived_at: Option<u64>,
+    pub snapshot: Option<Snapshot>,
+    pub archived: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -26,6 +50,8 @@ struct Stored {
     id: String,
     state: String,
     archived_at: u64,
+    #[serde(default)]
+    snapshot: Option<Snapshot>,
 }
 
 fn path(directory: &Path, host_id: &str, action: &str) -> Result<PathBuf> {
@@ -38,7 +64,7 @@ fn path(directory: &Path, host_id: &str, action: &str) -> Result<PathBuf> {
 fn load(path: &Path) -> Result<Vec<Stored>> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        _ => serde_json::from_reader(inventory::protected_file(path, true)?.take(16 * 1024))
+        _ => serde_json::from_reader(inventory::protected_file(path, true)?.take(128 * 1024))
             .map_err(|_| "Cannot read maintenance history.".into()),
     }
 }
@@ -49,6 +75,17 @@ pub(crate) fn archive(
     action: &'static str,
     id: &str,
     state: &str,
+) -> Result<()> {
+    archive_snapshot(directory, host_id, action, id, state, None)
+}
+
+pub(crate) fn archive_snapshot(
+    directory: &Path,
+    host_id: &str,
+    action: &'static str,
+    id: &str,
+    state: &str,
+    snapshot: Option<Snapshot>,
 ) -> Result<()> {
     let _guard = HISTORY_WRITE
         .lock()
@@ -71,6 +108,7 @@ pub(crate) fn archive(
             id: id.into(),
             state: state.into(),
             archived_at,
+            snapshot,
         },
     );
     entries.truncate(HISTORY_LIMIT);
@@ -97,6 +135,8 @@ pub(crate) fn for_host(
             action,
             state: stored.state,
             archived_at: Some(stored.archived_at),
+            archived: true,
+            snapshot: stored.snapshot,
         })
         .collect())
 }
@@ -104,6 +144,31 @@ pub(crate) fn for_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archived_snapshot_remains_bound_to_the_original_run() {
+        let directory = tempfile::tempdir().unwrap();
+        let host = uuid::Uuid::new_v4().to_string();
+        let first = uuid::Uuid::new_v4().to_string();
+        let next = uuid::Uuid::new_v4().to_string();
+        let snapshot = Snapshot {
+            name: "Original".into(),
+            address: "192.0.2.1".into(),
+            port: 2222,
+            approved_at: Some(123),
+            kernel: true,
+        };
+        archive_snapshot(directory.path(), &host, "packages", &first, "successful", Some(snapshot)).unwrap();
+        archive(directory.path(), &host, "packages", &next, "failed").unwrap();
+        let entries = for_host(directory.path(), &host, "packages").unwrap();
+        let entry = entries.iter().find(|e| e.id == first).unwrap();
+        assert!(entry.archived);
+        assert_eq!(entry.state, "successful");
+        let saved = entry.snapshot.as_ref().unwrap();
+        assert_eq!(saved.name, "Original");
+        assert_eq!(saved.approved_at, Some(123));
+        assert!(saved.kernel);
+    }
 
     #[test]
     fn archive_survives_reload_and_is_bounded_per_host_and_action() {

@@ -49,7 +49,7 @@
       <nav aria-label="Host information" class="tabs">@for (item of tabs; track item.id; let index = $index) { <button matButton [attr.aria-current]="tab() === item.id ? 'page' : null" [attr.aria-keyshortcuts]="'Alt+' + (index + 1)" [title]="item.label + ' · Alt+' + (index + 1)" (click)="selectTab(item.id)">{{ item.label }}</button> }</nav>
     </div>
     @for (id of tab() === 'system' ? [selected.id] : []; track id) {
-      <details class="section-details" [open]="!!maintenanceRun()" (toggle)="$any($event.target).open && loadMaintenance(id)">
+      <details class="section-details" [open]="timelineOpen()" (toggle)="timelineOpen.set($any($event.target).open); $any($event.target).open && loadMaintenance(id)">
         <summary>Host operations timeline</summary>
         @if (maintenanceRun()) {
           <a [routerLink]="['/hosts', id]">Show all host operations</a>
@@ -64,14 +64,25 @@
           <ul class="grid gap-2 pl-4">
             @for (entry of displayedMaintenance(); track entry.action + entry.id) {
               <li>
-                @if (maintenanceRoutes[entry.action]; as route) {
-                  <a [routerLink]="route" [queryParams]="{host: id}">{{ maintenanceActions[entry.action] }}</a>
-                } @else {
-                  <strong>{{ maintenanceActions[entry.action] }}</strong>
-                }
+                <a [routerLink]="['/hosts', id]" [queryParams]="{run: entry.id}">{{ entry.snapshot?.kernel ? 'Kernel update' : maintenanceActions[entry.action] }}</a>
                 · {{ maintenanceStates[entry.state] ?? entry.state }}
                 @if (entry.archivedAt !== null) { · {{ entry.archivedAt * 1000 | date:'medium' }} }
                 <div class="break-all text-xs">Run {{ entry.id }}</div>
+                @if (maintenanceRun()) {
+                  @if (entry.snapshot; as snapshot) {
+                    <div class="break-all">{{ snapshot.name }} · {{ snapshot.address }}:{{ snapshot.port }}</div>
+                    @if (snapshot.approvedAt !== null) {
+                      <div>Approved {{ snapshot.approvedAt * 1000 | date:'medium' }}</div>
+                    } @else {
+                      <div>No approval recorded</div>
+                    }
+                  }
+                  @if (entry.archived) {
+                    <span>Archived run</span>
+                  } @else if (maintenanceRoutes[entry.action]; as route) {
+                    <a [routerLink]="route" [queryParams]="{host: id}">View latest {{ maintenanceActions[entry.action] }}</a>
+                  }
+                }
               </li>
             }
           </ul>

@@ -151,6 +151,8 @@ impl Run {
         (self.host.id == host_id).then(|| crate::maintenance_history::Entry {
             id: self.id.clone(),
             action: "release-upgrade",
+            archived: false,
+            snapshot: Some(crate::maintenance_history::Snapshot::new(&self.host, Some(self.approved_at), false)),
             state: self.state.clone(),
             archived_at: Some(self.last_response_at.unwrap_or(self.approved_at)),
         })
@@ -349,12 +351,13 @@ pub fn start(
             if previous.record_version == 0 {
                 import_legacy(&path, &previous.id)?;
             }
-            crate::maintenance_history::archive(
+            crate::maintenance_history::archive_snapshot(
                 &store.directory,
                 &previous.host.id,
                 "release-upgrade",
                 &previous.id,
                 &previous.state,
+                Some(crate::maintenance_history::Snapshot::new(&previous.host, Some(previous.approved_at), false)),
             )?;
         }
         save(&path, &run, previous.is_some())?;

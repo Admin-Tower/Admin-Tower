@@ -257,12 +257,17 @@ impl Reboots {
         }
         if let Some(previous) = &session.run {
             for result in &previous.results {
-                crate::maintenance_history::archive(
+                crate::maintenance_history::archive_snapshot(
                     &store.directory,
                     &result.host.id,
                     "reboot",
                     &previous.id,
                     &result.state,
+                    Some(crate::maintenance_history::Snapshot::new(
+                        &result.host,
+                        previous.approved_at,
+                        false,
+                    )),
                 )?;
             }
         }
