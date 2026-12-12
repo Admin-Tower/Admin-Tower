@@ -181,7 +181,7 @@ jobs:
             ${{ runner.temp }}/fixture-evidence/summary.json
             ${{ runner.temp }}/fixture-evidence/guest.log
             ${{ runner.temp }}/fixture-evidence/guest.png
-            ${{ runner.temp }}/browser-fixtures/**/test-failed-*.png
+            dist/browser-fixtures/**/test-failed-*.png
 
   attest:
     name: Sign and verify Linux installer provenance
