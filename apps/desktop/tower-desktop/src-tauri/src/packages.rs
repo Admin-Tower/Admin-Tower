@@ -48,6 +48,10 @@ pub struct Plan {
     pub boot_free_mi_b: Option<u64>,
     #[serde(default)]
     pub boot_target: Option<String>,
+    #[serde(default)]
+    pub kernel_flavor: Option<String>,
+    #[serde(default)]
+    pub running_kernel: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub application_baseline: Option<String>,
     pub packages: Vec<Package>,
@@ -558,6 +562,9 @@ impl Packages {
                 return Err("Inventory changed since preview. Preview again.".into());
             }
             let plan = result.plan.as_ref().ok_or("Missing package preview.")?;
+            if run.kernel && (!plan.kernel || plan.kernel_flavor.is_none() || plan.running_kernel.is_none() || plan.boot_target.is_none()) {
+                return Err("Kernel track or boot entry unavailable. Preview again.".into());
+            }
             if now < plan.created_at || now - plan.created_at > 900 {
                 return Err("Preview expired. Preview again.".into());
             }
@@ -1411,6 +1418,8 @@ mod tests {
                         kernel: false,
                         boot_free_mi_b: None,
                         boot_target: None,
+                        kernel_flavor: None,
+                        running_kernel: None,
                         application_baseline: None,
                         packages: vec![],
                         os: "Ubuntu".into(),

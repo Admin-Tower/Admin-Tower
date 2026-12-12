@@ -163,6 +163,17 @@ describe('Ubuntu package updates', () => {
     expect(text).toContain('d · approved 2 · Unconfirmed');
   });
 
+  it('requires a kernel track and an expected entry before approval', async () => {
+    service.latest.mockResolvedValue({ ...review, kernel: true });
+    await component.poll(); expect(component.canApply()).toBe(false);
+    const plan = { ...review.results[0].plan, kernelFlavor: 'generic', runningKernel: '6.8.0-41-generic', bootTarget: '6.8.0-42-generic' };
+    service.latest.mockResolvedValue({ ...review, kernel: true, results: [{ ...review.results[0], plan }] });
+    await component.poll(); fixture.detectChanges();
+    expect(component.canApply()).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Ubuntu flavor · generic');
+    expect(fixture.nativeElement.textContent).toContain('Expected boot entry · Linux 6.8.0-42-generic');
+  });
+
   it.each([true, false])('explains a completed empty preview with deferred packages: %s', async (hasDeferred) => {
     const result = structuredClone(review.results[0]);
     result.plan!.packages = [];

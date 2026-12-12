@@ -299,6 +299,24 @@ def kernel_changes(cache, held):
     return sorted(result, key=lambda package: package['name'])
 
 
+def kernel_track(packages):
+    running = os.uname().release
+    release = re.compile(r'(\d+\.\d+\.\d+-\d+)-(generic|lowlatency|virtual)')
+    current = release.fullmatch(running)
+    if not current:
+        raise RuntimeError('Cannot establish a supported Ubuntu kernel flavor from the running kernel.')
+    targets = [p['name'].split(':')[0].removeprefix('linux-image-')
+               for p in packages if re.match(r'^linux-image-\d', p['name'])]
+    if not packages:
+        return {'kernelFlavor': current[2], 'bootTarget': None, 'runningKernel': running}
+    target = release.fullmatch(targets[0]) if len(targets) == 1 else None
+    def version(match):
+        return tuple(int(part) for part in re.split('[.-]', match[1]))
+    if not target or target[2] != current[2] or version(target) <= version(current):
+        raise RuntimeError('Expected one new boot entry matching the running Ubuntu kernel flavor.')
+    return {'kernelFlavor': current[2], 'bootTarget': target[0], 'runningKernel': running}
+
+
 def kernel_preflight():
     if not any(line.strip().replace('"', '') == 'ID=ubuntu' for line in Path('/etc/os-release').read_text().splitlines()):
         raise RuntimeError('Standalone kernel updates require Ubuntu.')
@@ -353,11 +371,7 @@ def preview(directory, kernel=False, dependencies=False):
         if kernel:
             plan['kernel'] = True
             plan['bootFreeMiB'] = boot_free
-            targets = [p['name'].split(':')[0].removeprefix('linux-image-')
-                       for p in packages if re.match(r'^linux-image-\d', p['name'])]
-            if packages and len(targets) != 1:
-                raise RuntimeError('Standalone updates require one concrete bootable kernel image in the candidate plan.')
-            plan['bootTarget'] = targets[0] if targets else None
+            plan.update(kernel_track(packages))
     result = {'state': 'ready', 'plan': plan, 'digest': digest(plan),
               'rebootRequired': Path('/var/run/reboot-required').exists(),
               'message': 'Preview ready. Package indexes refreshed; no packages installed.'}
@@ -483,6 +497,8 @@ def worker(directory, expected_digest):
             with apt_pkg.SystemLock():
                 cache = apt.Cache()
                 proposed = kernel_changes(cache, set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())) if kernel else changes(cache)
+                if kernel and any(review['plan'].get(key) != value for key, value in kernel_track(proposed).items()):
+                    raise RuntimeError('Kernel track or expected boot entry changed. Preview again.')
                 if proposed != review['plan']['packages']:
                     raise RuntimeError('Package state changed since preview. No packages installed; preview again.')
                 space_for(cache)

@@ -11,6 +11,8 @@ export interface BatchPolicy { size: number; failureLimit: number }
 export interface PackagePlan {
   dependencyReview?: { name: string; protected: boolean; action: 'install' | 'replace' | 'remove'; fromVersion: string; toVersion: string }[];
   bootFreeMiB?: number | null;
+  kernelFlavor?: string | null;
+  runningKernel?: string | null;
   bootTarget?: string | null;
   os: string;
   createdAt: number;

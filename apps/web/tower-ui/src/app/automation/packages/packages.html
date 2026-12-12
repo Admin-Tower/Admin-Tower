@@ -97,7 +97,8 @@
               @if (result.plan; as plan) {
                 <p class="mb-2 mt-3 text-xs text-[var(--tower-muted)]">{{ plan.os }} · Previewed {{ plan.createdAt * 1000 | date:'medium' }}</p>
                 @if (latest.kernel) {
-                  <p class="text-sm">/boot free {{ plan.bootFreeMiB }} MiB. @if (plan.bootTarget) { Expected kernel {{ plan.bootTarget }} after a separately approved reboot. }</p>
+                  <p class="text-sm">Ubuntu flavor · {{ plan.kernelFlavor || 'unconfirmed' }} · Running {{ plan.runningKernel || 'unknown' }}</p>
+                  <p class="text-sm">/boot free {{ plan.bootFreeMiB }} MiB. @if (plan.bootTarget) { Expected boot entry · Linux {{ plan.bootTarget }} after a separately approved reboot. }</p>
                 }
                 @if (result.reviewChanges; as delta) {
                   <section class="my-3 rounded bg-slate-50 p-3 text-sm break-words">

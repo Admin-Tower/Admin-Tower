@@ -65,6 +65,19 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'changed'):
             helper.validate_plan(result, result['digest'])
 
+    def test_kernel_track_requires_one_new_image_of_the_running_flavor(self):
+        image = {'name': 'linux-image-6.8.0-42-generic:amd64'}
+        with patch.object(helper.os, 'uname', return_value=SimpleNamespace(release='6.8.0-41-generic')):
+            self.assertEqual(helper.kernel_track([image]), {'kernelFlavor': 'generic',
+                             'bootTarget': '6.8.0-42-generic', 'runningKernel': '6.8.0-41-generic'})
+            for packages in [[image, image], [{'name': 'linux-image-6.8.0-42-lowlatency'}],
+                             [{'name': 'linux-image-6.8.0-41-generic'}], [{'name': 'linux-headers-generic'}]]:
+                with self.assertRaisesRegex(RuntimeError, 'boot entry'):
+                    helper.kernel_track(packages)
+        with patch.object(helper.os, 'uname', return_value=SimpleNamespace(release='custom')):
+            with self.assertRaisesRegex(RuntimeError, 'flavor'):
+                helper.kernel_track([image])
+
     def test_kernel_boot_and_firmware_packages_are_excluded(self):
         for name in ['linux-image-generic', 'linux-image-6.8.0-1-generic:amd64', 'linux-headers-generic',
                      'linux-firmware', 'grub-efi-amd64', 'grub2-common', 'ubuntu-kernel-accessories',
