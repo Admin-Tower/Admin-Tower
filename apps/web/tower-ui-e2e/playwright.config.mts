@@ -23,9 +23,13 @@ const baseURL = process.env['BASE_URL'] || 'http://localhost:4200';
  */
 export default defineConfig({
   ...nxE2EPreset(import.meta.dirname, { testDir: './src' }),
+  ...(process.env['GITHUB_ACTIONS'] && process.env['RUNNER_TEMP'] ? {
+    outputDir: process.env['RUNNER_TEMP'] + '/browser-fixtures',
+  } : {}),
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     baseURL,
+    screenshot: 'only-on-failure',
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
   },

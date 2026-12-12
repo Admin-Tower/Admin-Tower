@@ -82,11 +82,13 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Chromium end-to-end tests
+        id: chromium
         if: matrix.deb-arch == 'amd64'
         # Playwright's webServer starts and waits for Angular.
         run: pnpm nx run tower-ui-e2e:e2e --excludeTaskDependencies --args=--project=chromium --output-style=static
 
       - name: Inventory latency regression thresholds
+        id: latency
         if: matrix.deb-arch == 'amd64'
         env:
           AT_INVENTORY_PERF_GATE: '1'
@@ -128,13 +130,37 @@ jobs:
           if-no-files-found: error
 
       - name: Smoke-test Debian installation and app restart
+        id: smoke
         if: github.event_name == 'push'
         run: |
           bundle="$PWD/apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb"
+          mkdir -p "$RUNNER_TEMP/fixture-evidence"
           docker run --rm --shm-size=256m \
+            --mount "type=bind,src=$RUNNER_TEMP/fixture-evidence,dst=/evidence" \
             --mount "type=bind,src=$bundle,dst=/artifact,readonly" \
             --mount "type=bind,src=$PWD/apps/desktop/tower-desktop/tests/smoke-debian-installer.sh,dst=/tmp/smoke.sh,readonly" \
             ubuntu:26.04 bash -c 'set -e; cd /artifact; sha256sum --check SHA256SUMS; bash /tmp/smoke.sh ./*.deb'
+
+      - name: Summarize failed disposable fixtures
+        if: failure() && (steps.chromium.outcome == 'failure' || steps.latency.outcome == 'failure' || steps.smoke.outcome == 'failure')
+        id: evidence
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixture-evidence"
+          jq -n --arg browser '${{ steps.chromium.outcome }}' --arg latency '${{ steps.latency.outcome }}' \
+            --arg installer '${{ steps.smoke.outcome }}' --arg commit "$GITHUB_SHA" \
+            '{browser:$browser, latency:$latency, installer:$installer, commit:$commit}' > "$RUNNER_TEMP/fixture-evidence/summary.json"
+
+      - name: Upload disposable fixture diagnostics
+        if: failure() && steps.evidence.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: fixture-failure-${{ matrix.deb-arch }}-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/fixture-evidence/summary.json
+            ${{ runner.temp }}/fixture-evidence/guest.log
+            ${{ runner.temp }}/fixture-evidence/guest.png
+            ${{ runner.temp }}/browser-fixtures/**/test-failed-*.png
 
   attest:
     name: Sign and verify Linux installer provenance

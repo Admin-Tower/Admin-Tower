@@ -7,6 +7,11 @@ if [[ $# != 1 || ! -f $1 || $EUID != 0 ]]; then
   exit 2
 fi
 
+# Only write fixed stage names. Container output can contain package URLs or credentials.
+stage() {
+  if [[ -d /evidence ]]; then printf '%s\n' "$1" >> /evidence/guest.log; fi
+}
+stage 'Installing package'
 package=$(realpath -- "$1")
 package_version=$(dpkg-deb --field "$package" Version)
 export DEBIAN_FRONTEND=noninteractive
@@ -14,6 +19,7 @@ apt-get update
 apt-get install -y --no-install-recommends "$package" xvfb xauth webkitgtk-webdriver python3 dbus
 dpkg-query -W -f='${db:Status-Status}\n' admin-tower | grep -Fx installed
 
+stage 'Preparing isolated profile'
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 run_user=at-smoke-${fixture##*.}
@@ -23,6 +29,7 @@ install -d -m 0700 -o "$run_user" "$fixture/runtime"
 chown "$run_user" "$fixture"
 
 cat > "$fixture/check.py" <<'PY'
+import base64
 import json
 import os
 from pathlib import Path
@@ -71,8 +78,26 @@ def check_journal():
         wait_for(lambda: 'Installer smoke host · Outcome unconfirmed' in
                  script(sid, 'return document.body?.innerText || "";'))
         assert json.loads(journal.read_text())['id'] == run_id
+    except Exception:
+        capture_failure(sid)
+        raise
     finally:
         api('DELETE', f'/session/{sid}')
+
+
+def capture_failure(sid):
+    # The disposable guest contains only the synthetic profile. Hide arbitrary text.
+    try:
+        script(sid, '''
+            const style = document.createElement('style');
+            style.textContent = '* { color: transparent !important; text-shadow: none !important; } img,canvas,svg,video { visibility:hidden !important; }';
+            document.head.append(style);
+        ''')
+        data = base64.b64decode(api('GET', f'/session/{sid}/screenshot'), validate=True)
+        if data.startswith(b'\x89PNG\r\n\x1a\n'):
+            (Path(os.environ['HOME']) / 'failure.png').write_bytes(data)
+    except Exception:
+        pass
 
 
 def driver_ready():
@@ -121,6 +146,9 @@ with subprocess.Popen(['WebKitWebDriver', '--host=127.0.0.1', '--port=4444']) as
                 return [...document.querySelectorAll('a')].some(link =>
                     link.href.endsWith('/docs/first-host.md'));
             ''')
+        except Exception:
+            capture_failure(sid)
+            raise
         finally:
             api('DELETE', f'/session/{sid}')
 
@@ -142,11 +170,18 @@ with subprocess.Popen(['WebKitWebDriver', '--host=127.0.0.1', '--port=4444']) as
         driver.terminate()
 PY
 
+stage 'Checking installed desktop and journal restart'
 runuser -u "$run_user" -- env HOME="$fixture" XDG_DATA_HOME="$fixture/data" \
   XDG_CONFIG_HOME="$fixture/config" XDG_CACHE_HOME="$fixture/cache" \
   XDG_RUNTIME_DIR="$fixture/runtime" \
   ADMIN_TOWER_PACKAGE_VERSION="$package_version" GDK_BACKEND=x11 TAURI_WEBVIEW_AUTOMATION=true \
-  dbus-run-session -- xvfb-run -a python3 "$fixture/check.py"
+  dbus-run-session -- xvfb-run -a python3 "$fixture/check.py" || {
+    if [[ -d /evidence && -f $fixture/failure.png && ! -L $fixture/failure.png ]]; then
+      install -m 0644 "$fixture/failure.png" /evidence/guest.png
+    fi
+    exit 1
+  }
+stage 'Checking package removal'
 
 profile="$fixture/data/io.github.admintower.desktop"
 journal="$profile/release-upgrade.json"
