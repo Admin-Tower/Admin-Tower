@@ -338,8 +338,12 @@ fn read_journal(directory: &Path, read_only: bool) -> Result<Option<Run>> {
         let mut run: Run = serde_json::from_slice(&bytes)
             .map_err(|_| "Cannot read package journal; preserved for recovery.")?;
         inventory::validate_id(&run.id)?;
-        for result in &run.results {
+        for result in &mut run.results {
             inventory::validate_host(&result.host.settings)?;
+            // Older journals misclassified the helper's successful database check.
+            if result.state == "successful" {
+                result.message = crate::diagnostics::durable_message(&result.state, &result.message);
+            }
         }
         match run.record_version {
             0 if read_only => {}
@@ -1736,6 +1740,30 @@ mod tests {
         assert!(error.contains("disk space"));
         assert!(error.contains("permissions"));
         assert!(error.contains("verify the host"));
+    }
+
+    #[test]
+    fn verified_package_results_survive_restart_without_a_false_repair_warning() {
+        let directory = test_directory();
+        let mut run = fixture();
+        run.results[0].state = "successful".into();
+        run.results[0].message = "Approved versions installed; package database and failed-service checks passed. Application health is not checked.".into();
+        run.results[1].state = "failed".into();
+        run.results[1].message = "Broken dependencies".into();
+        save(directory.path(), &run).unwrap();
+        let path = directory.path().join(JOURNAL);
+        let mut saved: Run = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let success = "Maintenance completed and verification passed.";
+        assert_eq!(saved.results[0].message, success);
+        assert!(saved.results[1].message.contains("needs attention"));
+
+        saved.results[0].message = saved.results[1].message.clone();
+        fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        for read_only in [true, false] {
+            let loaded = read_journal(directory.path(), read_only).unwrap().unwrap();
+            assert_eq!(loaded.results[0].message, success);
+            assert_eq!(loaded.results[1].message, saved.results[1].message);
+        }
     }
 
     #[test]

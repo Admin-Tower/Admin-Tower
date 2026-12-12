@@ -1,9 +1,15 @@
 const RELEASE_LOG_LIMIT: usize = 4096;
 
-/// Persist a fixed description of the failure. Remote text may embed arbitrary credentials.
+/// Persist a fixed description of the outcome. Remote text may embed arbitrary credentials.
 pub(crate) fn durable_message(state: &str, message: &str) -> String {
     if message.is_empty() {
         return String::new();
+    }
+    // Successful checks can name the very conditions used to classify failures.
+    match state {
+        "successful" => return "Maintenance completed and verification passed.".into(),
+        "restored" => return "Recovery was verified on the original release.".into(),
+        _ => {}
     }
     let detail = message.to_ascii_lowercase();
     if detail.contains("apt.releases.hashicorp.com") && detail.contains("could not verify") {
@@ -59,8 +65,6 @@ pub(crate) fn durable_message(state: &str, message: &str) -> String {
             }
             "failed" => "Maintenance needs attention. Review the host before retrying.",
             "skipped" => "Maintenance did not start on this host.",
-            "successful" => "Maintenance completed and verification passed.",
-            "restored" => "Recovery was verified on the original release.",
             "ready" => "Review completed.",
             _ => "Review the recorded maintenance status.",
         }
