@@ -272,12 +272,26 @@ export class Hosts implements OnInit {
     const visible = new Set(this.filtered().map(host => host.id));
     return this.rowIds().filter(id => !visible.has(id)).length;
   });
+  private rangeAnchor = '';
+  selectRange(event: Event, id: string) {
+    event.preventDefault();
+    if ((event instanceof KeyboardEvent && event.repeat) || this.busy() || (this.groupEditing() && this.groupTag().trim())) return;
+    const visible = this.filtered().map(host => host.id);
+    const end = visible.indexOf(id);
+    if (end < 0) return;
+    const start = visible.indexOf(this.rangeAnchor);
+    if (start < 0) return this.toggleHostSelection(id, !this.selectedIds().has(id));
+    const range = visible.slice(Math.min(start, end), Math.max(start, end) + 1);
+    this.updateRows(range, !this.selectedIds().has(id));
+  }
   selectVisible(checked: boolean) {
     if (this.busy()) return;
-    for (const host of this.filtered()) this.toggleHostSelection(host.id, checked);
+    this.rangeAnchor = '';
+    this.updateRows(this.filtered().map(host => host.id), checked);
   }
-  clearRows() { if (this.groupEditing()) this.groupMembers.set([]); else this.selection.clear(); }
+  clearRows() { this.rangeAnchor = ''; if (this.groupEditing()) this.groupMembers.set([]); else this.selection.clear(); }
   editGroup(group?: HostGroup) {
+    this.rangeAnchor = '';
     this.groupEditId.set(group?.id ?? null);
     this.groupName.set(group?.name ?? '');
     this.groupTag.set(group?.matchingTag ?? '');
@@ -295,8 +309,15 @@ export class Hosts implements OnInit {
   }
   toggleHostSelection(id: string, checked: boolean) {
     if (this.busy() || (this.groupEditing() && this.groupTag().trim())) return;
-    if (this.groupEditing()) this.groupMembers.update(ids => checked ? [...new Set([...ids, id])] : ids.filter(member => member !== id));
-    else this.selection.select([id], checked);
+    this.rangeAnchor = id;
+    this.updateRows([id], checked);
+  }
+  private updateRows(rows: string[], checked: boolean) {
+    if (this.groupEditing() && this.groupTag().trim()) return;
+    if (this.groupEditing()) {
+      const changed = new Set(rows);
+      this.groupMembers.update(ids => checked ? [...new Set([...ids, ...rows])] : ids.filter(member => !changed.has(member)));
+    } else this.selection.select(rows, checked);
   }
   async saveGroup() {
     if (!this.groupName().trim()) return;

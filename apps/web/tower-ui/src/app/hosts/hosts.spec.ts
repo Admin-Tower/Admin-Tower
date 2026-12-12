@@ -312,6 +312,20 @@ describe('Hosts', () => {
     expect(component.groupEditing()).toBe(false);
   });
 
+  it('extends selection through matching rows in reverse order with Shift+Space', () => {
+    const rows = ['A', 'B', 'C', 'D'].map(id => ({ id, settings: { ...saved.settings, name: id + ' fixture' } }));
+    component.hosts.set([...rows, saved]);
+    component.toggleHostSelection(saved.id, true);
+    component.search.set('fixture');
+    component.toggleHostSelection('D', true);
+    fixture.detectChanges();
+    const box = fixture.nativeElement.querySelector('[data-inventory-host="B"] input[type=checkbox]');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true }));
+    fixture.detectChanges();
+    expect(component.selectedIds()).toEqual(new Set([saved.id, 'D', 'B', 'C']));
+    expect(fixture.nativeElement.textContent).toContain('1 hidden by filters');
+  });
+
   it('selects and deselects visible hosts without discarding hidden selections', () => {
     const second = { ...saved, id: 'host-2', settings: { ...saved.settings, name: 'Staging' } };
     component.hosts.set([saved, second]);
