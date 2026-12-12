@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import uuid
+from urllib.parse import urlsplit
 
 ROOT = Path('/var/lib/admin-tower/package-updates')
 TTL = 900
@@ -208,21 +209,43 @@ def check_package_locks():
         raise RuntimeError(f'Package maintenance is running ({name}). Wait for it to finish, then preview again.') from error
 
 
+def repository_failure(text):
+    # Extract only failing authorities. Ignore successful sources, paths and credentials.
+    sources = set()
+    for match in re.finditer(
+            r"""^\s*(?:W: GPG error:|[EW]: (?:Failed to fetch|The repository)|Err:\d+)\s+['"]?(https?://[^\s'"]+)""",
+            text, re.MULTILINE):
+        try:
+            host = urlsplit(match.group(1)).hostname
+        except ValueError:
+            continue
+        if host and len(host) <= 253 and all(
+                re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                for label in host.split('.')):
+            sources.add(host)
+    names = ', '.join(sorted(sources)[:8]) or 'source unavailable'
+    text = re.sub(r'https?://\S+', '', text)
+    if re.search(r'NO_PUBKEY|missing key|EXPKEYSIG|BADSIG|signature|not signed|signing key', text, re.I):
+        return (f'APT could not verify a repository signature ({names}). '
+                'Check the repository vendor’s signing-key and keyring instructions, then preview again.')
+    for pattern, reason, action in [
+        ('resolv(?:e|ing)|name resolution', 'DNS failure', 'Check the host resolver and mirror hostname'),
+        ('certificate|TLS|SSL', 'TLS verification failure', 'Check the certificate chain and host clock'),
+        (r'\b(?:401|403)\b|unauthorized|forbidden', 'access denied', 'Check repository access and subscription status'),
+        (r'\b404\b|does not have a Release file', 'release unavailable', 'Check the configured distribution and repository path'),
+        ('hash sum mismatch|unexpected size', 'index integrity failure', 'Wait for mirror synchronization'),
+        ('timed out|timeout|connect|network is unreachable', 'connection failure', 'Check network access to the mirror'),
+    ]:
+        if re.search(pattern, text, re.I):
+            return f'APT repository {reason} ({names}). {action}, then preview again.'
+    return f'APT repository refresh failed ({names}). Review the configured sources and preview again.'
+
+
 def refresh_indexes():
     try:
         command(['/usr/bin/apt-get', '-o', 'APT::Update::Error-Mode=any', 'update'])
     except RuntimeError as error:
-        text = str(error)
-        if not re.search(r'NO_PUBKEY|\bmissing key\b|\b(?:EXPKEYSIG|BADSIG)\b|signature verification failed',
-                         text, re.IGNORECASE):
-            raise
-        # Display only validated repository hostnames. APT output can contain credentials.
-        repositories = sorted(set(re.findall(
-            r'^\s*(?:W: GPG error:|E: (?:Failed to fetch|The repository)|Err:\d+)\s+[\'"]?https?://([a-zA-Z0-9.-]+)(?=[:/\s])(?=[^\n]*(?:InRelease|Release))',
-            text, re.MULTILINE)))
-        names = ', '.join(repositories) or 'see APT details'
-        raise RuntimeError(f'APT could not verify a repository signature ({names}). '
-                           'Check the repository vendor’s signing-key and keyring instructions, then preview again.') from error
+        raise RuntimeError(repository_failure(str(error))) from error
 
 
 def kernel_changes(cache, held):

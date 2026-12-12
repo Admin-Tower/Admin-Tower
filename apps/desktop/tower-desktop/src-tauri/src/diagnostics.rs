@@ -9,6 +9,14 @@ pub(crate) fn durable_message(state: &str, message: &str) -> String {
     if detail.contains("apt.releases.hashicorp.com") && detail.contains("could not verify") {
         return "APT could not verify a repository signature (apt.releases.hashicorp.com). Review the repository signing key and preview again.".into();
     }
+    for category in [
+        "DNS failure", "TLS verification failure", "access denied", "release unavailable",
+        "index integrity failure", "connection failure", "refresh failed",
+    ] {
+        if message.starts_with(&format!("APT repository {category} (")) {
+            return format!("APT repository {category} (source unavailable). Preview again to identify the failing source.");
+        }
+    }
     let description = if detail.contains("recovery review required") {
         "Recovery review required. Verify the original host identity, restore history and maintenance records before retrying."
     } else if detail.contains("signature") || detail.contains("no_pubkey") {

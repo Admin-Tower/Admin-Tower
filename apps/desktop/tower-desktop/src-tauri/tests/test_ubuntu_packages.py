@@ -240,6 +240,26 @@ class PackageTests(unittest.TestCase):
                 helper.preview(self.directory)
         self.assertFalse((self.directory / 'preview.json').exists())
 
+    def test_repository_causes_show_only_failing_hosts(self):
+        for reason, category in [
+            ('Temporary failure resolving mirror', 'DNS failure'),
+            ('Certificate verification failed', 'TLS verification failure'),
+            ('403 Forbidden', 'access denied'),
+            ('does not have a Release file', 'release unavailable'),
+            ('Hash Sum mismatch', 'index integrity failure'),
+            ('Connection timed out', 'connection failure'),
+            ('BADSIG', 'signature'),
+        ]:
+            with self.subTest(reason=reason):
+                output = ('Hit:1 https://healthy.example/ubuntu noble InRelease\n'
+                          'Err:2 https://deploy:private@mirror.example:443/secret?token=hidden noble InRelease\n'
+                          + reason)
+                result = helper.repository_failure(output)
+                self.assertIn('mirror.example', result)
+                self.assertIn(category, result)
+                for secret in ('healthy', 'deploy', 'private', 'secret', 'hidden'):
+                    self.assertNotIn(secret, result)
+
     def test_missing_repository_key_names_the_repository_and_blocks_preview(self):
         error = ('Err:7 https://apt.releases.hashicorp.com noble InRelease\n'
                  '  The public key is not available: NO_PUBKEY FC9CA96ACA026560\n'
