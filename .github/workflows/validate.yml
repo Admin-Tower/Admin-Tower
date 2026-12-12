@@ -95,7 +95,7 @@ jobs:
 
       - name: Cache dev Rust test dependencies
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             apps/desktop/tower-desktop/src-tauri/target/debug/deps

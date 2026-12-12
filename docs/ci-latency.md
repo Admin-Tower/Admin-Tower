@@ -20,3 +20,16 @@ dependency keys. Record the restore and save steps separately and compare
 the total job duration, test counts and both installer smoke checks.
 Use a fresh key namespace to repeat the cold run. A cache hit alone does
 not establish a speedup.
+
+## Debug cache comparison
+
+[Cold cache run 49008405322](https://github.com/Admin-Tower/Admin-Tower/actions/runs/49008405322)
+at 97b5fdf passed the matrix, both installer smoke checks and provenance.
+GitHub stored 770,971,619 bytes for amd64 and 735,647,896 for arm64.
+The cold run used cache v4. The next run uses v5 to address the runner's
+Node 20 deprecation warning with identical keys and paths.
+
+| Architecture | Cache | Job | Restore | Rust tests and Clippy | Save | Installer build |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| amd64 | cold | 487 | 0 | 121 | 9 | 138 |
+| arm64 | cold | 402 | 0 | 139 | 8 | 142 |
