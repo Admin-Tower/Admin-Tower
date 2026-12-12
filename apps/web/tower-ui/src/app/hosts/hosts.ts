@@ -121,7 +121,22 @@ export class Hosts implements OnInit {
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private readonly preferences = inventoryPreferences();
+  readonly controllerOffline = signal(navigator.onLine === false);
   private systemQueue: Host[] = [];
+  private networkRevision = 0;
+  private networkChanged(online: boolean) {
+    if (this.controllerOffline() === !online) return;
+    this.controllerOffline.set(!online);
+    if (!online) {
+      ++this.networkRevision;
+      this.systemQueue = [];
+      this.systemInfo.update(info => Object.fromEntries(Object.entries(info).map(([id, entry]) =>
+        [id, entry.pending ? { ...entry, pending: false } : entry])));
+    } else {
+      this.retries.clear();
+      this.queueSystemInfo(this.hosts());
+    }
+  }
   private readonly retries = new Map<string, { settings: string; failures: number; next: number }>();
   private activeInspections = 0;
   private readonly activeSystemRequests = new Set<string>();
@@ -196,7 +211,7 @@ export class Hosts implements OnInit {
   readonly selection = inject(InventorySelection);
   readonly runner = inject(AutomationRunner);
   async quickPing(host: Host) {
-    if (this.busy()) return;
+    if (this.busy() || this.controllerOffline()) return;
     await this.runner.runPing(host.id);
   }
   readonly quickReboots = inject(QuickReboot);
@@ -398,7 +413,7 @@ export class Hosts implements OnInit {
   readonly healthByHost = computed(() => new Map(this.hosts().map(host => {
     const info = this.systemInfo()[host.id];
     const health = info?.settings === connectionKey(host) ? info.health : undefined;
-    const stale = !!health && (!!info.error || this.healthClock() - health.collectedAt * 1000 > 120_000);
+    const stale = !!health && (this.controllerOffline() || !!info.error || this.healthClock() - health.collectedAt * 1000 > 120_000);
     const attention = !!health && (health.disk.low.length > 0 || (health.failedServices ?? 0) > 0 || health.rebootRequired === true);
     const unknown = !health || stale || !health.disk.complete || health.failedServices == null || health.rebootRequired == null;
     return [host.id, { health, stale, attention, unknown }];
@@ -406,6 +421,7 @@ export class Hosts implements OnInit {
   readonly attentionCount = computed(() => [...this.healthByHost().values()].filter(item => item.attention).length);
   readonly unknownHealthCount = computed(() => [...this.healthByHost().values()].filter(item => item.unknown).length);
   observationStatus(system: HostSystemInfo) {
+    if (this.controllerOffline()) return system.updatedAt ? 'Last known' : 'Waiting for connection';
     if (system.pending) return system.updatedAt ? 'Refreshing' : 'Detecting';
     if (!system.updatedAt) return 'Unavailable';
     if (system.error || this.healthClock() - system.updatedAt >= 120_000) return 'Stale';
@@ -547,6 +563,14 @@ export class Hosts implements OnInit {
       this.groupId.set(params.get('group') ?? '');
       this.overlapId.set(params.get('overlap') ?? '');
     });
+    const offline = () => this.networkChanged(false);
+    const online = () => this.networkChanged(true);
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    this.destroyRef.onDestroy(() => {
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
+    });
     this.destroyRef.onDestroy(() => { this.systemQueue = []; clearInterval(this.systemTimer); clearTimeout(this.pingTimer); ++this.pingRevision; });
   }
 
@@ -557,6 +581,7 @@ export class Hosts implements OnInit {
 
   private queueSystemInfo(hosts: Host[]) {
     this.healthClock.set(Date.now());
+    if (this.controllerOffline()) return;
     hosts = hosts.filter(host => !this.activeSystemRequests.has(JSON.stringify([host.id, connectionKey(host)])));
     if (!hosts.length) return;
     this.systemInfo.update(current => ({
@@ -580,6 +605,7 @@ export class Hosts implements OnInit {
 
   private cancelObsoleteSystemProbes() {
     const revisions = new Map(this.hosts().map(host => [host.id, connectionKey(host)]));
+    this.systemInfo.update(info => Object.fromEntries(Object.entries(info).filter(([id, entry]) => revisions.get(id) === entry.settings)));
     this.systemQueue = this.systemQueue.filter(host => revisions.get(host.id) === connectionKey(host));
     for (const [id, retry] of this.retries) {
       if (revisions.get(id) !== retry.settings) this.retries.delete(id);
@@ -587,7 +613,7 @@ export class Hosts implements OnInit {
   }
 
   private inspectNext() {
-    if (this.destroyRef.destroyed) return;
+    if (this.destroyRef.destroyed || this.controllerOffline()) return;
     if (this.activeInspections < SYSTEM_INSPECTION_LIMIT && this.systemQueue.length) {
       const visible = document.visibilityState === 'hidden' ? new Set<string>() :
         new Set([...this.element.nativeElement.querySelectorAll<HTMLElement>('[data-inventory-host]')]
@@ -610,6 +636,7 @@ export class Hosts implements OnInit {
   }
 
   private async loadSystemInfo(host: Host) {
+    const revision = this.networkRevision;
     const pending = this.systemInfo()[host.id];
     const current = () => !this.destroyRef.destroyed && this.hosts().some(saved => saved.id === host.id && connectionKey(saved) === connectionKey(host)) && this.systemInfo()[host.id] === pending;
     try {
@@ -643,6 +670,11 @@ export class Hosts implements OnInit {
     } finally {
       --this.activeInspections;
       this.activeSystemRequests.delete(JSON.stringify([host.id, connectionKey(host)]));
+      if (!this.destroyRef.destroyed && !this.controllerOffline() && revision !== this.networkRevision &&
+          !this.systemInfo()[host.id]?.pending && this.hosts().some(saved => saved.id === host.id &&
+            connectionKey(saved) === connectionKey(host))) {
+        this.queueSystemInfo([host]);
+      }
       this.inspectNext();
     }
   }
@@ -680,10 +712,6 @@ export class Hosts implements OnInit {
         this.hosts.set(hosts);
         this.loaded.set(true);
         this.cancelObsoleteSystemProbes();
-        this.systemInfo.update(info => Object.fromEntries(hosts.flatMap(host => {
-          const cached = info[host.id];
-          return cached?.settings === connectionKey(host) ? [[host.id, cached]] : [];
-        })));
         this.queueSystemInfo(hosts);
       });
       const [, identities, terminals, groups] = await Promise.all([hostRequest, this.service.identities(), this.service.terminals(), this.automation.groups()]);

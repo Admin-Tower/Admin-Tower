@@ -16,6 +16,9 @@
   @if (!service.desktop) {
     <div class="notice"><h2>Open Admin-Tower for Linux</h2><p>Host inventory and local SSH identities are available in the Linux desktop app.</p></div>
   } @else {
+    @if (controllerOffline()) {
+      <p role="status" class="rounded border border-amber-300 p-3 text-sm">Controller offline · Host observations are paused. Previously verified facts and Ping results are shown until connectivity returns.</p>
+    }
     <p class="security-note">Keys stay on your device. Connections use an external terminal and require an already trusted server.</p>
     @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
     <p role="status" aria-live="polite">{{ status() }}</p>
@@ -318,7 +321,7 @@
                 </p>
               }
               <button type="button" class="my-1 cursor-pointer text-xs underline disabled:cursor-default disabled:no-underline"
-                (click)="refreshHostFacts(host)" [disabled]="!!systemInfo()[host.id]?.pending"
+                (click)="refreshHostFacts(host)" [disabled]="controllerOffline() || !!systemInfo()[host.id]?.pending"
                 [attr.aria-label]="'Refresh system information for ' + host.settings.name">Refresh system info</button>
               <div class="my-1 flex min-w-0 flex-wrap items-center gap-1 text-xs">
                 <span class="text-[var(--tower-muted)]">Hostname:</span>
@@ -422,12 +425,12 @@
             </div>
             <div class="host-actions" role="group" [attr.aria-label]="'Actions for ' + host.settings.name">
               <span matTooltip="Ping · check SSH connectivity">
-                <button mat-icon-button (click)="quickPing(host)" [disabled]="busy() || runner.quickPending().has(host.id)" [attr.aria-label]="'Ping ' + host.settings.name">
+                <button mat-icon-button (click)="quickPing(host)" [disabled]="controllerOffline() || busy() || runner.quickPending().has(host.id)" [attr.aria-label]="'Ping ' + host.settings.name">
                   <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M3 12h4l3-8 4 16 3-8h4'}" />
                 </button>
               </span>
               <span matTooltip="Reboot now · interrupts services">
-                <button mat-icon-button (click)="quickReboot(host)" [disabled]="!!host.settings.maintenanceExclusion || busy() || rebootPending() || !!rowReboot()?.active" [attr.aria-label]="'Reboot ' + host.settings.name">
+                <button mat-icon-button (click)="quickReboot(host)" [disabled]="controllerOffline() || !!host.settings.maintenanceExclusion || busy() || rebootPending() || !!rowReboot()?.active" [attr.aria-label]="'Reboot ' + host.settings.name">
                   <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M20 7v5h-5 M20 12a8 8 0 1 0-2 5 M20 7v5'}" />
                 </button>
               </span>

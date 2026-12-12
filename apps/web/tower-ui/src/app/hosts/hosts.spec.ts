@@ -489,6 +489,38 @@ describe('Hosts', () => {
     expect(component.systemInfo()[saved.id]).toBeUndefined();
   });
 
+  it('preserves verified facts across controller outages and retries on reconnect', async () => {
+    let reject!: (reason: string) => void;
+    service.system.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    component.refreshHostFacts(saved);
+    const count = service.system.mock.calls.length;
+    window.dispatchEvent(new Event('offline'));
+    reject('SSH unavailable');
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('Controller offline');
+    expect(component.systemInfo()[saved.id]).toMatchObject({ name: 'Ubuntu 24.04.1 LTS', pending: false, error: '' });
+    component.refreshHostFacts(saved);
+    expect(service.system).toHaveBeenCalledTimes(count);
+    window.dispatchEvent(new Event('online'));
+    await fixture.whenStable();
+    expect(service.system).toHaveBeenCalledTimes(count + 1);
+    expect(component.controllerOffline()).toBe(false);
+  });
+
+  it('retries once when the interrupted observation settles after reconnect', async () => {
+    let reject!: (reason: string) => void;
+    service.system.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    component.refreshHostFacts(saved);
+    const count = service.system.mock.calls.length;
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+    expect(service.system).toHaveBeenCalledTimes(count);
+    reject('SSH unavailable');
+    await fixture.whenStable();
+    expect(service.system).toHaveBeenCalledTimes(count + 1);
+    expect(component.systemInfo()[saved.id].error).toBe('');
+  });
+
   it('backs off repeated failures, permits manual refresh and resets after recovery', async () => {
     vi.useFakeTimers();
     try {
