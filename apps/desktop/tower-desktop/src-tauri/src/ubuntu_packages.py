@@ -308,7 +308,25 @@ def kernel_preflight():
     return free
 
 
-def preview(directory, kernel=False):
+def dependency_review(cache, held):
+    if cache.dpkg_journal_dirty or cache.broken_count:
+        raise RuntimeError('Review the package database before simulating dependency changes.')
+    cache.upgrade(dist_upgrade=True)
+    if cache.broken_count:
+        raise RuntimeError('APT could not resolve the proposed dependency changes.')
+    rows = []
+    for package in cache.get_changes():
+        removing = package.marked_delete
+        protected = (excluded(package.name) or package.name in held or package.fullname in held
+                     or package.essential or getattr(package, 'important', False))
+        rows.append({'name': package.fullname, 'protected': bool(protected),
+                     'action': 'remove' if removing else 'install' if not package.installed else 'replace',
+                     'fromVersion': package.installed.version if package.installed else '',
+                     'toVersion': '' if removing else package.candidate.version})
+    return sorted(rows, key=lambda row: row['name'])
+
+
+def preview(directory, kernel=False, dependencies=False):
     import apt
     import apt_pkg
     check_package_locks()
@@ -319,13 +337,19 @@ def preview(directory, kernel=False):
     with apt_pkg.SystemLock():
         cache = apt.Cache()
         held = set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())
-        packages = kernel_changes(cache, held) if kernel else changes(cache, held)
-        deferred = {} if kernel else deferred_updates(cache, held)
-        security = security_origins(cache, packages)
-        space_for(cache)
+        if dependencies:
+            simulation = dependency_review(cache, held)
+            packages, deferred, security = [], {}, {}
+        else:
+            packages = kernel_changes(cache, held) if kernel else changes(cache, held)
+            deferred = {} if kernel else deferred_updates(cache, held)
+            security = security_origins(cache, packages)
+            space_for(cache)
         plan = {'identityToken': identity_token(directory.name), 'packages': packages, 'os': os_name, 'createdAt': int(time.time()),
                 'failedServices': failed_services(),
                 'deferred': sorted(deferred), 'deferredReasons': deferred, 'packageOrigins': security}
+        if dependencies:
+            plan['dependencyReview'] = simulation
         if kernel:
             plan['kernel'] = True
             plan['bootFreeMiB'] = boot_free
@@ -342,6 +366,8 @@ def preview(directory, kernel=False):
 
 
 def validate_plan(review, expected_digest):
+    if 'dependencyReview' in review['plan']:
+        raise RuntimeError('Dependency simulations cannot be installed.')
     if review['digest'] != expected_digest or digest(review['plan']) != expected_digest:
         raise RuntimeError('Preview changed. Create and review a new preview.')
     age = time.time() - review['plan']['createdAt']
@@ -483,18 +509,18 @@ def main():
     if os.geteuid() != 0:
         raise RuntimeError('Root or passwordless sudo is required.')
     action, identifier = sys.argv[1:3]
-    if str(uuid.UUID(identifier)) != identifier or action not in {'preview', 'kernel-preview', 'apply', 'status', 'worker'}:
+    if str(uuid.UUID(identifier)) != identifier or action not in {'preview', 'kernel-preview', 'dependency-preview', 'apply', 'status', 'worker'}:
         raise RuntimeError('Invalid package-update request.')
     private_directory(ROOT)
     directory = ROOT / identifier
-    if action in {'preview', 'kernel-preview'}:
+    if action in {'preview', 'kernel-preview', 'dependency-preview'}:
         directory.mkdir(mode=0o700)  # Never overwrite an existing approved plan.
     private_directory(directory)
     # APT progress goes to a root-owned log, leaving stdout as a JSON protocol.
     with (directory / 'operation.log').open('a', buffering=1) as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
         try:
-            if action in {'preview', 'kernel-preview'}:
-                result = preview(directory, action == 'kernel-preview')
+            if action in {'preview', 'kernel-preview', 'dependency-preview'}:
+                result = preview(directory, action == 'kernel-preview', action == 'dependency-preview')
             elif action == 'apply':
                 result = launch(directory, identifier, sys.argv[3])
             elif action == 'worker':

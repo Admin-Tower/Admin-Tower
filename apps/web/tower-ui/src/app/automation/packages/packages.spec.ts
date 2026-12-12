@@ -16,9 +16,9 @@ const review: PackageRun = {
 describe('Ubuntu package updates', () => {
   let fixture: ComponentFixture<Packages>;
   let component: Packages;
-  let service: Record<'latest' | 'preview' | 'apply' | 'refresh' | 'stop', ReturnType<typeof vi.fn>>;
+  let service: Record<'simulate' | 'latest' | 'preview' | 'apply' | 'refresh' | 'stop', ReturnType<typeof vi.fn>>;
   beforeEach(async () => {
-    service = { latest: vi.fn().mockResolvedValue(null), preview: vi.fn().mockResolvedValue(review),
+    service = { simulate: vi.fn(), latest: vi.fn().mockResolvedValue(null), preview: vi.fn().mockResolvedValue(review),
       apply: vi.fn().mockResolvedValue({ ...review, phase: 'apply', active: true }),
       refresh: vi.fn().mockResolvedValue(review), stop: vi.fn().mockResolvedValue(undefined) };
     await TestBed.configureTestingModule({ imports: [Packages], providers: [provideRouter([]),
@@ -128,6 +128,27 @@ describe('Ubuntu package updates', () => {
     expect(text).toContain('Added to the plan · libnew');
     expect(text).toContain('Left the plan · libold. No uninstall requested.');
     expect(text).toContain('curl:amd64 previously 1 → 1.5');
+  });
+
+  it('only simulates dependency changes and never offers apply', async () => {
+    const plan = { ...review.results[0].plan, packages: [], deferred: [], dependencyReview: [
+      { action: 'install', name: 'libnew', toVersion: '1' },
+      { action: 'remove', name: 'linux-image-test', fromVersion: '2', protected: true },
+    ] };
+    const simulation = { ...review, dependencies: true, results: [{ ...review.results[0], plan }] };
+    service.simulate.mockResolvedValue(simulation);
+    service.latest.mockResolvedValue(simulation);
+    component.selection.hostIds.set(['host-1']);
+    await component.preview('dependencies'); fixture.detectChanges();
+    expect(service.simulate).toHaveBeenCalledOnce();
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('install · libnew');
+    expect(text).toContain('remove · linux-image-test');
+    expect(text).toContain('Protected · blocked');
+    expect(text).not.toContain('No package updates available');
+    expect(text).not.toContain('Apply reviewed updates');
+    await component.apply();
+    expect(service.apply).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('explains a completed empty preview with deferred packages: %s', async (hasDeferred) => {

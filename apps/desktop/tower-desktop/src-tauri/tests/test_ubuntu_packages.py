@@ -29,6 +29,26 @@ class PackageTests(unittest.TestCase):
             self.assertNotIn('private', str(failure.exception))
             run.assert_called_once_with(['/usr/bin/dpkg', '--audit'])
 
+    def test_dependency_simulation_shows_changes_and_cannot_launch(self):
+        cache = MagicMock(dpkg_journal_dirty=False, broken_count=0)
+        cache.get_changes.return_value = [SimpleNamespace(
+            name=name, fullname=name + ':amd64', installed=SimpleNamespace(version='1') if installed else None,
+            candidate=None if removing else SimpleNamespace(version='2'), marked_delete=removing, essential=False)
+            for name, installed, removing in [('linux-image-test', True, True), ('libnew', False, False), ('tool', True, False)]]
+        rows = helper.dependency_review(cache, {'tool'})
+        cache.upgrade.assert_called_once_with(dist_upgrade=True)
+        cache.commit.assert_not_called()
+        self.assertEqual([(r['action'], r['protected']) for r in rows],
+                         [('install', False), ('remove', True), ('replace', True)])
+        plan = self.review()['plan']
+        plan['dependencyReview'] = rows
+        digest = helper.digest(plan)
+        helper.write_json(self.directory / 'preview.json', {'plan': plan, 'digest': digest})
+        with patch.object(helper, 'command') as run:
+            result = helper.launch(self.directory, self.identifier, digest)
+            self.assertIn('cannot be installed', result['message'])
+            run.assert_not_called()
+
     def review(self):
         plan = {'identityToken': helper.identity_token(self.directory.name), 'createdAt': int(time.time()), 'packages': [
             {'name': 'curl:amd64', 'fromVersion': '1', 'toVersion': '2'}], 'failedServices': []}

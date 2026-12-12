@@ -16,6 +16,7 @@
           <p class="mb-0 mt-2 text-sm">{{ selection.selectedHosts().length }} hosts selected · <a routerLink="/hosts">Hosts</a> · <a routerLink="/groups">Groups</a></p>
         </div>
         <button matButton="filled" (click)="preview()" [disabled]="!canPreview()">Preview updates</button>
+        <button matButton (click)="preview('dependencies')" [disabled]="!canPreview()">Simulate dependency changes</button>
         <button matButton (click)="preview(true)" [disabled]="!canPreview() || selection.selectedHosts().length !== 1">Preview standalone kernel update</button>
       </div>
       @if (selection.selectedHosts().length) {
@@ -111,7 +112,19 @@
                     }
                   </section>
                 }
-                @if (plan.packages.length) {
+                @if (plan.dependencyReview; as changes) {
+                  <h4>Dependency simulation · {{ changes.length }} changes</h4>
+                  <p class="text-sm">This simulation cannot be applied. Protected changes are blocked. Use Preview updates for eligible upgrades.</p>
+                  <ul class="max-h-80 overflow-auto text-sm">
+                    @for (change of changes; track change.name) {
+                      <li class="break-words">
+                        <strong>{{ change.action }} · {{ change.name }}</strong>
+                        {{ change.fromVersion || 'absent' }} → {{ change.toVersion || 'absent' }}
+                        @if (change.protected) { <strong class="text-amber-800">Protected · blocked</strong> }
+                      </li>
+                    } @empty { <li>APT proposed no changes.</li> }
+                  </ul>
+                } @else if (plan.packages.length) {
                   <details [open]="latest.phase === 'review'">
                     <summary class="cursor-pointer text-sm font-medium">{{ plan.packages.length }} package updates</summary>
                     <div class="mt-3 max-h-80 overflow-auto">
@@ -146,7 +159,7 @@
             </li>
           }
         </ul>
-        @if (!latest.readOnly && ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review' || latest.phase === 'paused')) {
+        @if (!latest.dependencies && !latest.readOnly && ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review' || latest.phase === 'paused')) {
           <footer class="border-t border-[var(--tower-border)] bg-slate-50 p-5">
             @if (latest.kernel) {
               <p class="mt-0 text-sm">Install the reviewed kernel packages on this Ubuntu host. Reboot is a separate action.</p>

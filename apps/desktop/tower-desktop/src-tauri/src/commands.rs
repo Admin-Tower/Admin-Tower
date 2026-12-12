@@ -680,13 +680,16 @@ pub async fn preview_packages(
     state: State<'_, Arc<Backend>>,
     targets: crate::inventory::AutomationTargets,
     kernel: Option<bool>,
+    dependencies: Option<bool>,
 ) -> Result<crate::packages::Run> {
     blocking(state.inner().clone(), move |b| {
         let _dispatch = crate::release_upgrades::maintenance_lock(&b.store)?;
         let (label, hosts) = b.store.automation_snapshot(&targets)?;
         b.ensure_release_upgrade_idle(&hosts)?;
         b.ensure_reboots_idle(&hosts)?;
-        if kernel == Some(true) {
+        if dependencies == Some(true) {
+            b.packages.preview_options(&b.store, &b.environment, label, hosts, kernel == Some(true), true)
+        } else if kernel == Some(true) {
             b.packages
                 .preview_mode(&b.store, &b.environment, label, hosts, true)
         } else {

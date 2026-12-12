@@ -22,6 +22,16 @@ const HELPER: &str = include_str!("ubuntu_packages.py");
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DependencyChange {
+    name: String,
+    action: String,
+    protected: bool,
+    from_version: String,
+    to_version: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Package {
     pub name: String,
     pub from_version: String,
@@ -30,6 +40,8 @@ pub struct Package {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dependency_review: Option<Vec<DependencyChange>>,
     #[serde(default)]
     pub kernel: bool,
     #[serde(default, rename = "bootFreeMiB")]
@@ -74,7 +86,7 @@ fn compare_reviews(previous: &[Package], current: &[Package]) -> ReviewChanges {
 }
 
 fn previous_review(run: Option<&Run>, host: &Host, kernel: bool) -> Option<Vec<Package>> {
-    let review = run.filter(|r| r.phase == "review" && r.kernel == kernel && !r.active)?;
+    let review = run.filter(|r| !r.dependencies && r.phase == "review" && r.kernel == kernel && !r.active)?;
     let result = review.results.iter().find(|r| r.host.id == host.id && r.state == "ready")?;
     if serde_json::to_value(&result.host).ok()? != serde_json::to_value(host).ok()? {
         return None;
@@ -128,6 +140,8 @@ impl BatchPolicy {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default)]
+    pub dependencies: bool,
     #[serde(default, skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
     #[serde(default)]
@@ -360,6 +374,21 @@ impl Packages {
         hosts: Vec<Host>,
         kernel: bool,
     ) -> Result<Run> {
+        self.preview_options(store, env, target_label, hosts, kernel, false)
+    }
+
+    pub(crate) fn preview_options(
+        &self,
+        store: &Store,
+        env: &Environment,
+        target_label: String,
+        hosts: Vec<Host>,
+        kernel: bool,
+        dependencies: bool,
+    ) -> Result<Run> {
+        if dependencies && kernel {
+            return Err("Choose one preview mode.".into());
+        }
         if kernel && hosts.len() != 1 {
             return Err("Select exactly one Ubuntu host for standalone kernel maintenance.".into());
         }
@@ -393,6 +422,7 @@ impl Packages {
             }
         }
         let run = Run {
+            dependencies,
             read_only: false,
             record_version: 1,
             approved_at: None,
@@ -409,7 +439,7 @@ impl Packages {
             results: hosts
                 .into_iter()
                 .map(|host| HostResult {
-                    previous_packages: previous_review(session.run.as_ref(), &host, kernel),
+                    previous_packages: if dependencies { None } else { previous_review(session.run.as_ref(), &host, kernel) },
                     review_changes: None,
                     transitions: Vec::new(),
                     health_outcomes: Default::default(),
@@ -453,6 +483,9 @@ impl Packages {
             return Err("Application is closing.".into());
         }
         let mut run = session.run.clone().ok_or("Preview packages first.")?;
+        if run.dependencies || run.results.iter().any(|r| r.plan.as_ref().is_some_and(|p| p.dependency_review.is_some())) {
+            return Err("Dependency simulations cannot be installed.".into());
+        }
         let paused = run.phase == "paused";
         let continuing = run.phase == "canary-review" || paused;
         if run.id != id
@@ -625,9 +658,11 @@ impl Packages {
         if thread::Builder::new()
             .name("ubuntu-packages".into())
             .spawn(move || {
-                let kernel = shared.lock().ok().and_then(|session| session.run.as_ref().map(|run| run.kernel)).unwrap_or_default();
+                let preview_action = shared.lock().ok().and_then(|session| session.run.as_ref().map(|run| {
+                    if run.dependencies { "dependency-preview" } else if run.kernel { "kernel-preview" } else { "preview" }
+                })).unwrap_or("preview");
                 let remote = |host: &Host, env: &Environment, action: &str, id: &str, digest: &str| {
-                    let remote_action = if kernel && action == "preview" { "kernel-preview" } else { action };
+                    let remote_action = if action == "preview" { preview_action } else { action };
                     crate::maintenance_health::verify(host, env, action, || remote_logged(&shared, host, env, remote_action, id, digest))
                 };
                 let batch_policy = session_batch_policy(&shared, mode);
@@ -1099,7 +1134,7 @@ pub(crate) fn remote_log(host: &Host, env: &Environment, id: &str) -> Result<Str
 
 fn remote(host: &Host, env: &Environment, action: &str, id: &str, digest: &str) -> Result<Value> {
     inventory::validate_id(id)?;
-    if !matches!(action, "preview" | "kernel-preview" | "apply" | "status")
+    if !matches!(action, "preview" | "kernel-preview" | "dependency-preview" | "apply" | "status")
         || (!digest.is_empty()
             && (digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())))
     {
@@ -1168,7 +1203,7 @@ fn invoke_script(
         if child.0.try_wait().map_err(|e| e.to_string())?.is_some() {
             break;
         }
-        let timeout = if matches!(action, "preview" | "kernel-preview") { 300 } else { 60 };
+        let timeout = if matches!(action, "preview" | "kernel-preview" | "dependency-preview") { 300 } else { 60 };
         if started.elapsed() > Duration::from_secs(timeout) {
             return Err("Ansible response timed out. An already launched server update may still be running.".into());
         }
@@ -1308,6 +1343,7 @@ mod tests {
 
     fn fixture() -> Run {
         Run {
+            dependencies: false,
             read_only: false,
             record_version: 1,
             approved_at: None,
@@ -1352,6 +1388,7 @@ mod tests {
                     logs: String::new(),
                     log_error: String::new(),
                     plan: Some(Plan {
+                        dependency_review: None,
                         kernel: false,
                         boot_free_mi_b: None,
                         boot_target: None,
@@ -1750,6 +1787,10 @@ mod tests {
             result.host = store.save(None, result.host.settings.clone()).unwrap();
         }
         let id = run.id.clone();
+        run.dependencies = true;
+        packages.session.lock().unwrap().run = Some(run.clone());
+        assert!(packages.apply(&store, &env, &id, None, None, None).unwrap_err().contains("cannot be installed"));
+        run.dependencies = false;
         packages.session.lock().unwrap().run = Some(run);
         assert!(packages
             .apply(&store, &env, &id, None, None, None)

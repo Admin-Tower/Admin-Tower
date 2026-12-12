@@ -79,10 +79,11 @@ export class Packages implements OnInit {
   });
   readonly emptyPreview = computed(() => {
     const run = this.run();
-    return run?.phase === 'review' && !run.active && run.results.length > 0
+    return run?.phase === 'review' && !run.dependencies && !run.active && run.results.length > 0
       && run.results.every(r => r.state === 'ready' && r.plan?.packages.length === 0);
   });
   resultLabel(result: PackageRun['results'][number]) {
+    if (result.state === 'ready' && result.plan?.dependencyReview) return 'Simulation only';
     if (result.state === 'ready' && result.plan?.packages.length === 0) {
       return result.plan.deferred.length ? 'Updates deferred' : 'Up to date';
     }
@@ -100,7 +101,7 @@ export class Packages implements OnInit {
     && !this.run()?.readOnly && !this.run()?.active && !this.unresolved() && this.selection.selectedHosts().length > 0 && !this.selection.missingCount());
   readonly canApply = computed(() => {
     const run = this.run();
-    return this.desktop && !this.pending() && !this.pollError() && !!run && !run.readOnly && !run.active &&
+    return this.desktop && !this.pending() && !this.pollError() && !!run && !run.dependencies && !run.readOnly && !run.active &&
       ['review', 'canary-review', 'paused'].includes(run.phase)
       && run.results.some(result => result.state === 'ready')
       && run.results.every(result => result.state === 'ready' || (run.phase === 'canary-review' &&
@@ -146,11 +147,12 @@ export class Packages implements OnInit {
     }
     if (this.run()?.active || this.run()?.readOnly) this.timer = setTimeout(() => void this.poll(), 1500);
   }
-  async preview(kernel = false) {
+  async preview(kernel: boolean | 'dependencies' = false) {
     if (!this.canPreview()) return;
     const targets = this.selection.snapshot();
     await this.perform(async () => {
-      const run = await (kernel ? this.service.preview(targets, true) : this.service.preview(targets));
+      const run = await (kernel === 'dependencies' ? this.service.simulate(targets)
+        : kernel ? this.service.preview(targets, true) : this.service.preview(targets));
       this.canaryHostId.set('');
       this.batchSize.set(1);
       this.failureLimit.set(1);
