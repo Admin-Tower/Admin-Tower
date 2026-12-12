@@ -32,6 +32,12 @@
           @if (!latest.readOnly && unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh reboot status</button> }
           @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="reboot" [run]="latest" /> }
         </header>
+        @if (latest.excluded?.length) {
+          <section class="m-4 rounded border border-amber-300 p-3 text-sm">
+            <strong>Excluded from this run</strong>
+            <ul>@for (entry of latest.excluded; track entry.id) { <li>{{ entry.name }} · {{ entry.reason }}</li> }</ul>
+          </section>
+        }
         <tower-target-drift [baseline]="reviewBaseline()" [hosts]="reviewHostsSnapshot()" />
         @if (latest.active) { <mat-progress-bar mode="indeterminate" aria-label="Reboot progress" /> }
         @if (latest.expectedKernel; as expected) { <p class="px-5 text-sm">The new boot must use kernel {{ expected }} and pass the configured health checks.</p> }

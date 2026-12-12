@@ -29,6 +29,7 @@ export interface PackageRun {
   dependencies?: boolean;
   id: string;
   targetLabel: string;
+  excluded?: { id: string; name: string; reason: string }[];
   phase: 'preview' | 'review' | 'apply' | 'canary-review' | 'paused' | 'finished';
   canaryHostId?: string;
   batchPolicy?: BatchPolicy;

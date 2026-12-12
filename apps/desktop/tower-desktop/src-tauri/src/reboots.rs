@@ -65,6 +65,8 @@ pub struct HostResult {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default)]
+    pub excluded: Vec<inventory::Exclusion>,
     #[serde(default, skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
     #[serde(default)]
@@ -299,6 +301,7 @@ impl Reboots {
         {
             return Err("A reboot is active or unconfirmed. Refresh its status first.".into());
         }
+        let (hosts, excluded) = inventory::maintenance_targets(hosts)?;
         if let Some(previous) = &session.run {
             for result in &previous.results {
                 crate::maintenance_history::archive_snapshot(
@@ -316,6 +319,7 @@ impl Reboots {
             }
         }
         let run = Run {
+            excluded,
             read_only: false,
             record_version: 1,
             approved_at: None,
@@ -369,6 +373,10 @@ impl Reboots {
             return Err("Application is closing.".into());
         }
         let mut run = session.run.clone().ok_or("Preview reboots first.")?;
+        store.verify_exclusions(&run.excluded)?;
+        if run.results.iter().any(|r| r.host.settings.maintenance_exclusion.is_some()) {
+            return Err("Target excluded from maintenance. Preview again.".into());
+        }
         if run.id != id
             || run.active
             || run.phase != "review"
@@ -474,6 +482,12 @@ impl Reboots {
                             check.run(host, env)?;
                         }
                         return Ok(health);
+                    }
+                    if action == "apply" {
+                        let store = Store { directory: directory.clone() };
+                        if store.get(&host.id)?.settings.maintenance_exclusion.is_some() {
+                            return Ok(json!({"state": "failed", "message": "Host excluded before dispatch. No change submitted."}));
+                        }
                     }
                     crate::maintenance_health::verify(host, env, action, || remote(&shared, host, env, action, id, boot_id))
                 });
@@ -940,6 +954,7 @@ mod tests {
 
     fn fixture() -> Run {
         Run {
+            excluded: Vec::new(),
             read_only: false,
             record_version: 1,
             approved_at: None,
@@ -966,6 +981,7 @@ mod tests {
                             port: 22,
                             tags: Vec::new(),
                             maintenance_note: None,
+                            maintenance_exclusion: None,
                             console_url: None,
                             jump_host: None,
                             maintenance_check: None,

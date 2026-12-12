@@ -16,6 +16,7 @@ export interface HostInput {
   authentication: Authentication;
   tags?: string[];
   maintenanceNote?: string;
+  maintenanceExclusion?: string;
   consoleUrl?: string;
   jumpHost?: JumpHost;
   maintenanceCheck?: MaintenanceCheck;

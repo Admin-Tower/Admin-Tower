@@ -310,6 +310,9 @@ pub fn start(
         return Err("An upgrade is unresolved. Refresh its status before starting another.".into());
     }
     let host = store.get(id)?;
+    if let Some(reason) = &host.settings.maintenance_exclusion {
+        return Err(format!("Host excluded from maintenance · {reason}"));
+    }
     check_maintenance(&host)?;
     let assessment = crate::upgrade_readiness::assess(&host, env);
     if assessment.machine_id.is_some() && !assessment.matches_identity(host_revision) {
@@ -541,6 +544,7 @@ mod tests {
                     },
                     tags: Vec::new(),
                     maintenance_note: None,
+                    maintenance_exclusion: None,
                     console_url: None,
                     jump_host: None,
                     maintenance_check: Some(crate::maintenance_health::Check::Service {

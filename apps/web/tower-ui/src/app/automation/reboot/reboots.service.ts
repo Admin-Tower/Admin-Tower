@@ -13,6 +13,7 @@ export interface BootObservation {
 export interface RebootRun {
   id: string;
   targetLabel: string;
+  excluded?: { id: string; name: string; reason: string }[];
   phase: 'preview' | 'review' | 'apply' | 'finished';
   minimumHealthy?: number;
   expectedKernel?: string;

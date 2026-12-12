@@ -73,6 +73,9 @@
       <form [formGroup]="form" (ngSubmit)="save()" class="editor" aria-labelledby="editor-heading">
         <h2 id="editor-heading">{{ editId() ? 'Edit host' : 'Add host' }}</h2>
         <label class="block py-2">Tags <input placeholder="production, web" [value]="hostTags()" [disabled]="busy()" (input)="hostTags.set($any($event.target).value)" /></label>
+        <label class="block py-2">Exclude from package updates, reboots and release upgrades
+          <input maxlength="500" placeholder="Reason · leave blank to allow maintenance" [value]="maintenanceExclusion()" [disabled]="busy()" (input)="maintenanceExclusion.set($any($event.target).value)" />
+        </label>
         <label class="block py-2">Maintenance notes <textarea rows="3" maxlength="2000" [value]="maintenanceNote()" [disabled]="busy()" (input)="maintenanceNote.set($any($event.target).value)"></textarea></label>
         <label class="block py-2">Recovery console link <input type="url" maxlength="512" [value]="consoleUrl()" [disabled]="busy()" (input)="consoleUrl.set($any($event.target).value)" /></label>
         <label class="block py-2"><input type="checkbox" [checked]="jumpEnabled()" (change)="jumpEnabled.set($any($event.target).checked)" /> Connect through an SSH jump host</label>
@@ -280,6 +283,7 @@
                     <span class="size-2.5 rounded-full ring-4 {{ ping.color }}" [class.motion-safe:animate-pulse]="ping.outcome === 'waiting'" aria-hidden="true"></span>
                   </button>
                 }
+                @if (host.settings.maintenanceExclusion; as reason) { <p class="text-amber-800">Maintenance excluded · {{ reason }}</p> }
                 <h2><a [routerLink]="['/hosts', host.id]">{{ host.settings.name }}</a></h2><span class="protocol">SSH</span></div>
                 @if (pingStatuses().get(host.id); as ping) {
                   <div [id]="'ping-details-' + host.id" [hidden]="expandedPing() !== host.id || (rebootHost()?.id === host.id && rebootFeedback().busy)" class="my-2 max-w-full break-words text-xs text-[var(--tower-muted)]">
@@ -423,7 +427,7 @@
                 </button>
               </span>
               <span matTooltip="Reboot now · interrupts services">
-                <button mat-icon-button (click)="quickReboot(host)" [disabled]="busy() || rebootPending() || !!rowReboot()?.active" [attr.aria-label]="'Reboot ' + host.settings.name">
+                <button mat-icon-button (click)="quickReboot(host)" [disabled]="!!host.settings.maintenanceExclusion || busy() || rebootPending() || !!rowReboot()?.active" [attr.aria-label]="'Reboot ' + host.settings.name">
                   <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M20 7v5h-5 M20 12a8 8 0 1 0-2 5 M20 7v5'}" />
                 </button>
               </span>

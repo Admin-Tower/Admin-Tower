@@ -149,6 +149,8 @@ impl BatchPolicy {
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     #[serde(default)]
+    pub excluded: Vec<inventory::Exclusion>,
+    #[serde(default)]
     pub dependencies: bool,
     #[serde(default, skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
@@ -413,6 +415,7 @@ impl Packages {
         {
             return Err("An update is active or unconfirmed. Refresh its status first.".into());
         }
+        let (hosts, excluded) = inventory::maintenance_targets(hosts)?;
         if let Some(previous) = &session.run {
             for result in &previous.results {
                 crate::maintenance_history::archive_snapshot(
@@ -430,6 +433,7 @@ impl Packages {
             }
         }
         let run = Run {
+            excluded,
             dependencies,
             read_only: false,
             record_version: 1,
@@ -492,6 +496,10 @@ impl Packages {
             return Err("Application is closing.".into());
         }
         let mut run = session.run.clone().ok_or("Preview packages first.")?;
+        store.verify_exclusions(&run.excluded)?;
+        if run.results.iter().any(|r| r.host.settings.maintenance_exclusion.is_some()) {
+            return Err("Target excluded from maintenance. Preview again.".into());
+        }
         if run.dependencies || run.results.iter().any(|r| r.plan.as_ref().is_some_and(|p| p.dependency_review.is_some())) {
             return Err("Dependency simulations cannot be installed.".into());
         }
@@ -675,6 +683,12 @@ impl Packages {
                 })).unwrap_or("preview");
                 let remote = |host: &Host, env: &Environment, action: &str, id: &str, digest: &str| {
                     let remote_action = if action == "preview" { preview_action } else { action };
+                    if action == "apply" {
+                        let store = Store { directory: directory.clone() };
+                        if store.get(&host.id)?.settings.maintenance_exclusion.is_some() {
+                            return Ok(json!({"state": "failed", "message": "Host excluded before dispatch. No change submitted."}));
+                        }
+                    }
                     crate::maintenance_health::verify(host, env, action, || remote_logged(&shared, host, env, remote_action, id, digest))
                 };
                 let batch_policy = session_batch_policy(&shared, mode);
@@ -1370,6 +1384,7 @@ mod tests {
 
     fn fixture() -> Run {
         Run {
+            excluded: Vec::new(),
             dependencies: false,
             read_only: false,
             record_version: 1,
@@ -1401,6 +1416,7 @@ mod tests {
                             port: 22,
                             tags: Vec::new(),
                             maintenance_note: None,
+                            maintenance_exclusion: None,
                             console_url: None,
                             jump_host: None,
                             maintenance_check: None,
@@ -1797,6 +1813,25 @@ mod tests {
         .unwrap();
         assert_eq!(calls, 1);
     }
+    #[test]
+    fn exclusions_remove_targets_and_invalidate_review_on_change() {
+        let directory = test_directory();
+        let store = Store { directory: directory.path().to_owned() };
+        let mut run = fixture();
+        let mut settings = run.results.pop().unwrap().host.settings;
+        settings.maintenance_exclusion = Some("Backup in progress".into());
+        let excluded = store.save(None, settings.clone()).unwrap();
+        let error = inventory::maintenance_targets(vec![excluded.clone()]).unwrap_err();
+        assert!(error.contains("Backup in progress"));
+        let (eligible, exclusions) = inventory::maintenance_targets(vec![run.results[0].host.clone(), excluded.clone()]).unwrap();
+        assert_eq!(eligible.len(), 1);
+        assert_eq!(exclusions[0].id, excluded.id);
+        store.verify_exclusions(&exclusions).unwrap();
+        settings.maintenance_exclusion = None;
+        store.save(Some(excluded.id), settings).unwrap();
+        assert!(store.verify_exclusions(&exclusions).is_err());
+    }
+
     #[test]
     fn a_stale_or_missing_preview_never_starts_a_worker() {
         let directory = test_directory();

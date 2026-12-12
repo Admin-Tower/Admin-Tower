@@ -25,6 +25,13 @@ describe('Reboot review', () => {
     fixture = TestBed.createComponent(Reboot); component = fixture.componentInstance; await fixture.whenStable();
   });
   afterEach(() => fixture.destroy());
+  it('shows the exclusion reason outside the eligible host list', async () => {
+    service.latest.mockResolvedValue({ ...review, excluded: [{ id: 'excluded', name: 'DB', reason: 'Snapshot running' }] });
+    await component.poll(); fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('DB · Snapshot running');
+    expect(component.run()?.results).toHaveLength(1);
+  });
+
   it('saves target references and requires a fresh template review without restoring approval', async () => {
     const storage = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) });

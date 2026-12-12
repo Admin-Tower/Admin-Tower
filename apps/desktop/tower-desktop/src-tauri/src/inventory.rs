@@ -35,6 +35,8 @@ pub struct HostInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintenance_note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance_exclusion: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub console_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jump_host: Option<JumpHost>,
@@ -61,6 +63,7 @@ impl JumpHost {
             authentication: self.authentication.clone(),
             tags: vec![],
             maintenance_note: None,
+            maintenance_exclusion: None,
             console_url: None,
             jump_host: None,
             maintenance_check: None,
@@ -72,6 +75,30 @@ impl JumpHost {
 pub struct Host {
     pub id: String,
     pub settings: HostInput,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Exclusion {
+    pub id: String,
+    pub name: String,
+    pub reason: String,
+}
+
+pub fn maintenance_targets(hosts: Vec<Host>) -> Result<(Vec<Host>, Vec<Exclusion>)> {
+    let mut eligible = Vec::new();
+    let mut excluded = Vec::new();
+    for host in hosts {
+        if let Some(reason) = host.settings.maintenance_exclusion {
+            excluded.push(Exclusion { id: host.id, name: host.settings.name, reason });
+        } else {
+            eligible.push(host);
+        }
+    }
+    if eligible.is_empty() && !excluded.is_empty() {
+        return Err(format!("All targets excluded from maintenance. {}", excluded.iter()
+            .map(|entry| format!("{} · {}", entry.name, entry.reason)).collect::<Vec<_>>().join(", ")));
+    }
+    Ok((eligible, excluded))
 }
 
 impl Host {
@@ -212,6 +239,11 @@ pub fn validate_filename(name: &str) -> Result<()> {
 }
 
 pub fn validate_host(host: &HostInput) -> Result<()> {
+    if host.maintenance_exclusion.as_ref().is_some_and(|reason| {
+        reason.trim().is_empty() || reason.len() > 500 || reason.chars().any(char::is_control)
+    }) {
+        return Err("Enter a maintenance exclusion reason of up to 500 bytes on one line.".into());
+    }
     if host.maintenance_note.as_ref().is_some_and(|note| {
         note.len() > 2000
             || note
@@ -636,6 +668,18 @@ impl Store {
         File::open(&self.directory)
             .and_then(|file| file.sync_all())
             .map_err(|_| "Cannot sync inventory directory.")?;
+        Ok(())
+    }
+
+    pub fn verify_exclusions(&self, excluded: &[Exclusion]) -> Result<()> {
+        if excluded.is_empty() { return Ok(()); }
+        let current = self.list()?;
+        for entry in excluded {
+            if !current.iter().any(|host| host.id == entry.id
+                && host.settings.maintenance_exclusion.as_ref() == Some(&entry.reason)) {
+                return Err("Maintenance exclusions changed. Preview again.".into());
+            }
+        }
         Ok(())
     }
 

@@ -43,6 +43,7 @@ fn settings() -> HostInput {
         port: 22,
         tags: Vec::new(),
         maintenance_note: None,
+        maintenance_exclusion: None,
         console_url: None,
         jump_host: None,
         maintenance_check: None,

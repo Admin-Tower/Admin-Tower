@@ -493,6 +493,7 @@ export class Hosts implements OnInit {
   readonly checkKind = signal<'' | 'service' | 'http'>('');
   readonly checkTarget = signal('');
   readonly hostTags = signal('');
+  readonly maintenanceExclusion = signal('');
   readonly maintenanceNote = signal('');
   readonly consoleUrl = signal('');
   readonly jumpEnabled = signal(false);
@@ -691,6 +692,7 @@ export class Hosts implements OnInit {
     this.checkKind.set(host?.settings.maintenanceCheck?.kind ?? '');
     this.checkTarget.set(host?.settings.maintenanceCheck?.target ?? '');
     this.hostTags.set(host?.settings.tags?.join(', ') ?? '');
+    this.maintenanceExclusion.set(host?.settings.maintenanceExclusion ?? '');
     this.maintenanceNote.set(host?.settings.maintenanceNote ?? '');
     this.consoleUrl.set(host?.settings.consoleUrl ?? '');
     const jump = host?.settings.jumpHost;
@@ -743,6 +745,7 @@ export class Hosts implements OnInit {
         name: name.trim(), address: address.trim(), username: username.trim(), port,
         authentication: kind === 'agent' ? { kind, fingerprint: identity } : { kind, filename: identity },
         ...(tags.length ? { tags } : {}),
+        ...(this.maintenanceExclusion().trim() ? { maintenanceExclusion: this.maintenanceExclusion().trim() } : {}),
         ...(this.maintenanceNote().trim() ? { maintenanceNote: this.maintenanceNote().trim() } : {}),
         ...(this.consoleUrl().trim() ? { consoleUrl: this.consoleUrl().trim() } : {}),
         ...(jumpHost ? { jumpHost } : {}),
