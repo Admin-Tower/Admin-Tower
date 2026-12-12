@@ -1,0 +1,79 @@
+name: Stage Linux release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Workspace validation push run on main
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  attestations: read
+  contents: write
+
+concurrency:
+  group: stage-linux-release
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - name: Verify the selected main build and its signed installers
+        id: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $RUN_ID =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          commit=$(jq -er '
+            select(.path == ".github/workflows/validate.yml" and .event == "push" and .head_branch == "main" and .conclusion == "success")
+            | .head_sha | select(test("^[a-f0-9]{40}$"))
+          ' <<< "$run")
+          test "$commit" = "$GITHUB_SHA"
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/apps/desktop/tower-desktop/src-tauri/tauri.conf.json?ref=$commit" \
+            --jq .content | base64 --decode | jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))')
+          mkdir release
+          for arch in amd64 arm64; do
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name "admin-tower-linux-$arch-$commit" --dir "work/$arch"
+            (
+              cd "work/$arch"
+              package="Admin-Tower_${version}_${arch}.deb"
+              sha256sum --check SHA256SUMS
+              test "$(cat SOURCE_COMMIT)" = "$commit"
+              test "$(dpkg-deb --field "$package" Version)" = "$version"
+              test "$(dpkg-deb --field "$package" Architecture)" = "$arch"
+              gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/validate.yml" \
+                --source-digest "$commit" --source-ref refs/heads/main
+              mv -- "$package" ../../release/
+            )
+          done
+          (
+            cd release
+            printf '%s\n' "$commit" > SOURCE_COMMIT
+            sha256sum ./*.deb SOURCE_COMMIT > SHA256SUMS
+          )
+          printf 'tag=v%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release draft
+        shell: bash
+        env:
+          TAG: ${{ steps.candidate.outputs.tag }}
+          COMMIT: ${{ steps.candidate.outputs.commit }}
+        run: |
+          set -euo pipefail
+          printf 'Candidate commit: `%s`\n\nValidation: %s/%s/actions/runs/%s\n' \
+            "$COMMIT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RUN_ID" > release-notes.md
+          gh release create "$TAG" release/*.deb release/SHA256SUMS release/SOURCE_COMMIT \
+            --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --draft \
+            --title "$TAG" --notes-file release-notes.md

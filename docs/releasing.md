@@ -132,6 +132,15 @@ journal. It records fixed event descriptions such as downloading,
 configuring, and rebooting. The live view displays the remote installer output
 while the desktop can reach the guest.
 
+## Stage a release draft
+
+After promotion, run **Stage Linux release draft** on `main` and provide the
+successful **Workspace validation** push run ID for the current `main` commit.
+The workflow verifies both package checksums, provenance, architecture and
+version before attaching the two packages, combined checksum manifest, and
+source commit to a draft. Review that draft and add the release notes before
+publishing. A duplicate release tag stops draft creation.
+
 ## Linux installer architecture and provenance
 
 The workspace workflow builds native Debian installers for amd64 and arm64.
