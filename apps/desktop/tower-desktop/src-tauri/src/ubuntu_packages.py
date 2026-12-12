@@ -317,6 +317,35 @@ def kernel_track(packages):
     return {'kernelFlavor': current[2], 'bootTarget': target[0], 'runningKernel': running}
 
 
+def fallback_capacity(running, free_mib, boot=Path('/boot')):
+    image, initrd = 'vmlinuz-' + running, 'initrd.img-' + running
+    sizes = []
+    for name in (image, initrd):
+        artifact = boot / name
+        if not artifact.is_file() or artifact.is_symlink() or artifact.stat().st_size == 0:
+            raise RuntimeError('Running kernel fallback image or initramfs is missing.')
+        sizes.append(artifact.stat().st_size)
+    config = boot / 'grub/grub.cfg'
+    if not config.is_file():
+        raise RuntimeError('Cannot verify a GRUB fallback entry for the running kernel.')
+    # Require both artifacts in one normal menu entry, never in separate stanzas.
+    entries = re.split(r'(?m)^[ \t]*menuentry[ \t]+', config.read_text(errors='replace'))[1:]
+    def matches(entry):
+        body = re.split(r'(?m)^[ \t]*}', entry, maxsplit=1)[0]
+        if running not in entry.split('\n', 1)[0] or 'recovery' in body.lower():
+            return False
+        return all(re.search(r'(?m)^[ \t]*' + cmd + r'(?:efi)?[ \t]+/(?:boot/)?' +
+                             re.escape(name) + r'(?=\s|$)', body)
+                   for cmd, name in [('linux', image), ('initrd', initrd)])
+    if not any(matches(entry) for entry in entries):
+        raise RuntimeError('Cannot verify a GRUB fallback entry for the running kernel.')
+    # Allow for a new image and temporary initramfs generation, retaining the current pair.
+    required = max(512, (2 * sum(sizes) + 2**20 - 1) // 2**20 + 128)
+    if free_mib < required:
+        raise RuntimeError(f'Preserving the running kernel requires at least {required} MiB free in /boot.')
+    return required
+
+
 def kernel_preflight():
     if not any(line.strip().replace('"', '') == 'ID=ubuntu' for line in Path('/etc/os-release').read_text().splitlines()):
         raise RuntimeError('Standalone kernel updates require Ubuntu.')
@@ -372,6 +401,8 @@ def preview(directory, kernel=False, dependencies=False):
             plan['kernel'] = True
             plan['bootFreeMiB'] = boot_free
             plan.update(kernel_track(packages))
+            if packages:
+                plan['bootRequiredMiB'] = fallback_capacity(plan['runningKernel'], boot_free)
     result = {'state': 'ready', 'plan': plan, 'digest': digest(plan),
               'rebootRequired': Path('/var/run/reboot-required').exists(),
               'message': 'Preview ready. Package indexes refreshed; no packages installed.'}
@@ -491,7 +522,7 @@ def worker(directory, expected_digest):
             preflight()
             kernel = review['plan'].get('kernel') is True
             if kernel:
-                kernel_preflight()
+                boot_free = kernel_preflight()
             # Keep the APT frontend lock from revalidation through commit. Nested
             # python-apt SystemLock instances are reference counted by libapt.
             with apt_pkg.SystemLock():
@@ -499,6 +530,10 @@ def worker(directory, expected_digest):
                 proposed = kernel_changes(cache, set(command(['/usr/bin/apt-mark', 'showhold']).splitlines())) if kernel else changes(cache)
                 if kernel and any(review['plan'].get(key) != value for key, value in kernel_track(proposed).items()):
                     raise RuntimeError('Kernel track or expected boot entry changed. Preview again.')
+                if kernel:
+                    required = fallback_capacity(review['plan']['runningKernel'], boot_free)
+                    if review['plan'].get('bootRequiredMiB') != required:
+                        raise RuntimeError('Fallback capacity changed. Preview again.')
                 if proposed != review['plan']['packages']:
                     raise RuntimeError('Package state changed since preview. No packages installed; preview again.')
                 space_for(cache)

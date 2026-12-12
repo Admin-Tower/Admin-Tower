@@ -46,6 +46,8 @@ pub struct Plan {
     pub kernel: bool,
     #[serde(default, rename = "bootFreeMiB")]
     pub boot_free_mi_b: Option<u64>,
+    #[serde(default, rename = "bootRequiredMiB")]
+    pub boot_required_mi_b: Option<u64>,
     #[serde(default)]
     pub boot_target: Option<String>,
     #[serde(default)]
@@ -562,7 +564,7 @@ impl Packages {
                 return Err("Inventory changed since preview. Preview again.".into());
             }
             let plan = result.plan.as_ref().ok_or("Missing package preview.")?;
-            if run.kernel && (!plan.kernel || plan.kernel_flavor.is_none() || plan.running_kernel.is_none() || plan.boot_target.is_none()) {
+            if run.kernel && (!plan.kernel || plan.boot_required_mi_b.is_none() || plan.kernel_flavor.is_none() || plan.running_kernel.is_none() || plan.boot_target.is_none()) {
                 return Err("Kernel track or boot entry unavailable. Preview again.".into());
             }
             if now < plan.created_at || now - plan.created_at > 900 {
@@ -1417,6 +1419,7 @@ mod tests {
                         dependency_review: None,
                         kernel: false,
                         boot_free_mi_b: None,
+                        boot_required_mi_b: None,
                         boot_target: None,
                         kernel_flavor: None,
                         running_kernel: None,

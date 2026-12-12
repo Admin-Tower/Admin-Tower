@@ -166,11 +166,12 @@ describe('Ubuntu package updates', () => {
   it('requires a kernel track and an expected entry before approval', async () => {
     service.latest.mockResolvedValue({ ...review, kernel: true });
     await component.poll(); expect(component.canApply()).toBe(false);
-    const plan = { ...review.results[0].plan, kernelFlavor: 'generic', runningKernel: '6.8.0-41-generic', bootTarget: '6.8.0-42-generic' };
+    const plan = { ...review.results[0].plan, bootRequiredMiB: 512, kernelFlavor: 'generic', runningKernel: '6.8.0-41-generic', bootTarget: '6.8.0-42-generic' };
     service.latest.mockResolvedValue({ ...review, kernel: true, results: [{ ...review.results[0], plan }] });
     await component.poll(); fixture.detectChanges();
     expect(component.canApply()).toBe(true);
     expect(fixture.nativeElement.textContent).toContain('Ubuntu flavor · generic');
+    expect(fixture.nativeElement.textContent).toContain('GRUB fallback verified · 512 MiB required');
     expect(fixture.nativeElement.textContent).toContain('Expected boot entry · Linux 6.8.0-42-generic');
   });
 

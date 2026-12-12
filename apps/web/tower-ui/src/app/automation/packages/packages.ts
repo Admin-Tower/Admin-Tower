@@ -102,7 +102,7 @@ export class Packages implements OnInit {
   readonly canApply = computed(() => {
     const run = this.run();
     return this.desktop && !this.pending() && !this.pollError() && !!run && !run.dependencies && !run.readOnly && !run.active &&
-      (!run.kernel || run.results.every(({ plan }) => plan?.kernelFlavor && plan.runningKernel && plan.bootTarget)) &&
+      (!run.kernel || run.results.every(({ plan }) => plan?.bootRequiredMiB && plan.kernelFlavor && plan.runningKernel && plan.bootTarget)) &&
       ['review', 'canary-review', 'paused'].includes(run.phase)
       && run.results.some(result => result.state === 'ready')
       && run.results.every(result => result.state === 'ready' || (run.phase === 'canary-review' &&

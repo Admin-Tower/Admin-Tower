@@ -65,6 +65,30 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'changed'):
             helper.validate_plan(result, result['digest'])
 
+    def test_fallback_requires_real_artifacts_one_normal_entry_and_space(self):
+        running = '6.8.0-42-generic'
+        boot = self.directory
+        (boot / 'grub').mkdir()
+        cfg = boot / 'grub/grub.cfg'
+        image = boot / ('vmlinuz-' + running)
+        initrd = boot / ('initrd.img-' + running)
+        image.write_bytes(b'image')
+        with self.assertRaisesRegex(RuntimeError, 'missing'):
+            helper.fallback_capacity(running, 700, boot)
+        initrd.write_bytes(b'initrd')
+        linux = f"menuentry 'Ubuntu, with Linux {running}' {{\n linux /boot/{image.name} root=UUID=x\n"
+        ramdisk = f" initrd /boot/{initrd.name}\n}}\n"
+        for text in [linux + "}\nmenuentry 'Other' {\n" + ramdisk, linux.replace('Ubuntu', 'recovery') + ramdisk]:
+            cfg.write_text(text)
+            with self.assertRaisesRegex(RuntimeError, 'GRUB'):
+                helper.fallback_capacity(running, 700, boot)
+        cfg.write_text(linux + ramdisk)
+        self.assertEqual(helper.fallback_capacity(running, 512, boot), 512)
+        with initrd.open('wb') as output:
+            output.truncate(220 * 2**20)
+        with self.assertRaisesRegex(RuntimeError, 'Preserving'):
+            helper.fallback_capacity(running, 512, boot)
+
     def test_kernel_track_requires_one_new_image_of_the_running_flavor(self):
         image = {'name': 'linux-image-6.8.0-42-generic:amd64'}
         with patch.object(helper.os, 'uname', return_value=SimpleNamespace(release='6.8.0-41-generic')):

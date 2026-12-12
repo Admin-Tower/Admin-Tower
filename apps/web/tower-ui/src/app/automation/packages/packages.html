@@ -98,6 +98,7 @@
                 <p class="mb-2 mt-3 text-xs text-[var(--tower-muted)]">{{ plan.os }} · Previewed {{ plan.createdAt * 1000 | date:'medium' }}</p>
                 @if (latest.kernel) {
                   <p class="text-sm">Ubuntu flavor · {{ plan.kernelFlavor || 'unconfirmed' }} · Running {{ plan.runningKernel || 'unknown' }}</p>
+                  @if (plan.bootRequiredMiB) { <p class="text-sm">GRUB fallback verified · {{ plan.bootRequiredMiB }} MiB required in /boot to retain the running kernel.</p> }
                   <p class="text-sm">/boot free {{ plan.bootFreeMiB }} MiB. @if (plan.bootTarget) { Expected boot entry · Linux {{ plan.bootTarget }} after a separately approved reboot. }</p>
                 }
                 @if (result.reviewChanges; as delta) {
