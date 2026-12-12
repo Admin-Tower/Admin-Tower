@@ -47,3 +47,21 @@ export function due(schedule: ReviewSchedule, now: number) {
   return occurrences(schedule, now, 8, 0).map(entry => entry.instants[0])
     .filter(time => time > after && time <= now).pop();
 }
+
+export function forecast(schedule: ReviewSchedule, now: number) {
+  if (!validSchedule(schedule)) return [];
+  const currentWall = new Date(localClock(schedule.zone)(now)).toISOString().slice(0, 16).replace('T', ' ');
+  const lines: string[] = [];
+  let upcoming = 0;
+  for (const { wall, instants } of occurrences(schedule, now, 0, 32)) {
+    if (!instants.length) {
+      if (wall > currentWall) lines.push(wall + ' · skipped because this local time does not exist');
+      continue;
+    }
+    if (instants[0] <= now) continue;
+    const utc = new Date(instants[0]).toISOString().slice(0, 16).replace('T', ' ');
+    lines.push(wall + ' · ' + utc + ' UTC' + (instants.length > 1 ? ' · repeated local time, first occurrence only' : ''));
+    if (++upcoming === 3) break;
+  }
+  return lines;
+}

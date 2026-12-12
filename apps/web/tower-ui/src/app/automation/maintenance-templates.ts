@@ -1,4 +1,4 @@
-import { ReviewSchedule, validSchedule } from './review-schedule';
+import { forecast, ReviewSchedule, validSchedule } from './review-schedule';
 import { TargetBaseline, validMembers } from './target-drift';
 import { Component, computed, inject, Injectable, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -104,7 +104,7 @@ export class MaintenanceTemplates {
             <button matButton [disabled]="disabled()" (click)="preview.emit(item)">Preview {{ item.name }} · {{ item.action }}</button>
             <span>{{ item.targets.hostIds.length }} hosts · {{ item.targets.groupIds.length }} groups</span>
             <button matButton [disabled]="disabled()" (click)="store.remove(item)" [attr.aria-label]="'Remove ' + item.name">Remove</button>
-            <details>
+            <details (input)="previewTimes.set(null)" (change)="previewTimes.set(null)">
               <summary class="cursor-pointer">{{ item.schedule ? 'Reminder · ' + item.schedule.time + ' ' + item.schedule.zone : 'Add reminder' }}</summary>
               <p>Reminders run while Admin-Tower is open. The latest missed review appears on startup.</p>
               <label>Repeat
@@ -116,6 +116,17 @@ export class MaintenanceTemplates {
               </label>
               <label>Time <input #time type="time" [value]="item.schedule?.time ?? '09:00'"></label>
               <label>Time zone <input #zone maxlength="100" [value]="item.schedule?.zone ?? localZone"></label>
+              <button matButton (click)="showTimes(item, +weekday.value, time.value, zone.value)">Preview next three reminders</button>
+              @if (previewTimes(); as preview) {
+                @if (preview.item === item) {
+                  <div role="status">
+                    @if (preview.lines.length) {
+                      <strong>Local time in {{ preview.zone }} and corresponding UTC time</strong>
+                      <ul>@for (line of preview.lines; track line) { <li>{{ line }}</li> }</ul>
+                    } @else { Choose a valid reminder time and time zone. }
+                  </div>
+                }
+              }
               <button matButton (click)="schedule(item, +weekday.value, time.value, zone.value)">Save reminder</button>
               @if (item.schedule) {
                 <button matButton (click)="removeSchedule(item)">Remove reminder</button>
@@ -132,6 +143,12 @@ export class TemplateList {
   readonly store = inject(MaintenanceTemplates);
   readonly days = ['Daily', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   readonly localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  readonly previewTimes = signal<{ item: Template; zone: string; lines: string[] } | null>(null);
+  showTimes(item: Template, weekday: number, time: string, zone: string) {
+    const now = Date.now();
+    const lines = forecast({ weekday, time, zone: zone.trim(), since: now }, now);
+    this.previewTimes.set({ item, zone: zone.trim(), lines });
+  }
   schedule(item: Template, weekday: number, time: string, zone: string) {
     this.store.updateSchedule({ ...item, schedule: { weekday, time, zone: zone.trim(), since: Date.now() } });
   }
