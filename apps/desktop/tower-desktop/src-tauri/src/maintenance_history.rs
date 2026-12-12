@@ -9,6 +9,13 @@ use std::{
 };
 
 const HISTORY_LIMIT: usize = 20;
+const MAX_HISTORY_BYTES: u64 = 1024 * 1024;
+
+// Unknown or future states must never disappear under the closed-run limit.
+fn closed(state: &str) -> bool {
+    matches!(state, "successful" | "succeeded" | "restored" | "failed" | "skipped"
+        | "cancelled" | "unreachable" | "timed-out" | "ready")
+}
 static HISTORY_WRITE: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -64,7 +71,7 @@ fn path(directory: &Path, host_id: &str, action: &str) -> Result<PathBuf> {
 fn load(path: &Path) -> Result<Vec<Stored>> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        _ => serde_json::from_reader(inventory::protected_file(path, true)?.take(128 * 1024))
+        _ => serde_json::from_reader(inventory::protected_file(path, true)?.take(MAX_HISTORY_BYTES))
             .map_err(|_| "Cannot read maintenance history.".into()),
     }
 }
@@ -111,9 +118,19 @@ pub(crate) fn archive_snapshot(
             snapshot,
         },
     );
-    entries.truncate(HISTORY_LIMIT);
+    let mut completed = 0;
+    entries.retain(|entry| {
+        if !closed(&entry.state) {
+            return true;
+        }
+        completed += 1;
+        completed <= HISTORY_LIMIT
+    });
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     serde_json::to_writer(&mut file, &entries).map_err(|e| e.to_string())?;
+    if file.as_file().metadata().map_err(|e| e.to_string())?.len() > MAX_HISTORY_BYTES {
+        return Err("History exceeds the storage limit. Preserve unresolved runs and review the profile before continuing.".into());
+    }
     file.flush()
         .and_then(|_| file.as_file().sync_all())
         .map_err(|e| e.to_string())?;
@@ -144,6 +161,24 @@ pub(crate) fn for_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closed_retention_never_evicts_active_or_unresolved_records() {
+        let directory = tempfile::tempdir().unwrap();
+        let host = uuid::Uuid::new_v4().to_string();
+        let protected = ["launching", "running", "unknown", "recovery-required", "upgrading", "rebooting", "future"];
+        for state in protected {
+            archive(directory.path(), &host, "packages", &uuid::Uuid::new_v4().to_string(), state).unwrap();
+        }
+        for _ in 0..HISTORY_LIMIT + 5 {
+            archive(directory.path(), &host, "packages", &uuid::Uuid::new_v4().to_string(), "successful").unwrap();
+        }
+        let history = for_host(directory.path(), &host, "packages").unwrap();
+        assert_eq!(history.len(), HISTORY_LIMIT + protected.len());
+        for state in protected {
+            assert!(history.iter().any(|entry| entry.state == state));
+        }
+    }
 
     #[test]
     fn archived_snapshot_remains_bound_to_the_original_run() {

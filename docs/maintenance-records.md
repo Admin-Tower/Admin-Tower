@@ -56,3 +56,12 @@ Restore access to the original host and refresh its status. If the evidence
 is gone, keep the run unresolved. Never resubmit the operation to clear it.
 A cloned machine ID and copied intact run records cannot distinguish a clone
 from the original server.
+
+## Timeline retention
+
+Each host and action keeps its 20 most recent closed timeline entries.
+Superseded reviews count toward this limit. Active, unresolved and unfamiliar
+states remain outside the quota. Current journals and original migration
+backups stay separate. If the timeline would exceed 1 MiB, the write fails
+and the existing history stays intact. Preserve the profile and investigate
+unresolved records before retrying.
