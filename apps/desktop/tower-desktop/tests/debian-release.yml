@@ -1,0 +1,189 @@
+---
+- name: Disposable Debian release rehearsal
+  hosts: 127.0.0.1
+  gather_facts: false
+  become: true
+  vars:
+    evidence: "{{ lookup('env', 'ADMIN_TOWER_VM_EVIDENCE') }}"
+    marker: /var/lib/admin-tower-rehearsal
+    apt: >-
+      /usr/bin/apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any
+      -o Dpkg::Options::=--force-confold
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+    LC_ALL: C
+    NEEDRESTART_MODE: l
+  tasks:
+    - name: Require disposable VM context
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'ADMIN_TOWER_VM_QMP') | length > 0
+          - run_id is match('^[a-f0-9-]{36}$')
+          - stage in ['baseline', 'review', 'apply', 'restored']
+    - name: Verify the Bookworm guest and cloud-init identity
+      ansible.builtin.shell: |
+        set -eu
+        grep -qx 'ID=debian' /etc/os-release
+        grep -qx 'VERSION_ID="12"' /etc/os-release
+        test "$(cat /var/lib/cloud/data/instance-id)" = admin-tower-disposable
+        test "$(systemctl is-active ssh)" = active
+        test "$(systemctl is-enabled ssh)" = enabled
+      changed_when: false
+    - name: Prepare the disposable checkpoint
+      when: stage == 'baseline'
+      block:
+        - name: Bind checkpoint to this run
+          ansible.builtin.copy:
+            dest: "{{ marker }}"
+            content: "{{ run_id }}"
+            mode: '0600'
+        - name: Create a private health response directory
+          ansible.builtin.file:
+            path: /opt/tower-health
+            state: directory
+            mode: '0755'
+        - name: Bind the HTTP workload to this rehearsal
+          ansible.builtin.copy:
+            dest: /opt/tower-health/health
+            content: "{{ run_id }}"
+            mode: '0644'
+        - name: Define a loopback-only workload
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/tower-health.service
+            mode: '0644'
+            content: |
+              [Unit]
+              Description=Disposable HTTP health fixture
+              [Service]
+              DynamicUser=yes
+              ExecStart=/usr/bin/python3 -m http.server 18888 --bind 127.0.0.1 --directory /opt/tower-health
+              Restart=on-failure
+              [Install]
+              WantedBy=multi-user.target
+        - name: Enable the independent HTTP workload
+          ansible.builtin.systemd_service:
+            name: tower-health.service
+            daemon_reload: true
+            state: started
+            enabled: true
+        - name: Capture the original state
+          ansible.builtin.shell: &identity |
+            set -eu
+            cat /etc/machine-id /proc/sys/kernel/random/boot_id
+            uname -r
+            sha256sum /var/lib/dpkg/status
+            systemctl is-active tower-health.service
+          register: original
+          changed_when: false
+        - name: Save independent evidence on the controller
+          ansible.builtin.copy:
+            content: "{{ original.stdout }}"
+            dest: "{{ evidence }}/original"
+            mode: '0600'
+          delegate_to: localhost
+          vars:
+            ansible_connection: local
+          become: false
+    - name: Verify the run ID on the guest
+      ansible.builtin.command: "cat {{ marker }}"
+      register: bound
+      changed_when: false
+      failed_when: bound.stdout != run_id or bound.rc != 0
+    - name: Review the disposable guest transaction
+      when: stage == 'review'
+      block:
+        - name: Isolate the fixture from backports and use signed Debian sources
+          ansible.builtin.shell: |
+            set -eu
+            mv /etc/apt/sources.list.d /etc/apt/sources.list.d.before
+            mkdir /etc/apt/sources.list.d
+            printf '%s\n' 'deb https://deb.debian.org/debian bookworm main' \
+              'deb https://deb.debian.org/debian bookworm-updates main' \
+              'deb https://deb.debian.org/debian-security bookworm-security main' >/etc/apt/sources.list
+            {{ apt }} update
+            {{ apt }} -y --no-remove dist-upgrade
+            sed -i s/bookworm/trixie/g /etc/apt/sources.list
+            {{ apt }} update
+          timeout: 1200
+        - name: Simulate both upgrade stages
+          ansible.builtin.shell: &simulate |
+            set -eu
+            cat {{ marker }}
+            echo
+            cat /etc/apt/sources.list
+            sha256sum /var/lib/dpkg/status /var/lib/apt/lists/*InRelease
+            {{ apt }} -s upgrade
+            {{ apt }} -s dist-upgrade
+          register: preview
+          changed_when: false
+        - name: Save the review for explicit approval
+          ansible.builtin.copy:
+            content: "{{ preview.stdout }}"
+            dest: "{{ evidence }}/plan"
+            mode: '0600'
+          delegate_to: localhost
+          vars:
+            ansible_connection: local
+          become: false
+    - name: Execute only the reviewed release rehearsal
+      when: stage == 'apply'
+      block:
+        - name: Repeat the simulation before execution
+          ansible.builtin.shell: *simulate
+          register: current
+          changed_when: false
+        - name: Require exact controller approval and unchanged package state
+          ansible.builtin.assert:
+            that:
+              - lookup('file', evidence + '/approve') == run_id + ' ' + (current.stdout | hash('sha256'))
+        - name: Perform minimal and full upgrades
+          ansible.builtin.shell: |
+            set -eu
+            {{ apt }} -y upgrade
+            {{ apt }} -y dist-upgrade
+            dpkg --audit
+          timeout: 2400
+        - name: Reboot and reconnect with the pinned key
+          ansible.builtin.reboot:
+            reboot_timeout: 300
+        - name: Verify Trixie and the workload
+          ansible.builtin.shell: |
+            set -eu
+            grep -qx 'ID=debian' /etc/os-release
+            grep -qx 'VERSION_ID="13"' /etc/os-release
+            test "$(cat {{ marker }})" = '{{ run_id }}'
+            test -z "$(dpkg --audit)"
+            systemctl is-active ssh.service tower-health.service
+            systemctl is-active --quiet tower-health.service
+            systemctl is-active --quiet ssh.service
+            cat /etc/machine-id /proc/sys/kernel/random/boot_id
+            uname -r
+          register: upgraded
+          changed_when: false
+        - name: Check host continuity and new boot
+          ansible.builtin.assert:
+            that:
+              - upgraded.stdout_lines[2] == lookup('file', evidence + '/original').splitlines()[0]
+              - upgraded.stdout_lines[3] != lookup('file', evidence + '/original').splitlines()[1]
+        - ansible.builtin.debug:
+            msg: "Debian 13 SSH and HTTP active, kernel {{ upgraded.stdout_lines[4] }}, run {{ run_id }}"
+    - name: Verify the HTTP response belongs to this run
+      ansible.builtin.uri:
+        url: http://127.0.0.1:18888/health
+        use_proxy: false
+        return_content: true
+      register: health
+      retries: 10
+      delay: 2
+      until: health.content | default('') == run_id
+    - name: Compare restored SSH guest with the original checkpoint
+      when: stage == 'restored'
+      block:
+        - name: Read restored state
+          ansible.builtin.shell: *identity
+          register: restored
+          changed_when: false
+        - ansible.builtin.assert:
+            that:
+              - restored.stdout == lookup('file', evidence + '/original')
+              - run_id == lookup('file', evidence + '/run-id')

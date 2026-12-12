@@ -62,3 +62,42 @@ planning target only. The desktop blocks execution even if all checks pass.
 | Red Hat UBI 9.9 amd64, image digest `sha256:b53a088876cc7b894a4facb45f9e9833bd13f33c017208932ad24d263314c7b9` | The inventory collector read the OS and filesystem data. The hostname tool is absent and systemd service evidence is unavailable in this container. | A full RHEL VM is needed for SSH, host kernel, systemd, storage, and SELinux acceptance. |
 
 Fedora was verified against its signed [cloud image manifest](https://fedoraproject.org/cloud/download/). Reuse the Debian inspection command with `ADMIN_TOWER_VM_SSH_USER=fedora` and `ADMIN_TOWER_EXPECT_DISTRO=fedora` on the verified Fedora image. The Red Hat userspace probe used the vendor's [Universal Base Image](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/building_running_and_managing_containers/index) without network access.
+
+## Disposable Debian release and recovery rehearsal
+
+Use only a checksum-verified Bookworm generic amd64 cloud image. The test
+requires KVM, a private QMP socket, Ansible, and access to Debian mirrors.
+It uses the ephemeral VM credentials created by the wrapper. Keep the
+evidence directory private. Never run the playbook against inventory.
+
+```bash
+ADMIN_TOWER_VM_SNAPSHOT=1 ADMIN_TOWER_VM_SSH_USER=debian \
+  bash apps/desktop/tower-desktop/tests/with-ubuntu-vm.sh /path/to/verified-bookworm.qcow2 -- \
+  bash apps/desktop/tower-desktop/tests/rehearse-debian-release.sh
+```
+
+In a second terminal, set `out` to the new `admin-tower-vm-*` directory.
+Follow `$out/test.log`. The rehearsal enables a loopback HTTP service with
+a unique response, saves the guest checkpoint and refreshes the disposable
+fixture using Debian main without backports. It finishes Bookworm maintenance
+before simulating the minimal and full Trixie upgrades. The release step waits
+up to 15 minutes. Review the sources, versions, additions, replacements and
+removals in `$out/plan`. Check the run ID and digest against the review line.
+Only after accepting that exact plan, write its reviewed values.
+
+```bash
+printf '%s %s\n' "$reviewed_run_id" "$reviewed_sha256" > "$out/approve"
+```
+
+Ansible repeats the simulation and checks the approval before installing.
+After reboot, it checks Debian 13, the boot and machine identities, the package
+database, pinned SSH and the HTTP response. The controller then restores the
+checkpoint and compares the run ID, original Debian 12 release, machine ID,
+boot ID, kernel, dpkg status digest and workload. The wrapper discards the
+guest on exit. This rehearsal does not enable desktop release execution.
+
+Run `1261e6e8-d0aa-431b-ba95-3ffacf8d1df7` passed on the verified
+Bookworm image. After approval, the guest booted Debian 13 with kernel
+`6.12.121+deb13-amd64`. SSH and the run-specific HTTP response passed.
+Restoring the checkpoint recovered Debian 12 with `6.1.0-58-amd64` and
+the original identity, package digest, SSH access and workload response.
