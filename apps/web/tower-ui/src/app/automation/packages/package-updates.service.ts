@@ -28,6 +28,7 @@ export interface PackageRun {
   canaryHostId?: string;
   batchPolicy?: BatchPolicy;
   active: boolean;
+  readOnly?: boolean;
   stopRequested: boolean;
   pauseRequested?: boolean;
   results: {

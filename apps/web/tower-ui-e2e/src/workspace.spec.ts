@@ -57,14 +57,16 @@ test('searches typed workspace records with the keyboard and opens the exact run
   await page.addInitScript(() => {
     const host = { id: 'alpha', settings: { name: 'Alpha', address: 'alpha.example.com', username: 'admin', port: 22,
       authentication: { kind: 'agent', fingerprint: 'SHA256:fixture' } } };
-    const release = { id: 'example-upgrade', action: 'release-upgrade', state: 'restored', archivedAt: 1 };
+    const release = { id: 'example-upgrade', action: 'release-upgrade', state: 'restored', archivedAt: 1, archived: true,
+      snapshot: { name: 'Previous name', address: 'original.example.com', port: 2222, approvedAt: 1, kernel: false } };
+    const newer = { id: 'later-upgrade', action: 'release-upgrade', state: 'running', archivedAt: 3 };
     const reboot = { id: 'example-reboot', action: 'reboot', state: 'successful', archivedAt: 2 };
     Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string) => {
       if (/^(apply_|start_)/.test(command)) sessionStorage.setItem('dispatchedWorkspaceAction', command);
       if (command === 'list_hosts') return [host];
       if (command === 'list_host_groups') return [{ id: 'linux', name: 'Linux', memberIds: ['alpha'] }];
       if (command === 'search_maintenance_history') return { alpha: [release, reboot] };
-      if (command === 'maintenance_history') return [release, reboot];
+      if (command === 'maintenance_history') return [newer, release, reboot];
       if (command === 'inspect_host' || command === 'host_system_info') return {
         collectedAt: 2, supported: true, elevated: false, sections: [
           { id: 'system', status: 'ok', truncated: false, output: 'PRETTY_NAME="Debian GNU/Linux"' },
@@ -97,6 +99,15 @@ test('searches typed workspace records with the keyboard and opens the exact run
   await expect(page).toHaveURL(/\/hosts\/alpha\?run=example-upgrade$/);
   await expect(page.getByText('Run example-upgrade')).toBeVisible();
   await expect(page.getByText('Run example-reboot')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Previous name · original.example.com:2222')).toBeVisible();
+  await expect(page.getByText('Archived run')).toBeVisible();
+  await expect(page.getByText('Run later-upgrade')).toHaveCount(0);
+  await expect(page.getByText('View latest Release upgrade')).toHaveCount(0);
+  await page.getByText('Show all host operations').click();
+  await page.getByRole('link', { name: 'Release upgrade', exact: true }).first().click();
+  await expect(page.getByText('Run later-upgrade')).toBeVisible();
+  await expect(page.getByText('Run example-upgrade')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('dispatchedWorkspaceAction'))).toBeNull();
   expect(errors).toEqual([]);
 });

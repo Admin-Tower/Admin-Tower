@@ -1,3 +1,4 @@
+import { MaintenanceOutcome } from '../maintenance-outcome';
 import { RolloutSummary } from '../rollout-summary';
 import { RunLog } from '../run-log/run-log';
 import { HealthOutcomeView } from '../health-outcomes';
@@ -14,7 +15,7 @@ import { DeferredReason, PackageRun, PackageUpdatesService } from './package-upd
 
 @Component({
   selector: 'tower-packages',
-  imports: [RolloutSummary, RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
+  imports: [MaintenanceOutcome, RolloutSummary, RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
   templateUrl: './packages.html',
 })
 export class Packages implements OnInit {
@@ -46,7 +47,7 @@ export class Packages implements OnInit {
   readonly unresolved = computed(() => this.run()?.results.some(r => ['launching', 'running', 'unknown'].includes(r.state)) ?? false);
   readonly canPause = computed(() => {
     const run = this.run();
-    return !!run?.active && run.phase === 'apply' &&
+    return !!run?.active && !run.readOnly && run.phase === 'apply' &&
       (!run.canaryHostId || run.results.some(result => result.host.id === run.canaryHostId && result.state === 'successful'));
   });
   readonly packageCount = computed(() => this.run()?.results.reduce((count, r) => count + (r.plan?.packages.length ?? 0), 0) ?? 0);
@@ -73,10 +74,10 @@ export class Packages implements OnInit {
     return repositories?.split(', ').includes('apt.releases.hashicorp.com') ?? false;
   }
   readonly canPreview = computed(() => this.desktop && this.loaded() && !this.loading() && !this.pending() && !this.pollError() && !this.targetsError()
-    && !this.run()?.active && !this.unresolved() && this.selection.selectedHosts().length > 0 && !this.selection.missingCount());
+    && !this.run()?.readOnly && !this.run()?.active && !this.unresolved() && this.selection.selectedHosts().length > 0 && !this.selection.missingCount());
   readonly canApply = computed(() => {
     const run = this.run();
-    return this.desktop && !this.pending() && !this.pollError() && !!run && !run.active &&
+    return this.desktop && !this.pending() && !this.pollError() && !!run && !run.readOnly && !run.active &&
       ['review', 'canary-review', 'paused'].includes(run.phase)
       && run.results.some(result => result.state === 'ready')
       && run.results.every(result => result.state === 'ready' || (run.phase === 'canary-review' &&
@@ -120,7 +121,7 @@ export class Packages implements OnInit {
       if (this.destroyRef.destroyed || revision !== this.revision) return;
       this.pollError.set(String(error));
     }
-    if (this.run()?.active) this.timer = setTimeout(() => void this.poll(), 1500);
+    if (this.run()?.active || this.run()?.readOnly) this.timer = setTimeout(() => void this.poll(), 1500);
   }
   async preview(kernel = false) {
     if (!this.canPreview()) return;
@@ -151,12 +152,12 @@ export class Packages implements OnInit {
   }
   async refresh() {
     const run = this.run();
-    if (!run || !this.desktop || this.pending() || run.active) return;
+    if (!run || run.readOnly || !this.desktop || this.pending() || run.active) return;
     await this.perform(() => this.service.refresh(run.id));
   }
   async stop() {
     const run = this.run();
-    if (!run || !this.desktop || this.pending() || !run.active) return;
+    if (!run || run.readOnly || !this.desktop || this.pending() || !run.active) return;
     await this.perform(async () => { await this.service.stop(run.id); return { ...run, stopRequested: true }; });
   }
   async pause() {

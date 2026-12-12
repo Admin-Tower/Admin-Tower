@@ -12,6 +12,7 @@
         </mat-nav-list>
         <div class="nav-footer">
             @if (desktop) {
+                <button type="button" matButton (click)="openAbout(about)">About Admin Tower</button>
                 <label><input type="checkbox" [checked]="notifications.enabled()" (change)="notifications.toggle()" /> Maintenance notifications</label>
                 @if (notifications.warning()) { <span role="status">{{ notifications.warning() }}</span> }
             }
@@ -65,4 +66,12 @@
             @if (!pending()) { <li>No matching records.</li> }
         }
     </ul>
+</dialog>
+
+<dialog #about aria-labelledby="about-title">
+    <header>
+        <h2 id="about-title">About Admin Tower</h2>
+        <button type="button" matButton (click)="about.close()">Close</button>
+    </header>
+    <p>Version <span data-desktop-version>{{ desktopVersion() || 'Loading…' }}</span></p>
 </dialog>

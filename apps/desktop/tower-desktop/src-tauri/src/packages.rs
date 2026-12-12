@@ -88,6 +88,12 @@ impl BatchPolicy {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default, skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
+    #[serde(default)]
+    record_version: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<u64>,
     #[serde(default)]
     pub kernel: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,6 +159,10 @@ pub struct Packages {
 }
 
 fn save(directory: &Path, run: &Run) -> Result<()> {
+    write_journal(directory, run).map_err(crate::run_records::persistence_error)
+}
+
+fn write_journal(directory: &Path, run: &Run) -> Result<()> {
     // Remote logs stay on the host; do not let output exhaust the durable state journal.
     let mut durable = run.clone();
     for result in &mut durable.results {
@@ -174,12 +184,12 @@ fn save(directory: &Path, run: &Run) -> Result<()> {
         .and_then(|f| f.sync_all())
         .map_err(|e| e.to_string())
 }
-fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
+fn acquire(session: &mut Session, directory: &Path) -> Result<bool> {
     if let Some(error) = &session.persistence_error {
         return Err(error.clone());
     }
     if session.lock.is_some() {
-        return Ok(());
+        return Ok(true);
     }
     inventory::private_dir(directory)?;
     let lock_path = directory.join("package-updates.lock");
@@ -195,8 +205,30 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
     inventory::protected_file(&lock_path, true)?;
     // SAFETY: the file remains owned by this Session for the entire app lifetime.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() == std::io::ErrorKind::WouldBlock {
+            return Ok(false);
+        }
+        return Err(error.to_string());
+    }
+    if let Some(mut run) = read_journal(directory, false)? {
+        run.recover();
+        session.recovery_pending = run.unresolved();
+        save(directory, &run)?;
+        session.run = Some(run);
+    }
+    session.lock = Some(lock);
+    Ok(true)
+}
+
+fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
+    if !acquire(session, directory)? {
         return Err("Package updates are managed by another Admin-Tower instance.".into());
     }
+    Ok(())
+}
+
+fn read_journal(directory: &Path, read_only: bool) -> Result<Option<Run>> {
     let path = directory.join(JOURNAL);
     if path.try_exists().map_err(|e| e.to_string())? {
         let mut bytes = Vec::new();
@@ -213,13 +245,19 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
         for result in &run.results {
             inventory::validate_host(&result.host.settings)?;
         }
-        run.recover();
-        session.recovery_pending = run.unresolved();
-        save(directory, &run)?;
-        session.run = Some(run);
+        match run.record_version {
+            0 if read_only => {}
+            0 => {
+                crate::run_records::import_once(directory, if run.kernel { "kernel" } else { "packages" }, &run.id, &bytes)?;
+                run.record_version = 1;
+            }
+            1 => {}
+            _ => return Err("Unsupported maintenance record version. Original journal preserved.".into()),
+        }
+        run.read_only = read_only;
+        return Ok(Some(run));
     }
-    session.lock = Some(lock);
-    Ok(())
+    Ok(None)
 }
 impl Packages {
     pub fn latest_with_recovery(&self, store: &Store, env: &Environment) -> Result<Option<Run>> {
@@ -227,7 +265,9 @@ impl Packages {
             .session
             .lock()
             .map_err(|_| "Package updates unavailable.")?;
-        initialize(&mut session, &store.directory)?;
+        if !acquire(&mut session, &store.directory)? {
+            return read_journal(&store.directory, true);
+        }
         if session.recovery_pending && !session.closing {
             if let Some(mut run) = session
                 .run
@@ -242,6 +282,14 @@ impl Packages {
             }
         }
         Ok(session.run.clone())
+    }
+
+    pub fn inspect(&self, store: &Store) -> Result<Option<Run>> {
+        let session = self.session.lock().map_err(|_| "Run unavailable.")?;
+        if session.lock.is_some() {
+            return Ok(session.run.clone());
+        }
+        read_journal(&store.directory, true)
     }
 
     pub fn latest(&self, store: &Store) -> Result<Option<Run>> {
@@ -288,16 +336,24 @@ impl Packages {
         }
         if let Some(previous) = &session.run {
             for result in &previous.results {
-                crate::maintenance_history::archive(
+                crate::maintenance_history::archive_snapshot(
                     &store.directory,
                     &result.host.id,
                     "packages",
                     &previous.id,
                     &result.state,
+                    Some(crate::maintenance_history::Snapshot::new(
+                        &result.host,
+                        previous.approved_at,
+                        previous.kernel,
+                    )),
                 )?;
             }
         }
         let run = Run {
+            read_only: false,
+            record_version: 1,
+            approved_at: None,
             kernel,
             batch_policy: None,
             canary_host_id: None,
@@ -351,7 +407,7 @@ impl Packages {
         if session.closing {
             return Err("Application is closing.".into());
         }
-        let run = session.run.as_mut().ok_or("Preview packages first.")?;
+        let mut run = session.run.clone().ok_or("Preview packages first.")?;
         let paused = run.phase == "paused";
         let continuing = run.phase == "canary-review" || paused;
         if run.id != id
@@ -408,6 +464,10 @@ impl Packages {
                 return Err("Hosts in the same batch must use distinct SSH endpoints.".into());
             }
         }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_secs();
         for result in &run.results {
             if result.state != "ready" {
                 continue;
@@ -417,10 +477,6 @@ impl Packages {
                 return Err("Inventory changed since preview. Preview again.".into());
             }
             let plan = result.plan.as_ref().ok_or("Missing package preview.")?;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|e| e.to_string())?
-                .as_secs();
             if now < plan.created_at || now - plan.created_at > 900 {
                 return Err("Preview expired. Preview again.".into());
             }
@@ -438,12 +494,14 @@ impl Packages {
         if !continuing {
             run.canary_host_id = canary_host_id;
         }
+        run.approved_at.get_or_insert(now);
         run.phase = "apply".into();
         run.active = true;
         run.stop_requested = false;
         run.pause_requested = false;
-        save(&store.directory, run)?;
+        save(&store.directory, &run)?;
         let accepted = run.clone();
+        session.run = Some(run);
         let mode = if !continuing && accepted.canary_host_id.is_some() {
             "canary"
         } else {
@@ -458,13 +516,14 @@ impl Packages {
             .lock()
             .map_err(|_| "Package updates unavailable.")?;
         initialize(&mut session, &store.directory)?;
-        let run = session.run.as_mut().ok_or("No package run exists.")?;
+        let mut run = session.run.clone().ok_or("No package run exists.")?;
         if run.id != id || run.active {
             return Err("Run changed or is already being monitored.".into());
         }
         run.active = true;
-        save(&store.directory, run)?;
+        save(&store.directory, &run)?;
         let accepted = run.clone();
+        session.run = Some(run);
         session.recovery_pending = false;
         self.spawn(&mut session, store.directory.clone(), env.clone(), "status")?;
         Ok(accepted)
@@ -1107,8 +1166,70 @@ mod tests {
             .tempdir()
             .unwrap()
     }
+    #[test]
+    fn legacy_journal_import_is_retryable_and_preserves_original_bytes() {
+        let directory = test_directory();
+        let root = directory.path();
+        let mut legacy = serde_json::to_value(fixture()).unwrap();
+        legacy.as_object_mut().unwrap().remove("recordVersion");
+        legacy["results"][0]["state"] = "launching".into();
+        let original = serde_json::to_vec_pretty(&legacy).unwrap();
+        let mut file = tempfile::NamedTempFile::new_in(root).unwrap();
+        file.write_all(&original).unwrap();
+        file.persist(root.join(JOURNAL)).unwrap();
+        let records = root.join("maintenance-runs");
+        fs::write(&records, "blocked").unwrap();
+        assert!(initialize(&mut Session::default(), root).is_err());
+        assert_eq!(fs::read(root.join(JOURNAL)).unwrap(), original);
+        fs::remove_file(&records).unwrap();
+        for _ in 0..2 {
+            let mut session = Session::default();
+            // Parallel tests can briefly inherit the previous lock across fork/exec.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while let Err(error) = initialize(&mut session, root) {
+                assert!(
+                    error.contains("another Admin-Tower instance")
+                        && std::time::Instant::now() < deadline,
+                    "{error}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let recovered = session.run.unwrap();
+            assert_eq!(recovered.record_version, 1);
+            assert_eq!(recovered.results[0].state, "unknown");
+            assert_eq!(recovered.id, legacy["id"].as_str().unwrap());
+        }
+        let mut copies = fs::read_dir(records.join("imported-v1")).unwrap();
+        assert_eq!(fs::read(copies.next().unwrap().unwrap().path()).unwrap(), original);
+        assert!(copies.next().is_none());
+    }
+
+    #[test]
+    fn approval_and_host_snapshot_survive_restart() {
+        let directory = test_directory();
+        let mut run = fixture();
+        run.active = false;
+        run.phase = "finished".into();
+        run.approved_at = Some(12345);
+        run.results[0].state = "successful".into();
+        save(directory.path(), &run).unwrap();
+        let mut session = Session::default();
+        initialize(&mut session, directory.path()).unwrap();
+        let restored = session.run.unwrap();
+        assert_eq!(restored.id, run.id);
+        assert_eq!(restored.approved_at, Some(12345));
+        assert_eq!(restored.results[0].state, "successful");
+        assert_eq!(
+            serde_json::to_value(&restored.results[0].host).unwrap(),
+            serde_json::to_value(&run.results[0].host).unwrap()
+        );
+    }
+
     fn fixture() -> Run {
         Run {
+            read_only: false,
+            record_version: 1,
+            approved_at: None,
             kernel: false,
             batch_policy: None,
             canary_host_id: None,
@@ -1336,6 +1457,22 @@ mod tests {
         let second = Packages::default();
         assert!(first.latest(&store).unwrap().is_none());
         assert!(second.latest(&store).unwrap_err().contains("another"));
+        let env = Environment { home: directory.path().into(), agent_socket: None };
+        let mut run = fixture();
+        run.results[0].state = "launching".into();
+        save(directory.path(), &run).unwrap();
+        let before = fs::read(directory.path().join(JOURNAL)).unwrap();
+        let observed = second.latest_with_recovery(&store, &env).unwrap().unwrap();
+        assert_eq!(observed.id, run.id);
+        assert!(observed.read_only && observed.active);
+        assert_eq!(observed.results[0].state, "launching");
+        assert!(second.stop(&store, &run.id).unwrap_err().contains("another"));
+        assert!(second.refresh(&store, &env, &run.id).unwrap_err().contains("another"));
+        assert_eq!(fs::read(directory.path().join(JOURNAL)).unwrap(), before);
+        run.results[0].state = "successful".into();
+        save(directory.path(), &run).unwrap();
+        assert_eq!(second.inspect(&store).unwrap().unwrap().results[0].state, "successful");
+        assert!(second.session.lock().unwrap().lock.is_none());
     }
     #[test]
     fn corrupt_journal_is_preserved_and_blocks_execution() {
@@ -1352,6 +1489,28 @@ mod tests {
             .contains("preserved"));
         assert_eq!(fs::read_to_string(file).unwrap(), "broken");
     }
+    crate::run_records::shutdown_test!("packages::tests::forced_shutdown_never_replays_dispatch");
+
+    #[test]
+    fn journal_write_failure_stops_before_remote_contact() {
+        let directory = test_directory();
+        fs::create_dir(directory.path().join(JOURNAL)).unwrap();
+        let shared = Arc::new(Mutex::new(Session {
+            run: Some(fixture()),
+            ..Default::default()
+        }));
+        let env = Environment {
+            home: directory.path().to_owned(),
+            agent_socket: None,
+        };
+        let error = execute(&shared, directory.path(), &env, "apply", |_, _, _, _, _| {
+            panic!("must not dispatch without a durable journal")
+        }).unwrap_err();
+        assert!(error.contains("disk space"));
+        assert!(error.contains("permissions"));
+        assert!(error.contains("verify the host"));
+    }
+
     #[test]
     fn dispatch_is_journaled_before_contact_and_failure_stops_remaining_hosts() {
         let directory = test_directory();

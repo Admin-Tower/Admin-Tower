@@ -120,6 +120,9 @@ check() {
 }
 
 check seed > "$fixture/before"
+backup="$fixture/previous-profile"
+cp -a -- "$fixture/data/io.github.admintower.desktop" "$backup"
+
 apt-get install -y --reinstall --no-install-recommends "$candidate"
 test "$(dpkg-query -W -f='${Version}' admin-tower)" = "$candidate_version"
 dpkg-deb --extract "$candidate" "$fixture/candidate"
@@ -128,3 +131,15 @@ check verify > "$fixture/after"
 diff -u "$fixture/before" "$fixture/after"
 printf 'Package replacement %s → %s preserved host, group and unresolved journal identities.\n' \
   "$previous_version" "$candidate_version"
+
+# Preserve the post-upgrade profile while restoring the exact pre-upgrade backup.
+apt-get install -y --allow-downgrades --reinstall --no-install-recommends "$previous"
+test "$(dpkg-query -W -f='${Version}' admin-tower)" = "$previous_version"
+dpkg-deb --extract "$previous" "$fixture/previous"
+cmp -- "$fixture/previous/usr/bin/tower-desktop" /usr/bin/tower-desktop
+mv -- "$fixture/data/io.github.admintower.desktop" "$fixture/candidate-profile"
+cp -a -- "$backup" "$fixture/data/io.github.admintower.desktop"
+check verify > "$fixture/restored"
+diff -u "$fixture/before" "$fixture/restored"
+printf 'Rollback to %s reopened the restored profile and original unresolved journal.\n' \
+  "$previous_version"

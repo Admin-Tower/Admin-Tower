@@ -15,6 +15,14 @@ spec.loader.exec_module(helper)
 
 
 class UpgradeApprovalTests(unittest.TestCase):
+    def test_missing_upgrade_record_requires_recovery_review(self):
+        with tempfile.TemporaryDirectory() as work, patch.object(
+                helper, 'reboot', SimpleNamespace(private_directory=Mock()), create=True):
+            result = helper.status(Path(work), 'fixture', '26.04')
+            self.assertEqual(result['state'], 'unknown')
+            self.assertTrue(result['recoveryRequired'])
+            self.assertIn('Recovery review', result['message'])
+
     def test_worker_stops_when_identity_or_offer_changes(self):
         reviewed = '0123456789abcdef0123456789abcdef'
         original = 'Ubuntu 24.04.5 LTS'

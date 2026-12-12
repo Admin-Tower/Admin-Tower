@@ -187,6 +187,46 @@ def rehearse_first_host():
         inventory = json.loads((ROOT / 'hosts.json').read_text())
         assert len(inventory['hosts']) == 1
         print('Fresh installed profile saved one host and passed real Ansible Quick Ping.', flush=True)
+        wait_for(lambda: execute(sid, '''
+            const box = document.querySelector('input[aria-label^="Select New fixture ("]');
+            if (!box || box.disabled) return false;
+            if (!box.checked) box.click();
+            return true;
+        '''))
+
+        def follow(path):
+            wait_for(lambda: execute(sid, '''
+                const link = [...document.links].find(a => a.pathname === arguments[0]);
+                if (!link) return false;
+                link.click();
+                return true;
+            ''', path))
+            wait_for(lambda: execute(sid, 'return location.pathname;') == path)
+
+        for route, label, evidence in [
+            ('packages', 'Preview updates', 'Ubuntu 24.04'),
+            ('reboot', 'Review reboot', 'SSH verified during review'),
+        ]:
+            if route == 'packages':
+                follow('/automation')
+                follow('/automation/packages')
+            else:
+                origin = execute(sid, 'return location.origin;')
+                host_id = inventory['hosts'][0]['id']
+                api('POST', f'/session/{sid}/url',
+                    {'url': f'{origin}/automation/reboot?host={host_id}'})
+            wait_for(lambda: execute(sid, '''
+                return document.querySelector('ul[aria-label="Selected hosts"]')?.innerText.trim()
+                    === 'New fixture';
+            '''))
+            execute(sid, 'arguments[0].click();', button(sid, label))
+            try:
+                wait_for(lambda: evidence in read_page(sid) and
+                         ('· Previewed' if route == 'packages' else '· Reviewed') in read_page(sid), 240)
+            except TimeoutError:
+                print(read_page(sid)[-1200:], flush=True)
+                raise
+            print(f'Installed {route} review returned a plan for the selected guest.', flush=True)
     finally:
         api('DELETE', f'/session/{sid}')
 

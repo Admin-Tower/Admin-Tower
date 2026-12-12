@@ -80,8 +80,8 @@ def status(directory, identifier, expected):
     with (directory / 'launch.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not record_path.exists():
-            return {'state': 'unknown',
-                    'message': 'The host has no record of this upgrade. Verify the original release before closing the run.'}
+            return {'state': 'unknown', 'recoveryRequired': True,
+                    'message': 'Recovery review required. The host has no record of this upgrade. Verify the original release before closing the run.'}
         result = json.loads(record_path.read_text())
     if result['state'] == 'rebooting':
         if boot_id() == result['bootId']:
@@ -199,8 +199,8 @@ def main():
     directory = ROOT / identifier
     expected = '.'.join(target.split()[0].split('.')[:2])
     if action == 'status':
-        if sys.argv[7] and machine_id() != sys.argv[7]:
-            return {'error': 'The responding system identity differs from the original host.'}
+        if not sys.argv[7] or machine_id() != sys.argv[7]:
+            return {'error': 'Recovery review required. The responding system identity could not be verified.'}
         return status(directory, identifier, expected)
     if action == 'recover':
         try:

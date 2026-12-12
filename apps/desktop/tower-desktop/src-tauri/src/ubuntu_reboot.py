@@ -1,6 +1,7 @@
 """Fixed Ubuntu reboot preflight, at-most-once dispatch guard and recovery probe."""
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,18 @@ import uuid
 ROOT = Path('/var/lib/admin-tower/reboots')
 PACKAGE_ROOT = Path('/var/lib/admin-tower/package-updates')
 BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
+
+
+def identity_token(identifier):
+    machine = Path('/etc/machine-id').read_text().strip()
+    if len(machine) != 32 or any(c not in '0123456789abcdef' for c in machine) or not int(machine, 16):
+        raise RuntimeError('Recovery review required. Cannot verify the server identity.')
+    return hashlib.sha256((identifier + ':' + machine).encode()).hexdigest()
+
+
+def recovery_review():
+    return {'state': 'unknown', 'recoveryRequired': True,
+            'message': 'Recovery review required. The server identity or remote record could not be verified. Check the original host and restore history before any retry.'}
 
 
 def command(args, accepted=(0,)):
@@ -136,7 +149,7 @@ def dispatch(directory, expected_boot, created_at):
                 raise RuntimeError('The host rebooted since review. Review again.')
             ssh_startup()  # Recheck immediately before committing the reboot request.
             # Durable uncertainty marker BEFORE the shutdown command. Never retry.
-            record(path, {'state': 'dispatching'})
+            record(path, {'state': 'dispatching', 'bootId': expected_boot})
             command(['/usr/sbin/shutdown', '-r', 'now', 'Reboot requested through Admin-Tower'])
     except Exception as error:
         if not path.exists():
@@ -148,7 +161,13 @@ def status(directory, expected_boot):
     path = directory / 'result.json'
     # Caller holds launch.lock; retire absent dispatch so a delayed command cannot reboot later.
     if not path.exists():
-        record(path, {'state': 'failed', 'message': 'No reboot was submitted. This review has been retired; review again.'})
+        record(path, recovery_review())
+        return recovery_review()
+    recorded = json.loads(path.read_text())
+    if recorded['state'] == 'failed':
+        return recorded
+    if recorded.get('state') != 'dispatching' or recorded.get('bootId') != expected_boot:
+        return recovery_review()
     plan = snapshot()
     required = Path('/var/run/reboot-required').exists()
     if plan['bootId'] != expected_boot:
@@ -156,9 +175,6 @@ def status(directory, expected_boot):
         if system_state in ('running', 'degraded'):
             return {'state': 'successful', 'plan': plan, 'rebootRequired': required,
                     'message': 'New boot verified; SSH and systemd are ready. Application health is not checked.'}
-    recorded = json.loads(path.read_text())
-    if recorded['state'] == 'failed':
-        return recorded
     return {'state': 'unknown', 'message': 'A new ready boot has not been verified. Refresh status; do not submit another reboot.',
             'rebootRequired': required}
 
@@ -178,11 +194,16 @@ def main():
     if action == 'preview':
         with maintenance_locks():
             plan = snapshot()
+            plan['identityToken'] = identity_token(identifier)
         return {'state': 'ready', 'plan': plan, 'rebootRequired': Path('/var/run/reboot-required').exists(),
                 'message': 'Review complete. No reboot has been requested.'}
     expected_boot = sys.argv[3]
     if str(uuid.UUID(expected_boot)) != expected_boot:
         raise RuntimeError('Invalid reviewed boot ID.')
+    if len(sys.argv) < 6 or identity_token(identifier) != sys.argv[5]:
+        if action == 'reboot':
+            raise RuntimeError(recovery_review()['message'])
+        return recovery_review()
     private_directory(ROOT)
     directory = ROOT / identifier
     private_directory(directory)

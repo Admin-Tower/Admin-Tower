@@ -31,6 +31,18 @@ describe('Ubuntu package updates', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('shows a second instance the review without granting control', async () => {
+    service.latest.mockResolvedValue({ ...review, readOnly: true });
+    await component.poll();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Another Admin-Tower instance');
+    expect(component.canApply()).toBeFalsy();
+    await component.apply();
+    await component.refresh();
+    expect(service.apply).not.toHaveBeenCalled();
+    expect(service.refresh).not.toHaveBeenCalled();
+  });
+
   it('requires explicit targets, previews only, and consumes only submitted choices', async () => {
     await component.preview(); expect(service.preview).not.toHaveBeenCalled();
     component.selection.hostIds.set(['host-1']);

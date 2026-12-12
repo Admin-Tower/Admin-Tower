@@ -1,3 +1,4 @@
+import { MaintenanceOutcome } from './maintenance-outcome';
 import { DatePipe } from '@angular/common';
 import { afterNextRender, Component, DestroyRef, ElementRef, Injectable, Injector, OnInit, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -61,7 +62,7 @@ class ReadinessRun {
 
 @Component({
   selector: 'tower-upgrade-readiness',
-  imports: [DatePipe, MatButtonModule, RouterLink, HealthOutcomeView],
+  imports: [MaintenanceOutcome, DatePipe, MatButtonModule, RouterLink, HealthOutcomeView],
   templateUrl: './upgrade-readiness.html',
 })
 export class UpgradeReadiness implements OnInit {

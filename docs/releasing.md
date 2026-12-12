@@ -2,7 +2,17 @@
 
 The release maintainer owns the promotion decision and records the exact source
 commit, CI run, installer checksum, and rollback choice in the pull request.
-Use disposable Ubuntu environments for pilot acceptance.
+Use disposable Ubuntu environments for pilot acceptance. The [0.1.0 support contract](release-support.md)
+records the host and controller matrix and the candidate acceptance criteria.
+
+## Required checks on main
+
+Open a promotion pull request from `dev` into `main`. GitHub Actions must
+report success for **Linux workspace checks (amd64)** and **Linux workspace
+checks (arm64)** on the pull request. Update the branch and rerun checks if
+`main` changes after review. The release maintainer merges the pull request
+after reviewing the exact candidate and its evidence. Installer provenance
+is a separate push-run check and is required before distribution.
 
 ## Review the candidate
 
@@ -95,7 +105,10 @@ container. Run `tests/smoke-desktop-package-upgrade.sh` from the desktop
 project as root inside the container with the previous and candidate
 package paths. It verifies the installed candidate executable and checks
 that the host, group, and unresolved journal identities and stored bytes
-match across package replacement.
+match across package replacement. The same rehearsal then reinstalls the previous
+package, preserves the candidate profile, restores the pre-upgrade backup,
+and verifies that the previous app can open the restored profile and journal.
+Run the rehearsal only in a disposable Ubuntu desktop environment.
 
 ## Disposable-VM pilot checklist
 
@@ -122,6 +135,15 @@ journal. It records fixed event descriptions such as downloading,
 configuring, and rebooting. The live view displays the remote installer output
 while the desktop can reach the guest.
 
+## Stage a release draft
+
+After promotion, run **Stage Linux release draft** on `main` and provide the
+successful **Workspace validation** push run ID for the current `main` commit.
+The workflow verifies both package checksums, provenance, architecture and
+version before attaching the two packages, combined checksum manifest, and
+source commit to a draft. Review that draft and add the release notes before
+publishing. A duplicate release tag stops draft creation.
+
 ## Linux installer architecture and provenance
 
 The workspace workflow builds native Debian installers for amd64 and arm64.
@@ -146,3 +168,13 @@ Substitute the downloaded filename and the source commit from the associated
 GitHub release or workflow run. The workflow verifies each original installer
 and requires verification to fail for a copy with changed bytes. The earlier
 pilot predates this signing workflow. See [GitHub's artifact attestation guide](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
+
+## Removing the desktop package
+
+Close the app and run `sudo apt-get remove admin-tower`. This removes the
+desktop binary and leaves each user's private profile under
+`${XDG_DATA_HOME:-$HOME/.local/share}/io.github.admintower.desktop`.
+Keep it for reinstallation and recovery. Removing the app does not cancel
+remote maintenance. Reconcile unresolved runs before retiring the profile.
+The installer smoke test checks journal bytes, ownership and permissions
+after removal on both supported architectures.

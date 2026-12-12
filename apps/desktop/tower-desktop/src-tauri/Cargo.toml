@@ -1,6 +1,6 @@
 [package]
 name = "tower-desktop"
-version = "0.0.0"
+version = "0.1.0"
 description = "Control Tower for System Administration."
 authors = ["you"]
 license = ""

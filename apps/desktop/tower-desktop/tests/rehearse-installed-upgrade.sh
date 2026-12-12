@@ -18,11 +18,13 @@ if [[ -z ${ADMIN_TOWER_VM_KEY:-} ]]; then
   exec bash "$tests/with-ubuntu-vm.sh" "$1" -- bash "$0" "$1" "$package" "$mode"
 fi
 
-if [[ $mode != first-host ]]; then
-  ssh_args=(-n -F /dev/null -p "$ADMIN_TOWER_VM_SSH_PORT" -i "$ADMIN_TOWER_VM_KEY"
-            -o BatchMode=yes -o StrictHostKeyChecking=yes
-            -o "UserKnownHostsFile=$ADMIN_TOWER_VM_KNOWN_HOSTS"
-            -o ConnectTimeout=3 ubuntu@127.0.0.1)
+ssh_args=(-n -F /dev/null -p "$ADMIN_TOWER_VM_SSH_PORT" -i "$ADMIN_TOWER_VM_KEY"
+          -o BatchMode=yes -o StrictHostKeyChecking=yes
+          -o "UserKnownHostsFile=$ADMIN_TOWER_VM_KNOWN_HOSTS"
+          -o ConnectTimeout=3 ubuntu@127.0.0.1)
+if [[ $mode == first-host ]]; then
+  before=$(ssh "${ssh_args[@]}" 'cat /proc/sys/kernel/random/boot_id && sha256sum /var/lib/dpkg/status')
+else
   # Prepare the disposable guest deterministically even while Noble updates phase in.
   ssh "${ssh_args[@]}" 'test "$(lsb_release -rs)" = 24.04 &&
     sudo apt-get -o APT::Update::Error-Mode=any update &&
@@ -113,6 +115,9 @@ if ! docker run --rm --network host --shm-size=256m \
 fi
 
 if [[ $mode == first-host ]]; then
+  after=$(ssh "${ssh_args[@]}" 'cat /proc/sys/kernel/random/boot_id && sha256sum /var/lib/dpkg/status')
+  test "$before" = "$after"
+  echo "Reviews preserved the guest boot ID and dpkg status."
   exit 0
 fi
 if [[ $mode == restore ]]; then

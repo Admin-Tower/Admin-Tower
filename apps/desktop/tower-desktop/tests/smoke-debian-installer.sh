@@ -8,6 +8,7 @@ if [[ $# != 1 || ! -f $1 || $EUID != 0 ]]; then
 fi
 
 package=$(realpath -- "$1")
+package_version=$(dpkg-deb --field "$package" Version)
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends "$package" xvfb xauth webkitgtk-webdriver python3 dbus
@@ -88,6 +89,18 @@ with subprocess.Popen(['WebKitWebDriver', '--host=127.0.0.1', '--port=4444']) as
         try:
             wait_for(lambda: root.is_dir())
             assert root.stat().st_mode & 0o777 == 0o700
+            wait_for(lambda: script(sid, '''
+                const about = [...document.querySelectorAll('button')]
+                    .find(button => button.textContent.trim() === 'About Admin Tower');
+                if (!about) return false;
+                about.click();
+                return true;
+            '''))
+            wait_for(lambda: script(sid, '''
+                return document.querySelector('[data-desktop-version]')?.textContent.trim();
+            ''') == os.environ['ADMIN_TOWER_PACKAGE_VERSION'])
+            script(sid, 'document.querySelector("dialog[open]").close();')
+
             wait_for(lambda: 'Set up your first host' in
                      script(sid, 'return document.body?.innerText || "";'))
             assert script(sid, '''
@@ -118,5 +131,15 @@ PY
 runuser -u "$run_user" -- env HOME="$fixture" XDG_DATA_HOME="$fixture/data" \
   XDG_CONFIG_HOME="$fixture/config" XDG_CACHE_HOME="$fixture/cache" \
   XDG_RUNTIME_DIR="$fixture/runtime" \
-  GDK_BACKEND=x11 TAURI_WEBVIEW_AUTOMATION=true \
+  ADMIN_TOWER_PACKAGE_VERSION="$package_version" GDK_BACKEND=x11 TAURI_WEBVIEW_AUTOMATION=true \
   dbus-run-session -- xvfb-run -a python3 "$fixture/check.py"
+
+profile="$fixture/data/io.github.admintower.desktop"
+journal="$profile/release-upgrade.json"
+before=$(sha256sum -- "$journal")
+apt-get remove -y admin-tower
+test ! -e /usr/bin/tower-desktop
+test "$(stat -c '%U:%a' "$profile")" = "$run_user:700"
+test "$(stat -c '%U:%a' "$journal")" = "$run_user:600"
+test "$(sha256sum -- "$journal")" = "$before"
+echo "Removal preserved the private profile and unchanged unresolved journal."
