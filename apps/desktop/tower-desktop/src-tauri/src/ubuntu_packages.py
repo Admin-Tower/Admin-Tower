@@ -192,21 +192,45 @@ def space_for(cache):
             raise RuntimeError('Insufficient space for downloads and installation on ' + path)
 
 
+def lock_owner(info):
+    # Compare the exact open inode. Never read a command line or change a lock.
+    try:
+        device = (os.major(info.st_dev), os.minor(info.st_dev), info.st_ino)
+        with Path('/proc/locks').open() as locks:
+            for line in locks:
+                fields = line.split()
+                if len(fields) < 6 or fields[1] not in ('POSIX', 'FLOCK') or not fields[4].isdigit():
+                    continue
+                major, minor, inode = fields[5].split(':')
+                if (int(major, 16), int(minor, 16), int(inode)) != device:
+                    continue
+                pid = int(fields[4])
+                name = (Path('/proc') / str(pid) / 'comm').read_text().strip()
+                if re.fullmatch(r'[A-Za-z0-9._+-]{1,32}', name):
+                    return f'{name} (PID {pid})'
+                return f'PID {pid}'
+    except (OSError, ValueError):
+        pass
+    return 'owner unavailable'
+
+
 def check_package_locks():
     name = 'Admin-Tower package maintenance'
     try:
         with (ROOT / 'update.lock').open('a') as lock:
+            info = os.fstat(lock.fileno())
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             for name in ['/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock',
                          '/var/lib/apt/lists/lock', '/var/cache/apt/archives/lock']:
                 try:
                     with open(name, 'a') as package_lock:
+                        info = os.fstat(package_lock.fileno())
                         fcntl.lockf(package_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except FileNotFoundError:
                     if name != '/var/cache/apt/archives/lock' or Path(name).parent.exists():
                         raise
     except BlockingIOError as error:
-        raise RuntimeError(f'Package maintenance is running ({name}). Wait for it to finish, then preview again.') from error
+        raise RuntimeError(f'Package maintenance is running ({name}), {lock_owner(info)}. Wait for it to finish, then preview again.') from error
 
 
 def repository_failure(text):

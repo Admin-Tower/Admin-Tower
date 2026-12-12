@@ -125,6 +125,10 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(helper.launch(self.directory, self.identifier, review['digest'])['state'], 'running')
             self.assertEqual(execute.call_args.args[0][0], '/usr/bin/systemctl')
 
+    def test_unavailable_lock_owner_does_not_hide_contention(self):
+        with patch.object(Path, 'open', side_effect=PermissionError()):
+            self.assertEqual(helper.lock_owner(self.directory.stat()), 'owner unavailable')
+
     def test_external_apt_transaction_blocks_preview_and_dispatch(self):
         frontend = self.directory / 'lock-frontend'
         frontend.touch()
@@ -142,6 +146,7 @@ class PackageTests(unittest.TestCase):
                 result = helper.launch(self.directory, self.identifier, review['digest'])
                 self.assertEqual(result['state'], 'failed')
                 self.assertIn('lock-frontend', result['message'])
+                self.assertIn(f'PID {holder.pid}', result['message'])
                 execute.assert_not_called()
         finally:
             holder.communicate('', timeout=5)
