@@ -1,12 +1,17 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { invoke } from '@tauri-apps/api/core';
 import { HostsService } from '../hosts/hosts.service';
 import { MaintenanceTemplates, Template } from './maintenance-templates';
 import { due } from './review-schedule';
 
+export const REVIEW_NOTIFICATION = new InjectionToken('Review notification', {
+  providedIn: 'root', factory: () => (action: string) => invoke<boolean>('notify_maintenance', { action, outcome: 'review' }),
+});
+
 @Injectable({ providedIn: 'root' })
 export class ReviewReminders {
+  private readonly notifyDesktop = inject(REVIEW_NOTIFICATION);
   private readonly store = inject(MaintenanceTemplates);
   private readonly router = inject(Router);
   readonly pending = signal<Template[]>([]);
@@ -40,7 +45,7 @@ export class ReviewReminders {
   }
   private async notify(item: Template) {
     try {
-      if (await invoke<boolean>('notify_maintenance', { action: item.action, outcome: 'review' })) this.open(item);
+      if (await this.notifyDesktop(item.action)) this.open(item);
     } catch { this.warning.set('Desktop notifications unavailable. Review reminders are shown here.'); }
   }
 }
