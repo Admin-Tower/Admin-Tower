@@ -170,9 +170,19 @@ def rehearse_first_host():
 
         select('kind', 'Key file in ~/.ssh')
         select('identity', 'pilot')
-        click(sid, button(sid, 'Save host'))
+        wait_for(lambda: execute(sid, '''
+            const button = [...document.querySelectorAll('button')].find(el => !el.disabled && el.textContent.trim() === 'Save host');
+            if (!button) return false;
+            button.click();
+            return true;
+        '''))
         wait_for(lambda: 'Host saved.' in read_page(sid))
-        click(sid, wait_for(lambda: execute(sid, """return document.querySelector('button[aria-label="Ping New fixture"]');""")))
+        wait_for(lambda: execute(sid, '''
+            const button = document.querySelector('button[aria-label="Ping New fixture"]');
+            if (!button || button.disabled) return false;
+            button.click();
+            return true;
+        '''))
         wait_for(lambda: execute(sid, 'return document.querySelector("[data-ping-status=successful]") !== null;'))
         inventory = json.loads((ROOT / 'hosts.json').read_text())
         assert len(inventory['hosts']) == 1
