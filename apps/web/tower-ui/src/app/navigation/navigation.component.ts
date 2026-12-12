@@ -1,3 +1,4 @@
+import { getVersion } from '@tauri-apps/api/app';
 import { ChangeDetectorRef, Component, computed, inject, signal, viewChild, ElementRef } from '@angular/core';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatButtonModule } from '@angular/material/button';
@@ -61,6 +62,17 @@ export class NavigationComponent {
   private opener: HTMLElement | null = null;
   private generation = 0;
   private readonly records = signal<SearchResult[]>([]);
+  readonly desktopVersion = signal('');
+
+  async openAbout(dialog: HTMLDialogElement) {
+    dialog.showModal();
+    try {
+      this.desktopVersion.set(await getVersion());
+    } catch {
+      this.desktopVersion.set('Unavailable');
+    }
+  }
+
   readonly query = signal('');
   readonly pending = signal(false);
   readonly warning = signal(false);
