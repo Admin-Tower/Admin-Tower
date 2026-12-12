@@ -28,6 +28,7 @@
       @if (targetsError()) { <p role="alert" class="text-red-700">{{ targetsError() }}</p><button matButton (click)="refreshTargets()">Retry hosts</button> }
       @if (selection.missingCount()) { <p role="alert" class="text-red-700">Some selected targets no longer exist. Review the inventory selection.</p> }
       <p class="mb-0 mt-4 text-xs leading-relaxed text-[var(--tower-muted)]">Preview refreshes package lists without installing packages. Requires Ubuntu or Debian 12/13 with systemd, Python APT bindings, and root or passwordless sudo.</p>
+      <tower-maintenance-templates [disabled]="!canUseTemplate()" (preview)="useTemplate($event)" />
     </section>
     @if (error()) { <p role="alert" class="rounded-lg bg-red-50 p-3 text-red-700">{{ error() }}</p> }
     @if (pollError()) { <p role="alert" class="text-red-700">Could not load current results: {{ pollError() }}</p><button matButton (click)="poll()">Retry results</button> }
@@ -185,7 +186,9 @@
               <p class="mt-0 text-sm">Updates may restart services. Existing configuration files are retained. No package removals, new packages, release upgrades, or automatic reboots. Kernel and common boot packages are deferred.</p>
             }
             <p class="text-xs text-[var(--tower-muted)]">Previews expire after 15 minutes and are checked again before installation.</p>
-            <tower-maintenance-window [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
+            @for (id of [latest.id]; track id) {
+              <tower-maintenance-window [initial]="maintenanceWindow()" [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
+            }
             @if (latest.phase === 'review' && latest.results.length > 1) {
               <label class="block text-sm">Canary host
                 <select [value]="canaryHostId()" (change)="canaryHostId.set($any($event.target).value)">
@@ -234,6 +237,12 @@
                   }
                 </ol>
               </fieldset>
+            }
+            @if (latest.phase === 'review') {
+              <div class="my-3 flex flex-wrap items-center gap-2 text-sm">
+                <label>Template name <input #templateName maxlength="80" class="rounded border bg-white p-2" /></label>
+                <button matButton [disabled]="pending() || maintenanceWindow() === undefined" (click)="saveTemplate(templateName.value)">Save template</button>
+              </div>
             }
             <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined">
               @if (latest.phase === 'paused') { Resume reviewed rollout }

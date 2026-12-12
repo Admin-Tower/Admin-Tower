@@ -1,4 +1,4 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, input, OnInit, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 export interface MaintenanceWindow {
@@ -26,9 +26,19 @@ export interface MaintenanceWindow {
     </fieldset>
   `,
 })
-export class MaintenanceWindowReview {
+export class MaintenanceWindowReview implements OnInit {
   readonly disabled = input(false);
   readonly changed = output<MaintenanceWindow | null | undefined>();
+  readonly initial = input<MaintenanceWindow | null | undefined>(null);
+  ngOnInit() {
+    const value = this.initial();
+    if (!value) return;
+    const time = (minutes: number) => [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, '0')).join(':');
+    this.enabled.set(true);
+    this.zone.set(value.zone);
+    this.start.set(time(value.startMinute));
+    this.end.set(time(value.endMinute));
+  }
   readonly enabled = signal(false);
   readonly start = signal('01:00');
   readonly end = signal('04:00');

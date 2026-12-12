@@ -31,6 +31,40 @@ describe('Ubuntu package updates', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('saves target references and requires a fresh template review without restoring approval', async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) });
+    try {
+      component.selection.groups.set([{ id: 'group', name: 'Group', memberIds: ['host-1'] }]);
+      component.selection.groupIds.set(['group']);
+      service.latest.mockResolvedValue(review);
+      await component.preview();
+      const window = { zone: 'UTC', startMinute: 60, endMinute: 180 };
+      component.maintenanceWindow.set(window);
+      component.changeBatchSize(3);
+      component.saveTemplate('Weekly');
+      const [item] = component.templates.entries();
+      expect(item.targets).toEqual({ groupIds: ['group'], hostIds: [] });
+      expect(item.action).toBe('packages');
+      expect([...storage.values()].join('')).not.toContain('192.0.2.1');
+      expect([...storage.values()].join('')).not.toContain(review.id);
+      component.maintenanceWindow.set(null);
+      fixture.detectChanges();
+      component.changeBatchSize(1);
+      const next = { ...review, id: 'fresh' };
+      service.preview.mockResolvedValue(next);
+      service.latest.mockResolvedValue(next);
+      await component.useTemplate(item);
+      await fixture.whenStable();
+      expect(component.run()?.id).toBe('fresh');
+      expect(component.maintenanceWindow()).toEqual(window);
+      expect(fixture.nativeElement.querySelector('input[type=time]').value).toBe('01:00');
+      expect(service.preview).toHaveBeenCalledTimes(2);
+      expect(service.apply).not.toHaveBeenCalled();
+      expect(component.batchSize()).toBe(3);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('distinguishes installed database problems from a plan conflict', async () => {
     for (const message of ['dpkg --audit reported package database problems.', 'The package database contains an unfinished transaction.',
       'Installed packages have broken dependencies.', 'The update plan conflicts with deferred or held packages.']) {

@@ -25,6 +25,40 @@ describe('Reboot review', () => {
     fixture = TestBed.createComponent(Reboot); component = fixture.componentInstance; await fixture.whenStable();
   });
   afterEach(() => fixture.destroy());
+  it('saves target references and requires a fresh template review without restoring approval', async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) });
+    try {
+      component.selection.groups.set([{ id: 'group', name: 'Group', memberIds: ['host-1'] }]);
+      component.selection.groupIds.set(['group']);
+      service.latest.mockResolvedValue(review);
+      await component.preview();
+      const window = { zone: 'UTC', startMinute: 60, endMinute: 180 };
+      component.maintenanceWindow.set(window);
+      component.minimumHealthy.set(2);
+      component.saveTemplate('Weekly');
+      const [item] = component.templates.entries();
+      expect(item.targets).toEqual({ groupIds: ['group'], hostIds: [] });
+      expect(item.action).toBe('reboot');
+      expect([...storage.values()].join('')).not.toContain('192.0.2.1');
+      expect([...storage.values()].join('')).not.toContain(review.id);
+      component.maintenanceWindow.set(null);
+      fixture.detectChanges();
+      component.acknowledged.set(true); component.minimumHealthy.set(1);
+      const next = { ...review, id: 'fresh' };
+      service.preview.mockResolvedValue(next);
+      service.latest.mockResolvedValue(next);
+      await component.useTemplate(item);
+      await fixture.whenStable();
+      expect(component.run()?.id).toBe('fresh');
+      expect(component.maintenanceWindow()).toEqual(window);
+      expect(fixture.nativeElement.querySelector('input[type=time]').value).toBe('01:00');
+      expect(service.preview).toHaveBeenCalledTimes(2);
+      expect(service.apply).not.toHaveBeenCalled();
+      expect(component.acknowledged()).toBe(false); expect(component.minimumHealthy()).toBe(2);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('separates SSH recovery, unit readiness, HTTP checks and timeouts', async () => {
     const result = structuredClone(review.results[0]);
     result.host.settings.maintenanceCheck = { kind: 'service', target: 'web.service' };

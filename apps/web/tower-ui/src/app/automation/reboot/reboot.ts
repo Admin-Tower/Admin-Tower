@@ -1,3 +1,5 @@
+import { MaintenanceTemplates, Template, TemplateList } from '../maintenance-templates';
+import { AutomationTargets } from '../automation.service';
 import { MaintenanceOutcome } from '../maintenance-outcome';
 import { RolloutSummary } from '../rollout-summary';
 import { RunLog } from '../run-log/run-log';
@@ -15,7 +17,7 @@ import { RebootRun, RebootsService } from './reboots.service';
 
 @Component({
   selector: 'tower-reboot',
-  imports: [MaintenanceOutcome, RolloutSummary, RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
+  imports: [TemplateList, MaintenanceOutcome, RolloutSummary, RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
   templateUrl: './reboot.html',
 })
 export class Reboot implements OnInit {
@@ -47,6 +49,32 @@ export class Reboot implements OnInit {
     return id === null || (results?.length === 1 && results[0].host.id === id);
   });
   readonly run = signal<RebootRun | null>(null);
+  readonly templates = inject(MaintenanceTemplates);
+  private submitted?: { id: string; targets: AutomationTargets };
+  readonly canUseTemplate = computed(() => this.loaded() && !this.loading() && !this.pending() && !this.pollError() &&
+    !this.targetsError() && !this.run()?.readOnly && !this.run()?.active && !this.unresolved() &&
+    !['paused', 'canary-review'].includes(this.run()?.phase ?? ''));
+  saveTemplate(name: string) {
+    const run = this.run();
+    const window = this.maintenanceWindow();
+    if (!run || run.phase !== 'review' || run.readOnly || run.active || window === undefined || !name.trim()) return;
+    const targets = this.submitted?.id === run.id ? this.submitted.targets :
+      { hostIds: run.results.map(r => r.host.id), groupIds: [] };
+    this.templates.save({ name: name.trim(), targets, action: 'reboot',
+      policy: { window, minimumHealthy: this.minimumHealthy(), canary: '', size: 1, failureLimit: 1 } });
+  }
+  async useTemplate(item: Template) {
+    if (!this.canUseTemplate() || this.reviewHostId() !== null || item.action !== 'reboot') return;
+    this.templates.message.set('');
+    await this.perform(async () => {
+      const run = await this.service.preview(item.targets);
+      this.submitted = { id: run.id, targets: item.targets };
+      this.maintenanceWindow.set(item.policy.window);
+      this.minimumHealthy.set(item.policy.minimumHealthy);
+      this.acknowledged.set(false);
+      return run;
+    });
+  }
   readonly loading = signal(true);
   readonly loaded = signal(false);
   readonly pending = signal(false);
@@ -106,6 +134,8 @@ export class Reboot implements OnInit {
     this.acknowledged.set(false);
     await this.perform(async () => {
       const run = await this.service.preview(targets);
+      this.submitted = { id: run.id, targets };
+      this.maintenanceWindow.set(null);
       this.minimumHealthy.set(1);
       if (id === null) this.selection.consume(targets);
       return run;

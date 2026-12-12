@@ -1,3 +1,5 @@
+import { MaintenanceTemplates, Template, TemplateList } from '../maintenance-templates';
+import { AutomationTargets } from '../automation.service';
 import { MaintenanceOutcome } from '../maintenance-outcome';
 import { RolloutSummary } from '../rollout-summary';
 import { RunLog } from '../run-log/run-log';
@@ -15,7 +17,7 @@ import { DeferredReason, PackageRun, PackageUpdatesService } from './package-upd
 
 @Component({
   selector: 'tower-packages',
-  imports: [MaintenanceOutcome, RolloutSummary, RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
+  imports: [TemplateList, MaintenanceOutcome, RolloutSummary, RunLog, RouterLink, DatePipe, MatButtonModule, MatProgressBarModule, HealthOutcomeView, MaintenanceWindowReview],
   templateUrl: './packages.html',
 })
 export class Packages implements OnInit {
@@ -27,6 +29,33 @@ export class Packages implements OnInit {
   readonly desktop = this.hosts.desktop;
   readonly selection = inject(InventorySelection);
   readonly run = signal<PackageRun | null>(null);
+  readonly templates = inject(MaintenanceTemplates);
+  private submitted?: { id: string; targets: AutomationTargets };
+  readonly canUseTemplate = computed(() => this.loaded() && !this.loading() && !this.pending() && !this.pollError() &&
+    !this.targetsError() && !this.run()?.readOnly && !this.run()?.active && !this.unresolved() &&
+    !['paused', 'canary-review'].includes(this.run()?.phase ?? ''));
+  saveTemplate(name: string) {
+    const run = this.run();
+    const window = this.maintenanceWindow();
+    if (!run || run.phase !== 'review' || run.readOnly || run.active || window === undefined || !name.trim()) return;
+    const targets = this.submitted?.id === run.id ? this.submitted.targets :
+      { hostIds: run.results.map(r => r.host.id), groupIds: [] };
+    this.templates.save({ name: name.trim(), targets, action: run.kernel ? 'kernel' : 'packages',
+      policy: { window, minimumHealthy: 1, canary: this.canaryHostId(), size: this.batchSize(), failureLimit: this.failureLimit() } });
+  }
+  async useTemplate(item: Template) {
+    if (!this.canUseTemplate() || item.action === 'reboot') return;
+    this.templates.message.set('');
+    await this.perform(async () => {
+      const run = await this.service.preview(item.targets, item.action === 'kernel');
+      this.submitted = { id: run.id, targets: item.targets };
+      this.maintenanceWindow.set(item.policy.window);
+      this.batchSize.set(item.policy.size);
+      this.failureLimit.set(item.policy.failureLimit);
+      this.canaryHostId.set(item.policy.canary);
+      return run;
+    });
+  }
   readonly loading = signal(true);
   readonly loaded = signal(false);
   readonly pending = signal(false);
@@ -102,6 +131,7 @@ export class Packages implements OnInit {
   readonly canApply = computed(() => {
     const run = this.run();
     return this.desktop && !this.pending() && !this.pollError() && !!run && !run.dependencies && !run.readOnly && !run.active &&
+      (run.phase !== 'review' || !this.canaryHostId() || run.results.some(r => r.host.id === this.canaryHostId() && r.plan?.packages.length)) &&
       (!run.kernel || run.results.every(({ plan }) => plan?.bootRequiredMiB && plan.kernelFlavor && plan.runningKernel && plan.bootTarget)) &&
       ['review', 'canary-review', 'paused'].includes(run.phase)
       && run.results.some(result => result.state === 'ready')
@@ -154,6 +184,8 @@ export class Packages implements OnInit {
     await this.perform(async () => {
       const run = await (kernel === 'dependencies' ? this.service.simulate(targets)
         : kernel ? this.service.preview(targets, true) : this.service.preview(targets));
+      this.submitted = { id: run.id, targets };
+      this.maintenanceWindow.set(null);
       this.canaryHostId.set('');
       this.batchSize.set(1);
       this.failureLimit.set(1);
