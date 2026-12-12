@@ -32,6 +32,7 @@
             @if (actionLabel() || section().id === 'failedServices' || section().id === 'storage') {
               <td class="row-actions">
                 @if (section().id === 'failedServices') {
+                  <button matButton (click)="openNotes.emit(row[0])" [attr.aria-label]="'Runbook for ' + row[0]">Runbook</button>
                   <button matButton (click)="failureEvidence.emit(row[0])" [attr.aria-label]="'Failure evidence for ' + row[0]">Failure evidence</button>
                   <button matButton (click)="diagnostic.emit(row[0])" [attr.aria-label]="'Recent journal for ' + row[0]">Recent journal</button>
                 }

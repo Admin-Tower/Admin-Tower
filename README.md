@@ -443,6 +443,16 @@ The **Services** tab supports start, stop, restart, reload, enable and disable o
 systemd `.service` units; enable/disable only changes boot behavior. Changes are
 rejected remotely unless `/etc/os-release` identifies Ubuntu or Debian.
 
+In **Failed services**, choose **Failure evidence** for the exit status or
+signal, restart counter, last transition and up to 40 warnings or errors from
+the last day. The comparison uses the latest two complete failed-unit snapshots
+for this connection. A resolved unit has left the failed list and may be stopped.
+
+Choose **Runbook** on a failed unit or **Open runbook** in Service actions to
+record recovery steps. Notes stay in this desktop profile, outside inventory
+backups. Keep credentials out of notes. **Review restart** opens the standard
+review. Saving notes never executes them. Clear the note and save to remove it.
+
 Every terminal operation first displays the target, action, command and relevant
 consequences in the app. A review expires after five minutes, is bound to the
 saved host settings, and can be submitted only once. The helper revalidates the

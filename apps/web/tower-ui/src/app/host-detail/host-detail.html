@@ -174,10 +174,26 @@
           } @else { <p>First failed-unit snapshot saved. Refresh to compare.</p> }
         </section>
       } @else { <p>Service comparison needs a complete failed-unit snapshot and local storage.</p> }
+      @if (runbook(); as book) {
+        <section class="notice" aria-label="Service recovery runbook">
+          <h2>Recovery runbook · {{ book.unit }}</h2>
+          <p>Notes stay in this desktop profile. Leave out credentials. Clear the text and save to remove the note.</p>
+          <label>Recovery steps
+            <textarea #note id="runbook-note" class="block w-full" rows="5" maxlength="4000" [value]="book.text"></textarea>
+          </label>
+          <button matButton type="button" (click)="saveRunbook(note.value)">Save runbook</button>
+          <button matButton type="button" (click)="loadEvidence('failure', book.unit)">Read failure evidence</button>
+          <button matButton type="button" (click)="prepare({kind: 'service', unit: book.unit, verb: 'restart'})"
+            [disabled]="!canChangeServices() || !terminal || !units().includes(book.unit)">Review restart</button>
+          <button matButton type="button" (click)="runbook.set(null)">Close runbook</button>
+          <p role="status">{{ book.status }}</p>
+        </section>
+      }
       <details id="service-editor" class="action-editor" [open]="serviceActions()" (toggle)="serviceActions.set($any($event.target).open)"><summary>Service actions <span>Start, stop, restart or change startup behavior</span></summary>
       <form class="service-form" (ngSubmit)="prepare({kind: 'service', unit, verb})"><h2>Manage a service</h2>
         <label>Service <select name="unit" [(ngModel)]="unit" required><option value="">Select installed service</option>@for (name of units(); track name) { <option [value]="name">{{ name }}</option> }</select></label>
         <button type="button" matButton (click)="loadEvidence('service', unit)" [disabled]="!unit">Inspect unit settings</button>
+        <button type="button" matButton (click)="openRunbook(unit)" [disabled]="!unit">Open runbook</button>
         <label>Action <select name="verb" [(ngModel)]="verb"><option value="start">Start</option><option value="stop">Stop</option><option value="restart">Restart</option><option value="reload">Reload</option><option value="enable">Enable at boot</option><option value="disable">Disable at boot</option></select></label>
         <button matButton="tonal" [disabled]="!canChangeServices() || !unit || !terminal">Review service change</button></form></details>
     }
@@ -241,7 +257,7 @@
       @if (item.id === 'system' || item.id === 'cpu') {
         <details class="section-details"><summary>{{ labels[item.id] }} details</summary><tower-inspection-table [section]="item" [title]="labels[item.id]" /></details>
       } @else {
-        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChangeServices() || !terminal" (selected)="selectRow(item.id, $event)" (failureEvidence)="loadEvidence('failure', $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
+        <tower-inspection-table [section]="item" [title]="labels[item.id]" [quickServices]="sectionTab(item.id) === 'services'" (serviceAction)="prepare($event)" [actionLabel]="rowAction(item.id)" [actionsDisabled]="!canChangeServices() || !terminal" (selected)="selectRow(item.id, $event)" (openNotes)="openRunbook($event)" (failureEvidence)="loadEvidence('failure', $event)" (diagnostic)="item.id === 'storage' ? loadDiskUsage($event) : loadServiceJournal($event)" />
         @if (item.id === 'storage') {
           @if (diskUsage(); as usage) {
             <section class="notice" aria-label="Disk usage details">

@@ -54,6 +54,31 @@ describe('HostDetail', () => {
     expect(fixture.nativeElement.textContent).toContain('Journal access limited');
   });
 
+  it('keeps recovery notes local and sends only a reviewed unit action', async () => {
+    const notes = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => notes.get(key),
+      setItem: (key: string, value: string) => notes.set(key, value), removeItem: (key: string) => notes.delete(key) });
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.selectTab('services');
+    await component.openRunbook('ssh.service');
+    component.saveRunbook('Check the recovery console first');
+    component.runbook.set(null);
+    await component.openRunbook('ssh.service');
+    expect(component.runbook()?.text).toBe('Check the recovery console first');
+    expect([...notes.keys()].join('')).not.toContain('id_ed25519');
+    fixture.detectChanges();
+    const button = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(item => item.textContent?.trim() === 'Review restart');
+    button?.click();
+    await fixture.whenStable();
+    expect(service.review).toHaveBeenCalledWith(host.id, { kind: 'service', unit: 'ssh.service', verb: 'restart' });
+    expect(service.start).not.toHaveBeenCalled();
+    component.saveRunbook('');
+    expect(notes.size).toBe(0);
+  });
+
   it('distinguishes an empty unit journal from unavailable diagnostics', async () => {
     const invoke = vi.fn().mockResolvedValueOnce({ id: 'serviceJournal', status: 'ok', output: '', truncated: false })
       .mockRejectedValueOnce('Journal unavailable');

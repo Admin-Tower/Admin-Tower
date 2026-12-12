@@ -59,6 +59,28 @@ export class HostDetail {
     return host && target?.id === host.id && connectionKey(target) === connectionKey(host)
       ? this.quickReboots.rebootFeedback() : null;
   });
+  readonly runbook = signal<{unit: string; key: string; text: string; status: string} | null>(null);
+  private bookRevision = 0;
+  async openRunbook(unit: string) {
+    const host = this.host();
+    if (!host || !this.units().includes(unit)) return;
+    const revision = ++this.bookRevision;
+    try {
+      const key = 'admin-tower.runbook.v1.' + await observationKey(host) + ':' + unit;
+      if (revision !== this.bookRevision || this.host()?.id !== host.id) return;
+      this.runbook.set({ unit, key, text: localStorage.getItem(key) ?? '', status: '' });
+      afterNextRender(() => this.document.getElementById('runbook-note')?.focus(), { injector: this.injector });
+    } catch { this.error.set('Local runbook storage unavailable.'); }
+  }
+  saveRunbook(text: string) {
+    const book = this.runbook();
+    if (!book || text.length > 4000) return;
+    try {
+      if (text.trim()) localStorage.setItem(book.key, text);
+      else localStorage.removeItem(book.key);
+      this.runbook.set({ ...book, text, status: text.trim() ? 'Runbook saved locally.' : 'Runbook removed.' });
+    } catch { this.runbook.set({ ...book, text, status: 'Could not save this runbook locally.' }); }
+  }
   readonly serviceChanges = signal<ReturnType<typeof recordFailures>>(null);
   private failureRevision = 0;
   private async compareServices(snapshot: HostOverview) {
@@ -198,6 +220,7 @@ export class HostDetail {
       clearTimeout(this.timer); clearTimeout(this.refreshTimer); ++this.refreshRevision; this.refreshing.set(false);
       this.visited.set(new Set([this.tab()]));
       this.host.set(null); this.overview.set(null); this.review.set(null); this.operation.set(null); this.error.set(''); this.connectionStatus.set(''); this.kernels.set(null); this.kernelError.set('');
+      ++this.bookRevision; this.runbook.set(null);
       ++this.failureRevision; this.serviceChanges.set(null);
       this.journal.set(null); this.evidence.set(null);
       this.cancelDiskUsage();
@@ -432,7 +455,14 @@ export class HostDetail {
       return old && old.output === section.output && old.status === section.status && old.truncated === section.truncated ? old : section;
     }) };
     this.overview.set(snapshot);
-    if (snapshot.target && snapshot.target.id === this.host()?.id) this.host.set(snapshot.target);
+    const previousHost = this.host();
+    if (snapshot.target && previousHost && snapshot.target.id === previousHost.id) {
+      if (connectionKey(previousHost) !== connectionKey(snapshot.target)) {
+        ++this.bookRevision;
+        this.runbook.set(null);
+      }
+      this.host.set(snapshot.target);
+    }
   }
   private async perform(work: (generation: number) => Promise<void>) {
     const generation = this.generation;
