@@ -48,7 +48,7 @@
             <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after active hosts' : 'Stop after active hosts' }}</button>
           }
           @if (!latest.readOnly && unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh remote status</button> }
-          @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="packages" [run]="latest" /> }
+          @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary [disabled]="!canUseTemplate()" (retry)="retryFailed()" action="packages" [run]="latest" /> }
         </header>
         @if (latest.excluded?.length) {
           <section class="m-4 rounded border border-amber-300 p-3 text-sm">

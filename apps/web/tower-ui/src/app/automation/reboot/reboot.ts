@@ -2,7 +2,7 @@ import { members, TargetDrift } from '../target-drift';
 import { MaintenanceTemplates, Template, TemplateList } from '../maintenance-templates';
 import { AutomationTargets } from '../automation.service';
 import { MaintenanceOutcome } from '../maintenance-outcome';
-import { RolloutSummary } from '../rollout-summary';
+import { retrySelection, RolloutSummary } from '../rollout-summary';
 import { RunLog } from '../run-log/run-log';
 import { HealthOutcomeView } from '../health-outcomes';
 import { MaintenanceWindow, MaintenanceWindowReview } from '../maintenance-window';
@@ -148,6 +148,25 @@ export class Reboot implements OnInit {
       this.maintenanceWindow.set(null);
       this.minimumHealthy.set(1);
       if (id === null) this.selection.consume(targets);
+      return run;
+    });
+  }
+  async retryFailed() {
+    const previous = this.run();
+    if (!previous || !this.canUseTemplate()) return;
+    const retry = retrySelection(previous);
+    if (!retry.allowed) return;
+    const targets = { hostIds: retry.failed.map(host => host.id), groupIds: [] };
+    if (!this.reviewMatchesTarget()) return;
+    this.acknowledged.set(false);
+    await this.perform(async () => {
+      const current = await this.service.latest();
+      if (!current || current.id !== previous.id || !retrySelection(current).allowed ||
+          JSON.stringify(retrySelection(current).failed) !== JSON.stringify(retry.failed)) {
+        throw new Error('Results changed. Review the latest run first.');
+      }
+      const run = await this.service.preview(targets);
+      this.submitted = { id: run.id, targets };
       return run;
     });
   }

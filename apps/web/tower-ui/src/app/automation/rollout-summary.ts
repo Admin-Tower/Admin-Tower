@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import { downloadJson } from '../download-json';
 import type { PackageRun } from './packages/package-updates.service';
 import type { RebootRun } from './reboot/reboots.service';
@@ -36,13 +36,36 @@ export function rolloutSummary(action: 'packages' | 'reboot', run: PackageRun | 
   };
 }
 
+export function retrySelection(run: PackageRun | RebootRun) {
+  const failed = run.results.filter(result => result.state === 'failed').map(result => result.host);
+  const uncertain = run.results.filter(result => ['unknown', 'launching', 'running'].includes(result.state)).map(result => result.host);
+  return { failed, uncertain, allowed: !run.active && !run.readOnly && run.phase === 'finished' && !!failed.length && !uncertain.length };
+}
+
 @Component({
   selector: 'tower-rollout-summary',
-  template: '@if (summary().runId) { <button type="button" class="rounded-md border px-3 py-1 text-sm" (click)="download()">Download summary</button> }',
+  template: `
+    @if (selection().uncertain.length) {
+      <p role="status">Refresh remote status before retrying. Unconfirmed hosts
+        @for (host of selection().uncertain; track host.id) { {{ host.settings.name }}{{ $last ? '' : ', ' }} }
+      </p>
+    }
+    @if (selection().failed.length) {
+      <details class="my-2 text-sm">
+        <summary class="cursor-pointer">Review failed hosts ({{ selection().failed.length }})</summary>
+        <p>Check for partial changes before requesting a fresh preview. Successful and skipped hosts are omitted.</p>
+        <ul>@for (host of selection().failed; track host.id) { <li>{{ host.settings.name }}</li> }</ul>
+        <button type="button" class="rounded-md border px-3 py-1" [disabled]="disabled() || !selection().allowed" (click)="retry.emit()">Preview failed hosts</button>
+      </details>
+    }
+    @if (summary().runId) { <button type="button" class="rounded-md border px-3 py-1 text-sm" (click)="download()">Download summary</button> }`,
 })
 export class RolloutSummary {
   readonly action = input.required<'packages' | 'reboot'>();
   readonly run = input.required<PackageRun | RebootRun>();
+  readonly retry = output<void>();
+  readonly disabled = input(false);
+  readonly selection = computed(() => retrySelection(this.run()));
   readonly summary = computed(() => rolloutSummary(this.action(), this.run()));
 
   download() {

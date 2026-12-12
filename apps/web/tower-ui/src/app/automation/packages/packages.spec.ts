@@ -31,6 +31,25 @@ describe('Ubuntu package updates', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('reconciles uncertain hosts before previewing only confirmed failures', async () => {
+    const results = ['failed', 'skipped', 'unknown', 'successful'].map(state => ({
+      ...review.results[0], state, host: { ...review.results[0].host, id: state },
+    }));
+    const previous = { ...review, phase: 'finished', results };
+    component.selection.hostIds.set(['unrelated']);
+    service.latest.mockResolvedValue(previous);
+    await component.poll(); fixture.detectChanges();
+    await component.retryFailed();
+    expect(service.preview).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Unconfirmed hosts');
+    service.latest.mockResolvedValue({ ...previous, results: results.filter(r => r.state !== 'unknown') });
+    await component.poll();
+    await component.retryFailed();
+    expect(service.preview.mock.calls[0][0]).toEqual({ hostIds: ['failed'], groupIds: [] });
+    expect(component.selection.hostIds()).toEqual(['unrelated']);
+    expect(service.apply).not.toHaveBeenCalled();
+  });
+
   it('blocks shared domains and submits the reviewed limits for compatible batches', async () => {
     const results = ['1','2'].map(id => {
       const row = structuredClone(review.results[0]);
