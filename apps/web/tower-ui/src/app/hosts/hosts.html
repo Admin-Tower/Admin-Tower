@@ -152,6 +152,13 @@
               <p class="hint">Checked from this host before and after package updates and reboots.</p>
             }
           </div>
+          @for (other of duplicateEndpoints(); track other.id) {
+            <p role="status" class="rounded border border-amber-400 p-2 text-sm">
+              Same SSH address and port as <strong>{{ other.settings.name }}</strong>
+              ({{ other.settings.username }}@{{ other.settings.address }}:{{ other.settings.port }}).
+              Saving keeps both entries. Check the user and jump host before targeting both.
+            </p>
+          }
           <div class="actions">
             <button matButton="filled" type="submit" [disabled]="busy()">Save host</button>
             <button matButton type="button" (click)="editing.set(false)" [disabled]="busy()">Cancel</button>

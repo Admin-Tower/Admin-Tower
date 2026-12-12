@@ -653,6 +653,21 @@ describe('Hosts', () => {
     expect(component.systemInfo()[saved.id].name).toBe('Debian GNU/Linux 13');
   });
 
+  it('shows matching endpoints before save and excludes the edited record', () => {
+    component.edit(saved);
+    expect(component.duplicateEndpoints()).toEqual([]);
+    component.edit();
+    component.form.patchValue({ address: 'SERVER.EXAMPLE.COM.', port: 22 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Same SSH address and port as Production');
+    component.form.patchValue({ port: 2222 });
+    expect(component.duplicateEndpoints()).toEqual([]);
+    component.hosts.set([{ ...saved, settings: { ...saved.settings, address: '192.0.2.1' } }]);
+    component.form.patchValue({ address: '::ffff:192.0.2.1', port: 22 });
+    expect(component.duplicateEndpoints()).toHaveLength(1);
+    expect(service.save).not.toHaveBeenCalled();
+  });
+
   it('saves metadata and the selected key reference only', async () => {
     component.edit();
     component.form.setValue({ name: 'Production', address: 'server.example.com', username: 'admin', port: 22, kind: 'keyFile', identity: 'id_ed25519' });

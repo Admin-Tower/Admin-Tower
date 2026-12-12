@@ -802,6 +802,25 @@ export class Hosts implements OnInit {
       : !this.identities().keyFiles.includes(identity));
   }
 
+  duplicateEndpoints() {
+    const { address, port } = this.form.getRawValue();
+    const normalize = (raw: string) => {
+      const value = raw.trim().toLowerCase().replace(/\.$/, '');
+      if (!value.includes(':')) return value;
+      try {
+        const ip = new URL('http://[' + value + ']').hostname;
+        const mapped = /^\[::ffff:([a-f0-9]+):([a-f0-9]+)\]$/.exec(ip);
+        return mapped ? mapped.slice(1).flatMap(word => {
+          const n = parseInt(word, 16);
+          return [n >> 8, n & 255];
+        }).join('.') : ip;
+      } catch { return value; }
+    };
+    const key = normalize(address);
+    return this.hosts().filter(host => host.id !== this.editId() &&
+      host.settings.port === port && normalize(host.settings.address) === key);
+  }
+
   async save() {
     if (this.form.invalid) { this.form.markAllAsTouched(); return; }
     const { name, address, username, port, kind, identity } = this.form.getRawValue();
