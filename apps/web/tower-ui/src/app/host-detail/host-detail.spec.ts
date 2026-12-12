@@ -204,7 +204,7 @@ describe('HostDetail', () => {
     expect(page.textContent).toContain('fedora 45');
     expect(page.textContent).toContain('Inspection only');
     expect(page.textContent).not.toContain('Upgrade readiness');
-    expect(Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === 'Reboot')?.disabled).toBe(true);
+    expect(Array.from(page.querySelectorAll('button')).find(b => b.textContent.trim() === 'Reboot now')?.disabled).toBe(true);
   });
 
   it('shows observed SELinux mode without inferring disabled from missing evidence', async () => {

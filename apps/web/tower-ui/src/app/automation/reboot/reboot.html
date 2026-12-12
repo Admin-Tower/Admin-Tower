@@ -1,6 +1,6 @@
 <section aria-labelledby="reboot-heading" class="mx-auto max-w-6xl">
-  <nav aria-label="Breadcrumb" class="mb-5 text-sm"><a routerLink="/automation">Automation</a><span class="mx-2 text-slate-400" aria-hidden="true">/</span><span aria-current="page">Reboot Ubuntu hosts</span></nav>
-  <header class="mb-7"><h1 id="reboot-heading" class="m-0 text-3xl font-semibold tracking-tight">Reboot Ubuntu hosts</h1>
+  <nav aria-label="Breadcrumb" class="mb-5 text-sm"><a routerLink="/automation">Automation</a><span class="mx-2 text-slate-400" aria-hidden="true">/</span><span aria-current="page">Reboot Ubuntu or Debian hosts</span></nav>
+  <header class="mb-7"><h1 id="reboot-heading" class="m-0 text-3xl font-semibold tracking-tight">Reboot Ubuntu or Debian hosts</h1>
     <p class="mt-2 text-[var(--tower-muted)]">Review hosts, confirm the service interruption, then reboot one host at a time.</p>
   </header>
   @if (!desktop) {
@@ -27,7 +27,7 @@
       }
       <section aria-labelledby="reboot-results-heading" class="overflow-hidden rounded-xl border border-[var(--tower-border)] bg-white">
         <header class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--tower-border)] p-5">
-          <div><h2 id="reboot-results-heading" class="m-0 text-lg font-semibold">{{ latest.targetLabel }}</h2><p role="status" class="mb-0 mt-1 text-sm text-[var(--tower-muted)]">{{ latest.active ? (latest.phase === 'preview' ? 'Inspecting hosts…' : 'Waiting for reboot verification…') : (latest.phase === 'review' ? 'Review before rebooting' : 'Latest results') }}</p></div>
+          <div><h2 id="reboot-results-heading" class="m-0 text-lg font-semibold">{{ latest.targetLabel }}</h2><p #rebootStatus role="status" tabindex="-1" aria-atomic="true" class="mb-0 mt-1 text-sm text-[var(--tower-muted)]">{{ status() }}</p></div>
           @if (!latest.readOnly && latest.active) { <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after current host' : 'Stop after current host' }}</button> }
           @if (!latest.readOnly && unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh reboot status</button> }
           @if (latest.phase !== 'preview' && latest.phase !== 'review') { <tower-rollout-summary [disabled]="!canUseTemplate() || !reviewMatchesTarget()" (retry)="retryFailed()" action="reboot" [run]="latest" /> }
@@ -92,7 +92,7 @@
         </ul>
         @if (!latest.readOnly && latest.phase === 'review' && reviewMatchesTarget()) {
           <footer class="border-t border-[var(--tower-border)] bg-amber-50 p-5">
-            <h3 class="mt-0 text-base font-semibold">Reboot interrupts every service on these hosts</h3>
+            <h3 id="reboot-interruption" class="mt-0 text-base font-semibold">Reboot interrupts every service on these hosts</h3>
             <p class="text-sm">Confirm a suitable maintenance window and that you can recover a host through its provider console if it does not return. A reboot may activate an already installed kernel; it does not install deferred package updates.</p>
             <label class="mb-4 flex items-start gap-3 text-sm"><input class="mt-1" type="checkbox" [checked]="acknowledged()" (change)="acknowledged.set($any($event.target).checked)" [disabled]="pending()"><span>I understand these hosts will temporarily go offline.</span></label>
             @for (id of [latest.id]; track id) {
@@ -110,12 +110,12 @@
                 <button matButton [disabled]="pending() || maintenanceWindow() === undefined" (click)="saveTemplate(templateName.value)">Save template</button>
               </div>
             }
-            <button matButton="filled" (click)="apply()" [disabled]="!canApply() || maintenanceWindow() === undefined || !validMinimum(latest.results.length)">Reboot {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }} now</button>
+            <button matButton="filled" (click)="apply(rebootStatus)" aria-describedby="reboot-interruption" [disabled]="!canApply() || maintenanceWindow() === undefined || !validMinimum(latest.results.length)">Reboot {{ latest.results.length }} {{ latest.results.length === 1 ? 'host' : 'hosts' }} now</button>
             <p class="mb-0 mt-3 text-xs text-[var(--tower-muted)]">Reviews expire after 15 minutes. The rollout stops if a reboot cannot be verified or additional services fail.</p>
           </footer>
         }
       </section>
-      <p class="mt-4 text-xs text-[var(--tower-muted)]">Success requires a changed boot ID, working SSH and ready systemd. Application endpoints are not checked. Closing the app or stopping the rollout does not undo a submitted reboot; remaining hosts will not start automatically after an interruption.</p>
+      <p class="mt-4 text-xs text-[var(--tower-muted)]">Success requires a changed boot ID, working SSH and ready systemd. Configured workload checks must also pass. Closing the app or stopping the rollout does not undo a submitted reboot; remaining hosts will not start automatically after an interruption.</p>
     } @else { <p role="status" class="text-sm text-[var(--tower-muted)]">{{ loaded() ? 'Select Ubuntu or Debian hosts and review their reboot.' : 'Loading latest reboot results…' }}</p> }
   }
 </section>

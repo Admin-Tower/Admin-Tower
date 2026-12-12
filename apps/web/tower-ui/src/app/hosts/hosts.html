@@ -333,7 +333,7 @@
             <div class="host-details">
               <div class="host-identity"><div class="host-title !items-center !gap-2">
                 @if (rebootHost()?.id === host.id && rebootFeedback().busy) {
-                  <span role="status" tabindex="0" class="flex size-6 shrink-0 items-center justify-center text-blue-600" matTooltip="Rebooting" [attr.aria-label]="'Rebooting ' + host.settings.name">
+                  <span tabindex="0" class="flex size-6 shrink-0 items-center justify-center text-blue-600" matTooltip="Rebooting" [attr.aria-label]="'Rebooting ' + host.settings.name">
                     <span aria-hidden="true" class="size-3 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none"></span>
                   </span>
                 } @else if (pingStatuses().get(host.id); as ping) {
@@ -485,8 +485,9 @@
                   <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M3 12h4l3-8 4 16 3-8h4'}" />
                 </button>
               </span>
-              <span matTooltip="Reboot now · interrupts services">
-                <button mat-icon-button (click)="quickReboot(host)" [disabled]="controllerOffline() || !!host.settings.maintenanceExclusion || busy() || rebootPending() || !!rowReboot()?.active" [attr.aria-label]="'Reboot ' + host.settings.name">
+              <span #quickStatus tabindex="-1" class="sr-only focus-visible:not-sr-only focus-visible:outline-2" aria-live="polite" aria-atomic="true">{{ rebootHost()?.id === host.id ? host.settings.name + ' · ' + rebootFeedback().label : '' }}</span>
+              <span matTooltip="Reboot now · interrupts every service">
+                <button #quickButton mat-icon-button (click)="quickReboot(host, quickStatus)" aria-description="Reboot now interrupts every service. No further confirmation." [disabled]="controllerOffline() || !!host.settings.maintenanceExclusion || busy() || rebootPending() || !!rowReboot()?.active" [attr.aria-label]="'Reboot ' + host.settings.name">
                   <ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M20 7v5h-5 M20 12a8 8 0 1 0-2 5 M20 7v5'}" />
                 </button>
               </span>
@@ -528,14 +529,14 @@
             }
             @if (rebootHost()?.id === host.id && !rebootFeedback().busy) {
               <div class="col-span-full flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 text-sm" [attr.aria-label]="'Reboot status for ' + host.settings.name">
-                <span role="status" class="inline-flex items-center gap-2" [class.text-amber-700]="rebootFeedback().attention" [class.text-emerald-700]="rowReboot()?.results?.[0]?.state === 'successful' && !rebootFeedback().attention">
+                <span class="inline-flex items-center gap-2" [class.text-amber-700]="rebootFeedback().attention" [class.text-emerald-700]="rowReboot()?.results?.[0]?.state === 'successful' && !rebootFeedback().attention">
                   {{ rebootFeedback().label }}
                 </span>
                 @if (rebootFeedback().detail) { <span class="min-w-0 break-words text-[var(--tower-muted)]">{{ rebootFeedback().detail }}</span> }
                 @if (rebootError() && rowReboot()) { <button matButton (click)="pollReboot()" [disabled]="rebootPending()">Retry status</button> }
                 @if (rowReboot()?.results?.[0]?.state === 'unknown' && !rowReboot()?.active) { <button matButton (click)="refreshReboot()" [disabled]="rebootPending()">Check status</button> }
                 @if (!rebootPending() && !rowReboot()?.active) {
-                  <button mat-icon-button (click)="rebootHost.set(null)" matTooltip="Dismiss status" [attr.aria-label]="'Dismiss reboot status for ' + host.settings.name"><ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M6 6l12 12 M6 18L18 6'}" /></button>
+                  <button mat-icon-button (click)="rebootHost.set(null); quickButton.focus()" matTooltip="Dismiss status" [attr.aria-label]="'Dismiss reboot status for ' + host.settings.name"><ng-container *ngTemplateOutlet="icon; context: {$implicit: 'M6 6l12 12 M6 18L18 6'}" /></button>
                 }
               </div>
             }

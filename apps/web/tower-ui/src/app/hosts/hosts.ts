@@ -228,8 +228,8 @@ export class Hosts implements OnInit {
   readonly rebootPending = this.quickReboots.rebootPending;
   readonly rebootError = this.quickReboots.rebootError;
   readonly rebootFeedback = this.quickReboots.rebootFeedback;
-  async quickReboot(host: Host) {
-    if (!this.busy()) await this.quickReboots.quickReboot(host);
+  async quickReboot(host: Host, status?: HTMLElement) {
+    if (!this.busy()) await this.quickReboots.quickReboot(host, status);
   }
   refreshReboot() { return this.quickReboots.refreshReboot(); }
   pollReboot() { return this.quickReboots.pollReboot(); }

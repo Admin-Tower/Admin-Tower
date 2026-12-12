@@ -229,7 +229,7 @@ test('desktop package workflow requires review and preserves results across navi
   expect(await page.evaluate(() => localStorage.getItem('package-applies'))).toBe('1');
   await page.getByRole('button', { name: 'Review reboot', exact: true }).click();
   await expect(page).toHaveURL(/\/automation\/reboot$/);
-  await expect(page.getByRole('heading', { name: 'Reboot Ubuntu hosts', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reboot Ubuntu or Debian hosts', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Review reboot', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Reboot 1 host now', exact: true })).toHaveCount(0);
 });
@@ -320,7 +320,7 @@ test('reboot requires confirmation, shows live output, and recovers without resu
   await page.goto('/hosts');
   await page.getByRole('checkbox', { name: /Select Ubuntu Server/ }).check();
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Automation', exact: true }).click();
-  await page.getByRole('button', { name: 'Open Reboot Ubuntu hosts', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Reboot Ubuntu or Debian hosts', exact: true }).click();
   expect(await page.evaluate(() => localStorage.getItem('reboot-run'))).toBeNull();
   await page.getByRole('button', { name: 'Review reboot', exact: true }).click();
   await expect(page.getByText('Requested by: libc6', { exact: true })).toBeVisible();

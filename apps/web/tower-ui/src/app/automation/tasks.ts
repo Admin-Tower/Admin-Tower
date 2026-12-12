@@ -17,7 +17,7 @@ export const PACKAGES_TASK = {
 
 export const REBOOT_TASK = {
   id: 'reboot',
-  name: 'Reboot Ubuntu hosts',
+  name: 'Reboot Ubuntu or Debian hosts',
   category: 'Maintenance',
   description: 'Review and confirm a reboot, then verify each host comes back online.',
   route: '/automation/reboot',

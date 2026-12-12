@@ -5,6 +5,11 @@ import { AutomationTargets } from '../automation.service';
 import { HealthOutcomes } from '../health-outcomes';
 import { MaintenanceWindow } from '../maintenance-window';
 
+export const REBOOT_LABELS: Record<RebootRun['results'][number]['state'], string> = {
+  waiting: 'Inspecting', ready: 'Ready for review', launching: 'Rebooting', running: 'Rebooting',
+  unknown: 'Outcome unconfirmed', successful: 'Reboot verified', failed: 'Reboot needs attention', skipped: 'Reboot not started',
+};
+
 export interface BootObservation {
   bootId: string; sshStartup?: string; os: string; createdAt: number; requestedBy: string[];
   failedServices: string[]; applicationBaseline?: 'passed'; kernel?: string | null; uptimeSeconds?: number | null;

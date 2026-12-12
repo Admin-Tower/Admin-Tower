@@ -14,7 +14,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { HostsService } from '../../hosts/hosts.service';
 import { InventorySelection } from '../../hosts/inventory-selection.service';
 import { AutomationService } from '../automation.service';
-import { RebootRun, RebootsService } from './reboots.service';
+import { REBOOT_LABELS, RebootRun, RebootsService } from './reboots.service';
 
 @Component({
   selector: 'tower-reboot',
@@ -96,10 +96,19 @@ export class Reboot implements OnInit {
     && !this.run()?.readOnly && !this.run()?.active && !this.unresolved() && this.reviewHosts().length > 0 && !this.missingTargets());
   readonly canApply = computed(() => this.desktop && !this.pending() && !this.pollError() && !this.run()?.readOnly && this.run()?.phase === 'review'
     && !this.run()?.active && this.run()?.results.length && this.run()?.results.every(r => r.state === 'ready') && this.reviewMatchesTarget() && (this.reviewHostId() === null || !this.missingTargets()) && this.acknowledged());
-  readonly labels: Record<RebootRun['results'][number]['state'], string> = {
-    waiting: 'Inspecting', ready: 'Ready for review', launching: 'Rebooting / verifying', running: 'Rebooting / verifying',
-    unknown: 'Outcome unconfirmed', successful: 'Reboot verified', failed: 'Needs attention', skipped: 'Not started',
-  };
+  readonly labels = REBOOT_LABELS;
+  readonly status = computed(() => {
+    const run = this.run();
+    if (!run) return '';
+    if (run.active) return run.phase === 'preview' ? 'Inspecting hosts…' : 'Rebooting · waiting for verification';
+    if (run.phase === 'review') return 'Review before rebooting';
+    const counts = new Map<string, number>();
+    for (const result of run.results) {
+      const label = this.labels[result.state];
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return [...counts].map(([label, count]) => label + ' · ' + count).join(', ');
+  });
   private timer?: ReturnType<typeof setTimeout>;
   private revision = 0;
   constructor() {
@@ -170,14 +179,15 @@ export class Reboot implements OnInit {
       return run;
     });
   }
-  async apply() {
+  async apply(status?: HTMLElement) {
     const run = this.run();
     const window = this.maintenanceWindow();
     if (!run || !this.canApply() || window === undefined) return;
     this.acknowledged.set(false);
     const minimum = this.minimumHealthy();
+    if (!this.validMinimum(run.results.length)) return;
+    status?.focus();
     if (run.results.length > 1) {
-      if (!Number.isInteger(minimum) || minimum < 1 || minimum >= run.results.length) return;
       await this.perform(() => this.service.apply(run.id, window ?? undefined, minimum));
     } else {
       await this.perform(() => window ? this.service.apply(run.id, window) : this.service.apply(run.id));

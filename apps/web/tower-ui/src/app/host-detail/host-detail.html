@@ -8,7 +8,7 @@
           <button matButton="tonal" (click)="prepare({kind: 'inspect', elevated: true})" [disabled]="locked() || !terminal">Inspect with sudo</button>
           @if (overview()?.capabilities?.releaseUpgrade || (overview()?.capabilities?.distro === 'debian' && overview()?.capabilities?.version === '12')) { <a matButton routerLink="/automation/upgrade-readiness" [queryParams]="{host: selected.id}">Upgrade readiness</a> }
           <button matButton (click)="runner.runQuick(selected.id)" [disabled]="runner.quickPending().has(selected.id)">Ping</button>
-          <button matButton (click)="quickReboots.quickReboot(selected)" [disabled]="quickReboots.rebootPending() || quickReboots.rowReboot()?.active || !overview()?.capabilities?.reboot">Reboot</button>
+          <button matButton (click)="quickReboots.quickReboot(selected, detailRebootStatus)" aria-description="Reboot now interrupts every service. No further confirmation." [disabled]="!!selected.settings.maintenanceExclusion || quickReboots.rebootPending() || quickReboots.rowReboot()?.active || !overview()?.capabilities?.reboot">Reboot now</button>
           <button matButton="filled" (click)="connect()" [disabled]="locked() || !terminal">Open terminal</button></div>
       </header>
       @if (quickPingStatus(); as ping) { <p class="notice" role="status">Ping · {{ ping }}</p> }
@@ -19,8 +19,10 @@
             <button type="button" matButton [disabled]="locked()" (click)="openConsole()">Open recovery console in browser</button> }
         </details>
       }
-      @if (quickRebootStatus(); as reboot) {
-        <p class="notice" role="status">{{ reboot.label }} @if (reboot.detail) { · {{ reboot.detail }} }</p>
+      <div #detailRebootStatus aria-live="polite" tabindex="-1" aria-atomic="true">@if (quickRebootStatus(); as reboot) {
+        <p class="notice">{{ reboot.label }} @if (reboot.detail) { · {{ reboot.detail }} }</p>
+      }</div>
+      @if (quickRebootStatus()) {
         @if (quickReboots.rowReboot()?.results?.[0]?.state === 'unknown' && !quickReboots.rowReboot()?.active) {
           <button matButton (click)="quickReboots.refreshReboot()" [disabled]="quickReboots.rebootPending()">Check reboot status</button>
         }

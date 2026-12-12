@@ -1,6 +1,6 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Host, HostsService } from '../../hosts/hosts.service';
-import { RebootRun, RebootsService } from './reboots.service';
+import { REBOOT_LABELS, RebootRun, RebootsService } from './reboots.service';
 
 @Injectable({ providedIn: 'root' })
 export class QuickReboot {
@@ -17,17 +17,21 @@ export class QuickReboot {
     const state = result?.state;
     if (state === 'successful') return { label: result?.rebootRequired ? 'Reboot verified · reboot still required' : 'Reboot verified', busy: false, attention: !!result?.rebootRequired, detail: '' };
     if (state === 'failed' || state === 'unknown' || state === 'skipped') return {
-      label: state === 'unknown' ? 'Reboot unconfirmed' : state === 'skipped' ? 'Reboot not started' : 'Reboot needs attention',
+      label: REBOOT_LABELS[state],
       busy: false, attention: true, detail: result?.message ?? '',
     };
-    return { label: 'Rebooting',
+    if (run && !run.active && !this.rebootPending()) {
+      return { label: REBOOT_LABELS.skipped, busy: false, attention: true, detail: 'The review did not confirm this host.' };
+    }
+    return { label: REBOOT_LABELS.running,
       busy: this.rebootPending() || !!run?.active, attention: false, detail: '' };
   });
   private rebootTimer?: ReturnType<typeof setTimeout>;
-  async quickReboot(host: Host) {
-    if (!this.desktop || this.rebootPending() || this.rowReboot()?.active) return;
+  async quickReboot(host: Host, status?: HTMLElement) {
+    if (!this.desktop || host.settings.maintenanceExclusion || this.rebootPending() || this.rowReboot()?.active) return;
     clearTimeout(this.rebootTimer);
     this.rebootHost.set(host); this.rowReboot.set(null);
+    status?.focus({ preventScroll: true });
     await this.rebootOperation(async () => {
       let run = await this.reboots.preview({ hostIds: [host.id], groupIds: [] });
       const reviewId = run.id;

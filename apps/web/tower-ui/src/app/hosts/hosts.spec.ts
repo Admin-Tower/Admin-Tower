@@ -207,7 +207,10 @@ describe('Hosts', () => {
     fixture.nativeElement.querySelector('[aria-label="Ping Production"]').click();
     await fixture.whenStable();
     expect(ping).toHaveBeenCalledExactlyOnceWith(saved.id);
-    fixture.nativeElement.querySelector('[aria-label="Reboot Production"]').click();
+    const button = fixture.nativeElement.querySelector('[aria-label="Reboot Production"]');
+    expect(button.getAttribute('aria-description')).toContain('interrupts every service');
+    button.click();
+    expect(document.activeElement?.getAttribute('aria-live')).toBe('polite');
     await fixture.whenStable(); fixture.detectChanges();
     expect(reboots.preview).toHaveBeenCalledExactlyOnceWith({ hostIds: [saved.id], groupIds: [] });
     expect(component.selection.snapshot()).toEqual({ hostIds: ['other'], groupIds: ['group'] });

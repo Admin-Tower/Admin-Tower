@@ -127,7 +127,9 @@ describe('Reboot review', () => {
     const checkbox = fixture.nativeElement.querySelector('footer input') as HTMLInputElement;
     checkbox.click(); fixture.detectChanges();
     component.selection.hostIds.set(['different-host']);
-    await component.apply();
+    const status = fixture.nativeElement.querySelector('[aria-labelledby="reboot-results-heading"] [role=status]');
+    await component.apply(status);
+    expect(document.activeElement).toBe(status);
     expect(service.apply).toHaveBeenCalledExactlyOnceWith(review.id);
     expect(component.acknowledged()).toBe(false);
   });

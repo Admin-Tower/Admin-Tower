@@ -103,7 +103,7 @@ test('keeps hosts and groups separate and runs their session selection with one 
   await page.getByRole('button', { name: 'Run Ping', exact: true }).click();
   await expect(page).toHaveURL(/\/automation\/ping$/);
   const panel = page.getByRole('region', { name: 'Latest run' });
-  await expect(panel.getByRole('status')).toContainText('2 / 2 complete');
+  await expect(panel.getByRole('status')).toContainText('2 of 2 complete');
   await expect(panel.getByRole('list', { name: 'Ping host results' }).getByRole('listitem')).toHaveCount(2);
   expect(await page.evaluate(() => localStorage.getItem('start-count'))).toBe('1');
   await navigate(page, 'Hosts');
@@ -113,7 +113,7 @@ test('keeps hosts and groups separate and runs their session selection with one 
   await navigate(page, 'Automation');
   await expect(page.getByRole('button', { name: 'Run Ping', exact: true })).toBeDisabled();
   await page.getByRole('link', { name: 'View Ping results and details' }).click();
-  await expect(panel.getByRole('status')).toContainText('2 / 2 complete');
+  await expect(panel.getByRole('status')).toContainText('2 of 2 complete');
   expect(await page.evaluate(() => localStorage.getItem('start-count'))).toBe('1');
 });
 
@@ -128,7 +128,7 @@ test('deselecting a group preserves independently selected hosts and other group
   await expect(page.getByRole('checkbox', { name: /Select Alpha/ })).toBeChecked();
   await navigate(page, 'Automation');
   await page.getByRole('button', { name: 'Run Ping', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Latest run' }).getByRole('status')).toContainText('1 / 1 complete');
+  await expect(page.getByRole('region', { name: 'Latest run' }).getByRole('status')).toContainText('1 of 1 complete');
 });
 
 test('quick Run Ping uses all selected rows including hidden hosts and works on mobile', async ({ page }, testInfo) => {
@@ -140,7 +140,7 @@ test('quick Run Ping uses all selected rows including hidden hosts and works on 
   await page.getByRole('button', { name: '▶ Run Ping', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('hosts-run-mobile.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: '▶ Run Ping', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Latest run' }).getByRole('status')).toContainText('2 / 2 complete');
+  await expect(page.getByRole('region', { name: 'Latest run' }).getByRole('status')).toContainText('2 of 2 complete');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
