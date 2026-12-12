@@ -59,6 +59,8 @@ pub struct HostResult {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default)]
+    record_version: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -181,6 +183,14 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
         for result in &run.results {
             inventory::validate_host(&result.host.settings)?;
         }
+        match run.record_version {
+            0 => {
+                crate::run_records::import_once(directory, "reboot", &run.id, &bytes)?;
+                run.record_version = 1;
+            }
+            1 => {}
+            _ => return Err("Unsupported maintenance record version. Original journal preserved.".into()),
+        }
         run.recover();
         session.recovery_pending = run.unresolved();
         save(directory, &run)?;
@@ -257,6 +267,7 @@ impl Reboots {
             }
         }
         let run = Run {
+            record_version: 1,
             approved_at: None,
             expected_kernel,
             minimum_healthy: None,
@@ -796,6 +807,35 @@ mod tests {
             .unwrap()
     }
     #[test]
+    fn legacy_journal_import_is_retryable_and_preserves_original_bytes() {
+        let directory = test_directory();
+        let root = directory.path();
+        let mut legacy = serde_json::to_value(fixture()).unwrap();
+        legacy.as_object_mut().unwrap().remove("recordVersion");
+        legacy["results"][0]["state"] = "launching".into();
+        let original = serde_json::to_vec_pretty(&legacy).unwrap();
+        let mut file = tempfile::NamedTempFile::new_in(root).unwrap();
+        file.write_all(&original).unwrap();
+        file.persist(root.join(JOURNAL)).unwrap();
+        let records = root.join("maintenance-runs");
+        fs::write(&records, "blocked").unwrap();
+        assert!(initialize(&mut Session::default(), root).is_err());
+        assert_eq!(fs::read(root.join(JOURNAL)).unwrap(), original);
+        fs::remove_file(&records).unwrap();
+        for _ in 0..2 {
+            let mut session = Session::default();
+            initialize(&mut session, root).unwrap();
+            let recovered = session.run.unwrap();
+            assert_eq!(recovered.record_version, 1);
+            assert_eq!(recovered.results[0].state, "unknown");
+            assert_eq!(recovered.id, legacy["id"].as_str().unwrap());
+        }
+        let mut copies = fs::read_dir(records.join("imported-v1")).unwrap();
+        assert_eq!(fs::read(copies.next().unwrap().unwrap().path()).unwrap(), original);
+        assert!(copies.next().is_none());
+    }
+
+    #[test]
     fn approval_and_host_snapshot_survive_restart() {
         let directory = test_directory();
         let mut run = fixture();
@@ -818,6 +858,7 @@ mod tests {
 
     fn fixture() -> Run {
         Run {
+            record_version: 1,
             approved_at: None,
             expected_kernel: None,
             minimum_healthy: None,

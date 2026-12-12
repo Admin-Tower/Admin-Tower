@@ -16,6 +16,8 @@ use std::{
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default)]
+    record_version: u8,
     id: String,
     host: Host,
     current: String,
@@ -88,12 +90,28 @@ fn journal_lock(store: &Store, name: &str, busy: &str) -> Result<File> {
     Ok(file)
 }
 
+fn import_legacy(path: &Path, id: &str) -> Result<()> {
+    let mut bytes = Vec::new();
+    inventory::protected_file(path, true)?.take(64 * 1024 + 1)
+        .read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let original: Run = serde_json::from_slice(&bytes)
+        .map_err(|_| "Cannot import the original release journal.")?;
+    if original.id != id || original.record_version != 0 || bytes.len() > 64 * 1024 {
+        return Err("Release journal changed during migration.".into());
+    }
+    crate::run_records::import_once(path.parent().ok_or("Missing journal directory.")?, "release-upgrade", id, &bytes)
+}
+
 fn save(path: &Path, run: &Run, replace: bool) -> Result<()> {
     let parent = path
         .parent()
         .ok_or("Missing release upgrade journal directory.")?;
+    if run.record_version == 0 {
+        import_legacy(path, &run.id)?;
+    }
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     let mut durable = run.clone();
+    durable.record_version = 1;
     durable.message = crate::diagnostics::durable_message(&durable.state, &durable.message);
     durable.logs.clear();
     serde_json::to_writer(&mut temporary, &durable).map_err(|e| e.to_string())?;
@@ -119,9 +137,13 @@ pub fn latest(store: &Store) -> Result<Option<Run>> {
         return Ok(None);
     }
     let file = inventory::protected_file(&path, true)?;
-    serde_json::from_reader(file.take(64 * 1024))
-        .map(Some)
-        .map_err(|_| "The release upgrade journal could not be read.".into())
+    let run: Run = serde_json::from_reader(file.take(64 * 1024))
+        .map_err(|_| "The release upgrade journal could not be read.")?;
+    inventory::validate_id(&run.id)?;
+    if run.record_version > 1 {
+        return Err("Unsupported release record version. Original journal preserved.".into());
+    }
+    Ok(Some(run))
 }
 
 impl Run {
@@ -298,6 +320,7 @@ pub fn start(
     }
     let host_has_health_check = host.settings.maintenance_check.is_some();
     let mut run = Run {
+        record_version: 1,
         id: uuid::Uuid::new_v4().to_string(),
         host,
         current: current.into(),
@@ -323,6 +346,9 @@ pub fn start(
         let _dispatch = maintenance_lock(store)?;
         check_maintenance(&run.host)?;
         if let Some(previous) = &previous {
+            if previous.record_version == 0 {
+                import_legacy(&path, &previous.id)?;
+            }
             crate::maintenance_history::archive(
                 &store.directory,
                 &previous.host.id,
@@ -544,6 +570,41 @@ mod tests {
             }
         }
         panic!("No terminal upgrade outcome was observed");
+    }
+
+    #[test]
+    fn release_import_resumes_after_snapshot_before_journal_replacement() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let store = Store { directory: temp.path().into() };
+        let path = journal(&store);
+        let id = uuid::Uuid::new_v4().to_string();
+        let legacy = json!({
+            "id": id, "approvedAt": 17, "state": "unknown", "message": "",
+            "current": "24.04", "target": "26.04", "lastConfirmedStep": "submitted",
+            "host": {"id": uuid::Uuid::new_v4().to_string(), "settings": {
+                "name": "Fixture", "address": "192.0.2.1", "username": "ubuntu", "port": 22,
+                "authentication": {"kind": "keyFile", "filename": "test"}
+            }}
+        });
+        let mut file = tempfile::NamedTempFile::new_in(temp.path()).unwrap();
+        serde_json::to_writer(&mut file, &legacy).unwrap();
+        file.persist(&path).unwrap();
+        import_legacy(&path, &id).unwrap();
+        let mut run = latest(&store).unwrap().unwrap();
+        run.state = "restored".into();
+        save(&path, &run, true).unwrap();
+        let restored = latest(&store).unwrap().unwrap();
+        assert_eq!(restored.record_version, 1);
+        assert_eq!(restored.id, id);
+        assert_eq!(restored.approved_at, 17);
+        assert_eq!(restored.state, "restored");
+        assert_eq!(restored.last_confirmed_step.as_deref(), Some("submitted"));
+        let backup = temp.path().join(format!("maintenance-runs/imported-v1/release-upgrade-{id}.json"));
+        assert_eq!(fs::read(backup).unwrap(), serde_json::to_vec(&legacy).unwrap());
     }
 
     #[test]

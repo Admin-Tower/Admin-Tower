@@ -18,3 +18,17 @@ recorded, including older journals and previews. Do not infer consent from
 that absence. Approval records an operator decision and does not prove that
 a remote command ran. Recovery must inspect an uncertain outcome before a
 new action can begin. Live output stays out of the durable record.
+
+## Migrating earlier journals
+
+Version 1 uses `recordVersion`. Before replacing a journal without that
+field, the desktop saves the original bytes once in
+`maintenance-runs/imported-v1/<action>-<run-id>.json`. Package and reboot
+migration happens during initialization. A release journal is imported on
+its first update or replacement so a read-only inspection leaves it untouched.
+The working journal remains authoritative. Never replay a snapshot.
+
+A retry reuses an identical private copy. If the destination is inaccessible
+or contains different bytes, preserve both copies, check available space and
+profile ownership, then retry after resolving the conflict. A newer record
+version requires a compatible desktop.
