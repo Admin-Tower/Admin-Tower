@@ -43,3 +43,9 @@ bash apps/desktop/tower-desktop/tests/rehearse-installed-upgrade.sh \
 The wrapper uses the fixture VM's generated host key as its trusted reference.
 The desktop starts with no saved hosts, checks Ansible, saves the fixture and
 runs the same Quick Ping control described above.
+It then selects that host for an APT preview and opens its direct reboot
+review link. Both reviews must display a plan. The wrapper compares the
+guest's boot ID and dpkg status checksum before and after the reviews.
+APT refreshes its indexes. The rehearsal never confirms installation or reboot.
+The separate installer smoke test opens an unresolved release journal twice
+and checks its identity before removing the desktop package.
