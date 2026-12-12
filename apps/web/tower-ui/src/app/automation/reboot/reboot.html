@@ -64,6 +64,9 @@
                 <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}</p>
                 <tower-health-outcomes [outcomes]="result.healthOutcomes ?? { baseline: result.plan?.applicationBaseline }" />
               }
+              @if (['successful', 'failed', 'skipped', 'unknown'].includes(result.state)) {
+                <tower-maintenance-outcome action="reboot" [result]="result" />
+              }
               @if (result.message) { <p class="whitespace-pre-wrap break-words text-sm text-[var(--tower-muted)]">{{ result.message }}</p> }
               <tower-run-log [text]="result.logs" [label]="'Live logs · ' + result.host.settings.name" />
             </li>

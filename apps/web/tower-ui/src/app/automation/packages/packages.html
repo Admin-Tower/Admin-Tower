@@ -75,6 +75,9 @@
                 <p class="break-all text-xs text-[var(--tower-muted)]">Application check · {{ check.target }}</p>
                 <tower-health-outcomes [outcomes]="result.healthOutcomes ?? { baseline: result.plan?.applicationBaseline }" />
               }
+              @if (['successful', 'failed', 'skipped', 'unknown'].includes(result.state)) {
+                <tower-maintenance-outcome [action]="latest.kernel ? 'kernel' : 'packages'" [result]="result" />
+              }
               @if (result.message) { <p class="mb-0 whitespace-pre-wrap break-words text-sm text-[var(--tower-muted)]">{{ result.message }}</p> }
               @if (hasHashicorpSignatureError(result.message)) {
                 <a href="https://apt.releases.hashicorp.com/" target="_blank" rel="noopener noreferrer">HashiCorp APT signing-key instructions</a>
