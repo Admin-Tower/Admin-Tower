@@ -111,7 +111,8 @@ jobs:
           version=$(node -p 'require(process.env.GITHUB_WORKSPACE + "/apps/desktop/tower-desktop/src-tauri/tauri.conf.json").version')
           test "$(dpkg-deb --field "${packages[0]}" Version)" = "$version"
           printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT
-          sha256sum "${packages[0]}" SOURCE_COMMIT > SHA256SUMS
+          python3 "$GITHUB_WORKSPACE/.github/scripts/installer-sbom.py" "${packages[0]}" "$GITHUB_SHA"
+          sha256sum "${packages[0]}" *.cdx.json SOURCE_COMMIT > SHA256SUMS
           sha256sum --check SHA256SUMS
 
       - name: Upload the Debian installer and checksum
@@ -121,6 +122,7 @@ jobs:
           name: admin-tower-linux-${{ matrix.deb-arch }}-${{ github.sha }}
           path: |
             apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/*_${{ matrix.deb-arch }}.deb
+            apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/*.cdx.json
             apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/SHA256SUMS
             apps/desktop/tower-desktop/src-tauri/target/release/bundle/deb/SOURCE_COMMIT
           if-no-files-found: error
@@ -144,6 +146,9 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Download installers from the successful build matrix
         uses: actions/download-artifact@v8
         with:
@@ -153,7 +158,9 @@ jobs:
       - name: Sign artifact provenance
         uses: actions/attest@v4
         with:
-          subject-path: installers/*/*.deb
+          subject-path: |
+            installers/*/*.deb
+            installers/*/*.cdx.json
           create-storage-record: false
 
       - name: Verify the trusted workflow and reject altered bytes
@@ -170,6 +177,9 @@ jobs:
               --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
           }
           for package in "${packages[@]}"; do
+            python3 .github/scripts/installer-sbom.py "$package" "$GITHUB_SHA" --verify
+          done
+          for package in "${packages[@]}" installers/*/*.cdx.json; do
             verified=false
             for attempt in 1 2 3; do
               if verify "$package"; then verified=true; break; fi
@@ -179,7 +189,7 @@ jobs:
             cp -- "$package" "$RUNNER_TEMP/tampered.deb"
             printf '\0' >> "$RUNNER_TEMP/tampered.deb"
             if verify "$RUNNER_TEMP/tampered.deb"; then
-              echo "Tampered installer passed provenance verification"
+              echo "Tampered artifact passed provenance verification"
               exit 1
             fi
           done

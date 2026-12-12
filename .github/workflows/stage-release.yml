@@ -26,6 +26,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       RUN_ID: ${{ inputs.run_id }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Verify the selected main build and its signed installers
         id: candidate
         shell: bash
@@ -54,13 +57,18 @@ jobs:
               gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" \
                 --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/validate.yml" \
                 --source-digest "$commit" --source-ref refs/heads/main
-              mv -- "$package" ../../release/
+              sbom="${package%.deb}.cdx.json"
+              gh attestation verify "$sbom" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/validate.yml" \
+                --source-digest "$commit" --source-ref refs/heads/main
+              python3 "$GITHUB_WORKSPACE/.github/scripts/installer-sbom.py" "$package" "$commit" --verify
+              mv -- "$package" "$sbom" ../../release/
             )
           done
           (
             cd release
             printf '%s\n' "$commit" > SOURCE_COMMIT
-            sha256sum ./*.deb SOURCE_COMMIT > SHA256SUMS
+            sha256sum ./*.deb ./*.cdx.json SOURCE_COMMIT > SHA256SUMS
           )
           printf 'tag=v%s\n' "$version" >> "$GITHUB_OUTPUT"
           printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
@@ -85,6 +93,6 @@ jobs:
             printf '```\n\n'
             sed "s/REVIEWED_MAIN_SHA/$COMMIT/g" template.md
           } > release-notes.md
-          gh release create "$TAG" release/*.deb release/SHA256SUMS release/SOURCE_COMMIT \
+          gh release create "$TAG" release/*.deb release/*.cdx.json release/SHA256SUMS release/SOURCE_COMMIT \
             --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --draft \
             --title "$TAG" --notes-file release-notes.md

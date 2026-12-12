@@ -178,3 +178,23 @@ Keep it for reinstallation and recovery. Removing the app does not cancel
 remote maintenance. Reconcile unresolved runs before retiring the profile.
 The installer smoke test checks journal bytes, ownership and permissions
 after removal on both supported architectures.
+
+### Installer software bill of materials
+
+Each architecture includes a CycloneDX 1.6 JSON file beside the Debian installer.
+Its component list covers the native Cargo normal dependency graph and installed
+JavaScript production dependencies. It can include libraries removed by bundling.
+It excludes build-only dependencies and operating system packages supplied by
+the target machine. The subject records the architecture, version, SHA256 of
+the exact installer, and source commit.
+
+From a checkout of the reviewed commit, verify both files with the provenance
+command above using each filename in turn, then verify their pairing.
+
+```sh
+python3 .github/scripts/installer-sbom.py /path/to/Admin-Tower_0.1.0_amd64.deb "$(git rev-parse HEAD)" --verify
+```
+
+The draft workflow repeats these checks for both architectures before attaching
+the two inventories to the release. A valid checksum alone cannot establish
+the origin of the bill of materials.
