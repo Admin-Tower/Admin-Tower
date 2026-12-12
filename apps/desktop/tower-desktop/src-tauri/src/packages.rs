@@ -48,9 +48,47 @@ pub struct Plan {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub package_origins: std::collections::BTreeMap<String, String>,
 }
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewChanges {
+    added: Vec<String>,
+    removed: Vec<String>,
+    changed: Vec<Package>,
+}
+
+fn compare_reviews(previous: &[Package], current: &[Package]) -> ReviewChanges {
+    let mut remaining: std::collections::BTreeMap<_, _> =
+        previous.iter().map(|p| (p.name.as_str(), p)).collect();
+    let mut delta = ReviewChanges::default();
+    for package in current {
+        match remaining.remove(package.name.as_str()) {
+            None => delta.added.push(package.name.clone()),
+            Some(old) if old.from_version != package.from_version || old.to_version != package.to_version => {
+                delta.changed.push(old.clone());
+            }
+            _ => {}
+        }
+    }
+    delta.removed.extend(remaining.into_keys().map(String::from));
+    delta
+}
+
+fn previous_review(run: Option<&Run>, host: &Host, kernel: bool) -> Option<Vec<Package>> {
+    let review = run.filter(|r| r.phase == "review" && r.kernel == kernel && !r.active)?;
+    let result = review.results.iter().find(|r| r.host.id == host.id && r.state == "ready")?;
+    if serde_json::to_value(&result.host).ok()? != serde_json::to_value(host).ok()? {
+        return None;
+    }
+    Some(result.plan.as_ref()?.packages.clone())
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostResult {
+    #[serde(skip)]
+    previous_packages: Option<Vec<Package>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_changes: Option<ReviewChanges>,
     #[serde(default)]
     pub(crate) transitions: Vec<crate::maintenance_history::Transition>,
     #[serde(default)]
@@ -371,6 +409,8 @@ impl Packages {
             results: hosts
                 .into_iter()
                 .map(|host| HostResult {
+                    previous_packages: previous_review(session.run.as_ref(), &host, kernel),
+                    review_changes: None,
                     transitions: Vec::new(),
                     health_outcomes: Default::default(),
                     observed_at: None,
@@ -939,6 +979,9 @@ fn update_result(host: &mut HostResult, result: &Result<Value>, mode: &str) -> R
                     return Err("Invalid preview digest.".into());
                 }
                 host.digest = digest.into();
+                if let (Some(previous), Some(plan)) = (host.previous_packages.take(), &host.plan) {
+                    host.review_changes = Some(compare_reviews(&previous, &plan.packages));
+                }
             }
             host.state = state.into();
         }
@@ -1233,6 +1276,36 @@ mod tests {
         );
     }
 
+    #[test]
+    fn compares_only_matching_ready_reviews_and_keeps_delta_across_reload() {
+        let mut run = fixture();
+        run.active = false;
+        run.phase = "review".into();
+        let package = |name: &str, version: &str| Package {
+            name: name.into(), from_version: "1".into(), to_version: version.into(),
+        };
+        run.results[0].plan.as_mut().unwrap().packages =
+            vec![package("old", "2"), package("curl", "2"), package("same", "2")];
+        let mut result = run.results[0].clone();
+        assert!(previous_review(Some(&run), &result.host, true).is_none());
+        result.host.settings.port = 2222;
+        assert!(previous_review(Some(&run), &result.host, false).is_none());
+        result.host.settings.port = 22;
+        result.previous_packages = previous_review(Some(&run), &result.host, false);
+        let mut plan = result.plan.take().unwrap();
+        plan.packages = vec![package("new", "2"), package("curl", "3"), package("same", "2")];
+        update_result(&mut result, &Ok(json!({
+            "state": "ready", "plan": plan, "digest": "a".repeat(64)
+        })), "preview").unwrap();
+        let saved: HostResult = serde_json::from_value(json!(result)).unwrap();
+        let delta = saved.review_changes.unwrap();
+        assert_eq!(delta.added, ["new"]);
+        assert_eq!(delta.removed, ["old"]);
+        assert_eq!(delta.changed.len(), 1);
+        assert_eq!(delta.changed[0].to_version, "2");
+        assert!(saved.previous_packages.is_none());
+    }
+
     fn fixture() -> Run {
         Run {
             read_only: false,
@@ -1250,6 +1323,8 @@ mod tests {
             pause_requested: false,
             results: (1..=2)
                 .map(|i| HostResult {
+                    previous_packages: None,
+                    review_changes: None,
                     transitions: Vec::new(),
                     health_outcomes: Default::default(),
                     observed_at: None,

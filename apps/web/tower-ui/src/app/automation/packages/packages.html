@@ -98,6 +98,19 @@
                 @if (latest.kernel) {
                   <p class="text-sm">/boot free {{ plan.bootFreeMiB }} MiB. @if (plan.bootTarget) { Expected kernel {{ plan.bootTarget }} after a separately approved reboot. }</p>
                 }
+                @if (result.reviewChanges; as delta) {
+                  <section class="my-3 rounded bg-slate-50 p-3 text-sm break-words">
+                    <strong>Since the previous preview</strong>
+                    @if (delta.added.length) { <p>Added to the plan · {{ delta.added.join(', ') }}</p> }
+                    @if (delta.removed.length) { <p>Left the plan · {{ delta.removed.join(', ') }}. No uninstall requested.</p> }
+                    @for (old of delta.changed; track old.name) {
+                      <p>Version changed · {{ old.name }} previously {{ old.fromVersion }} → {{ old.toVersion }}. See the current versions below.</p>
+                    }
+                    @if (!delta.added.length && !delta.removed.length && !delta.changed.length) {
+                      <p>Package candidates and versions are unchanged.</p>
+                    }
+                  </section>
+                }
                 @if (plan.packages.length) {
                   <details [open]="latest.phase === 'review'">
                     <summary class="cursor-pointer text-sm font-medium">{{ plan.packages.length }} package updates</summary>

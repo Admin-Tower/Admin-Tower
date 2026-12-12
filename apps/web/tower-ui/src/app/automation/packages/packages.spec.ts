@@ -120,6 +120,16 @@ describe('Ubuntu package updates', () => {
       ['Dependency changes (1)', ['e']], ['Reason unavailable (2)', ['f', 'g']]]);
   });
 
+  it('distinguishes dropped candidates from uninstalls and shows previous versions', async () => {
+    const reviewChanges = { added: ['libnew'], removed: ['libold'], changed: [{ name: 'curl:amd64', fromVersion: '1', toVersion: '1.5' }] };
+    service.latest.mockResolvedValue({ ...review, results: [{ ...review.results[0], reviewChanges }] });
+    await component.poll(); fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('Added to the plan · libnew');
+    expect(text).toContain('Left the plan · libold. No uninstall requested.');
+    expect(text).toContain('curl:amd64 previously 1 → 1.5');
+  });
+
   it.each([true, false])('explains a completed empty preview with deferred packages: %s', async (hasDeferred) => {
     const result = structuredClone(review.results[0]);
     result.plan!.packages = [];

@@ -32,6 +32,7 @@ export interface PackageRun {
   stopRequested: boolean;
   pauseRequested?: boolean;
   results: {
+    reviewChanges?: { added: string[]; removed: string[]; changed: PackagePlan['packages'] };
     healthOutcomes?: HealthOutcomes;
     observedAt?: number;
     host: Host;
