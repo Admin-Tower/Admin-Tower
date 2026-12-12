@@ -177,3 +177,28 @@ test('shows saved OS, hostname and observation time before a fresh probe returns
   await expect(page.locator('time[datetime^="2023-11-"]')).toBeVisible();
   await expect(page.getByText('Refreshing', { exact: false }).first()).toBeVisible();
 });
+
+test('opens the exact host run from saved notifications and filtered history', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('admin-tower.maintenance-notifications.v1.history', JSON.stringify([
+      { action: 'packages', outcome: 'completed', run: 'old-run', host: 'alpha', at: 172800000 },
+    ]));
+    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: { invoke: async (command: string) => {
+      if (command === 'list_hosts') return [{ id: 'alpha', settings: { name: 'Alpha', address: 'alpha.invalid', port: 22, username: 'admin', authentication: { kind: 'agent' } } }];
+      if (command === 'search_maintenance_history') return { alpha: [
+        { action: 'packages', state: 'successful', id: 'old-run', archivedAt: 172800 },
+        { action: 'reboot', state: 'failed', id: 'other', archivedAt: 86400 },
+      ] };
+      return [];
+    } } });
+  });
+  await page.goto('/automation');
+  await page.getByText('Run history', { exact: true }).click();
+  await page.getByLabel('Host or run ID').fill('Alpha');
+  await page.getByLabel('Date (UTC)').fill('1970-01-03');
+  await expect(page.getByText('1 matching host records')).toBeVisible();
+  await expect(page.getByRole('link', { name: /old-run/ })).toHaveAttribute('href', '/hosts/alpha?run=old-run');
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+  await page.getByRole('dialog').getByRole('link', { name: /old-run/ }).click();
+  await expect(page).toHaveURL(/\/hosts\/alpha\?run=old-run$/);
+});

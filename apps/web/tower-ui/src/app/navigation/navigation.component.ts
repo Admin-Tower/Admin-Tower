@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { ReviewReminders } from '../automation/review-reminders';
 import { getVersion } from '@tauri-apps/api/app';
 import { ChangeDetectorRef, Component, computed, inject, signal, viewChild, ElementRef } from '@angular/core';
@@ -40,7 +41,7 @@ const taskResults: SearchResult[] = [
   templateUrl: './navigation.component.html',
   host: { '(document:keydown)': 'shortcut($event)' },
   styleUrl: './navigation.component.scss',
-  imports: [
+  imports: [DatePipe,
     MatToolbarModule,
     MatButtonModule,
     MatSidenavModule,

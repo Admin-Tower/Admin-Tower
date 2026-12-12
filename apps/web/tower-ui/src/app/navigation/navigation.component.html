@@ -14,6 +14,7 @@
             @if (desktop) {
                 <button type="button" matButton (click)="openAbout(about)">About Admin Tower</button>
                 <label><input type="checkbox" [checked]="notifications.enabled()" (change)="notifications.toggle()" /> Maintenance notifications</label>
+                <button type="button" matButton (click)="alerts.showModal()">Notifications</button>
                 @if (notifications.warning()) { <span role="status">{{ notifications.warning() }}</span> }
             }
             <strong>SSH administration</strong><span>Local identities · Verified host trust</span>
@@ -82,4 +83,28 @@
         <button type="button" matButton (click)="about.close()">Close</button>
     </header>
     <p>Version <span data-desktop-version>{{ desktopVersion() || 'Loading…' }}</span></p>
+</dialog>
+
+<dialog #alerts aria-labelledby="alerts-title">
+    <header>
+        <h2 id="alerts-title">Notifications</h2>
+        <button type="button" matButton (click)="alerts.close()">Close</button>
+    </header>
+    <p>Desktop alerts are {{ notifications.enabled() ? 'on' : 'off' }}. Choose which results trigger an alert while Admin Tower is open.</p>
+    @for (outcome of notifications.outcomes; track outcome) {
+        <label class="block py-2"><input type="checkbox" [checked]="notifications.selected().includes(outcome)"
+            (change)="notifications.toggleOutcome(outcome)" /> {{ outcome }}</label>
+    }
+    <h3>Notification history</h3>
+    <p>Last 100 host results observed while alerts were on, including muted types.</p>
+    @if (notifications.history().length) {
+        <button type="button" matButton (click)="notifications.saveHistory([])">Clear history</button>
+    }
+    @for (notice of notifications.history(); track $index) {
+        <a class="block break-all py-2 underline" [routerLink]="['/hosts', notice.host]"
+           [queryParams]="{run: notice.run}" (click)="alerts.close(); compact() && drawer.close()">
+            {{ notice.at | date:'short' }} · {{ notice.action }} · {{ notice.outcome }} · {{ notice.host }} · {{ notice.run }}
+        </a>
+    } @empty { <p>No notifications yet.</p> }
+    @if (notifications.warning()) { <p role="status">{{ notifications.warning() }}</p> }
 </dialog>
