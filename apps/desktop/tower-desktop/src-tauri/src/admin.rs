@@ -21,6 +21,8 @@ use std::{
 
 mod accounts;
 mod health;
+#[cfg(test)]
+mod inventory_profile;
 pub use health::SystemInfo;
 
 const COLLECTOR: &str = include_str!("host-overview.sh");

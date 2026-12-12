@@ -18,6 +18,14 @@
         "command": "cargo test"
       }
     },
+    "profile-inventory": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "cwd": "apps/desktop/tower-desktop/src-tauri",
+        "command": "timeout 600 cargo test live_inventory_profile -- --ignored --nocapture"
+      }
+    },
     "test-linux-inspection": {
       "executor": "nx:run-commands",
       "options": {

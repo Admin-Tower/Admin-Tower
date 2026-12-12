@@ -188,7 +188,7 @@ fn live_linux_read_only_inspection() {
     );
 }
 
-fn disposable_host() -> (
+pub(super) fn disposable_host() -> (
     tempfile::TempDir,
     Store,
     Host,

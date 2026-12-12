@@ -80,3 +80,26 @@ This local run used the same 10 ms simulated response delay and one Chromium
 worker. The 200-host fixture previously needed one IPC request per host. The
 number of per-host SSH observations is unchanged. Timing depends on controller
 load and does not measure native SSH execution.
+
+## Native refresh cost on Linux (#144)
+
+One local run against a disposable Ubuntu 24.04.5 VM produced these measurements.
+Each row covers one refresh of distinct inventory records pointing at the same
+loopback guest, with up to four observations in flight.
+
+| Records | Elapsed (ms) | Process CPU (ms) | Child CPU (ms) | Sampled RSS (KiB) | SSH sent (bytes) | SSH received (bytes) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 1,156 | 40 | 290 | 24,008 | 55,180 | 58,126 |
+| 50 | 6,336 | 260 | 1,460 | 25,192 | 275,900 | 290,342 |
+| 200 | 25,582 | 1,840 | 5,990 | 26,352 | 1,103,600 | 1,158,548 |
+
+The debug test process includes the loopback counting relay. Child CPU includes
+OpenSSH. RSS is sampled at batch boundaries and may miss short peaks. Traffic
+counts encrypted TCP payload and excludes network headers. The renderer is
+outside this measurement. Real fleets will vary with latency and host load.
+
+Reproduce with a verified local Ubuntu cloud image on a KVM controller.
+
+```sh
+NX_DAEMON=false bash apps/desktop/tower-desktop/tests/with-ubuntu-vm.sh VERIFIED_CLOUD_IMAGE -- pnpm nx run tower-desktop:profile-inventory --output-style=static
+```
