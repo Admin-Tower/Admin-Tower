@@ -1773,6 +1773,64 @@ mod tests {
         assert_eq!(run.results[1].state, "skipped");
     }
     #[test]
+    fn slow_status_then_network_loss_is_observed_but_never_replayed_after_window_close() {
+        let directory = test_directory();
+        let env = Environment {
+            home: directory.path().to_owned(),
+            agent_socket: None,
+        };
+        let shared = Arc::new(Mutex::new(Session {
+            run: Some(fixture()),
+            ..Default::default()
+        }));
+        let mut calls = Vec::new();
+        execute(&shared, directory.path(), &env, "apply", |_, _, action, _, _| {
+            calls.push(action.to_owned());
+            match action {
+                "apply" => Ok(json!({"state": "running"})),
+                "status" => {
+                    let durable: Run =
+                        serde_json::from_slice(&fs::read(directory.path().join(JOURNAL)).unwrap())
+                            .unwrap();
+                    assert_eq!(durable.results[0].state, "running");
+                    std::thread::sleep(Duration::from_millis(50));
+                    Err("SSH connection lost".into())
+                }
+                _ => panic!("unexpected dispatch"),
+            }
+        }).unwrap();
+        assert_eq!(calls, ["apply", "status"]);
+        {
+            let mut session = shared.lock().unwrap();
+            let run = session.run.as_mut().unwrap();
+            assert_eq!(run.results[0].state, "unknown");
+            assert_eq!(run.results[1].state, "skipped");
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+            let start = ((now / 60 + 720) % 1440) as u16;
+            run.window = Some(crate::maintenance_window::Window {
+                zone: "UTC".into(),
+                start_minute: start,
+                end_minute: (start + 1) % 1440,
+            });
+            run.results[1].state = "ready".into();
+        }
+        execute(&shared, directory.path(), &env, "status", |_, _, action, _, _| {
+            calls.push(action.to_owned());
+            Ok(json!({"state":"successful"}))
+        }).unwrap();
+        assert_eq!(calls, ["apply", "status", "status"]);
+        execute(&shared, directory.path(), &env, "apply", |_, _, _, _, _| {
+            panic!("closed window dispatched a new host")
+        }).unwrap();
+        let session = shared.lock().unwrap();
+        let run = session.run.as_ref().unwrap();
+        assert_eq!(run.results[0].state, "successful");
+        assert_eq!(run.results[1].state, "skipped");
+        assert!(run.results[1].message.contains("closed"));
+    }
+
+    #[test]
     fn canary_dispatches_only_the_selected_host_until_continuation() {
         let directory = test_directory();
         let mut run = fixture();
