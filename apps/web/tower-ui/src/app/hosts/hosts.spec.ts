@@ -371,6 +371,16 @@ describe('Hosts', () => {
     expect(component.selectedHostIds()).toEqual(['missing']);
   });
 
+  it('redacts sensitive values from the shared CSV and JSON health rows only', () => {
+    const name = '/home/fixture/.ssh/id_test';
+    component.hosts.set([{ ...saved, settings: { ...saved.settings, name } }]);
+    component.systemInfo.update(rows => ({ ...rows, [saved.id]: {
+      ...rows[saved.id], name: 'Bearer fixture', kernel: 'https://example.net/?token=fixture',
+    } }));
+    expect(component.reportRows()[0]).toMatchObject({ name: '[redacted]', os: '[redacted]', kernel: '[redacted]' });
+    expect(component.hosts()[0].settings.name).toBe(name);
+  });
+
   it('combines tags, Ping status, search and group scope for health reports', () => {
     const rows = ['one', 'two', 'three', 'four', 'five'].map(id => ({
       id, settings: { ...saved.settings, name: id === 'four' ? 'Other' : 'Web ' + id, tags: id === 'two' ? [] : ['app'] },

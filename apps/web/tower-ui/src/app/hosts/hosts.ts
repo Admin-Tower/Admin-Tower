@@ -1,3 +1,4 @@
+import { reportMetadata, reportText } from '../report-fields';
 import { HostTrust } from './host-trust';
 import { TargetDrift } from '../automation/target-drift';
 import { QuickReboot } from '../automation/reboot/quick-reboot.service';
@@ -94,7 +95,7 @@ export class Hosts implements OnInit {
     } finally { this.restoreBusy.set(false); }
   }
   async exportInventory() {
-    try { downloadJson('admin-tower-inventory.json', await this.service.exportMetadata()); }
+    try { downloadJson('admin-tower-inventory.json', reportMetadata(await this.service.exportMetadata())); }
     catch (error) { if (!this.destroyRef.destroyed) this.error.set(String(error)); }
   }
   updateImportInput(source: string) {
@@ -493,7 +494,10 @@ export class Hosts implements OnInit {
     };
   }
 
-  readonly reportRows = computed(() => this.filtered().map(host => this.observation(host)));
+  readonly reportRows = computed(() => this.filtered().map(host => {
+    const row = this.observation(host);
+    return { ...row, name: reportText(row.name), os: row.os && reportText(row.os), kernel: row.kernel && reportText(row.kernel) };
+  }));
 
   exportHealth(format: 'json' | 'csv') {
     const hosts = this.reportRows();
