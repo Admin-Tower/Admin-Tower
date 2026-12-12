@@ -31,22 +31,25 @@
     @if (error()) { <p role="alert" class="rounded-lg bg-red-50 p-3 text-red-700">{{ error() }}</p> }
     @if (pollError()) { <p role="alert" class="text-red-700">Could not load current results: {{ pollError() }}</p><button matButton (click)="poll()">Retry results</button> }
     @if (run(); as latest) {
+      @if (latest.readOnly) {
+        <p role="status">Read only · Another Admin-Tower instance manages this run. Use that instance to make changes.</p>
+      }
       <section aria-labelledby="review-heading" class="overflow-hidden rounded-xl border border-[var(--tower-border)] bg-white">
         <header class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--tower-border)] p-5">
           <div><h2 id="review-heading" class="m-0 text-lg font-semibold">{{ latest.targetLabel }}</h2>
             <p role="status" class="mb-0 mt-1 text-sm text-[var(--tower-muted)]">{{ latest.active ? (latest.phase === 'preview' ? 'Inspecting hosts…' : 'Checking update progress…') : (emptyPreview() ? 'Preview complete · nothing to apply' : (latest.phase === 'review' ? 'Review your updates' : 'Latest results')) }}</p>
           </div>
-          @if (latest.active && latest.phase !== 'finished') {
+          @if (!latest.readOnly && latest.active && latest.phase !== 'finished') {
             @if (canPause()) {
               <button matButton (click)="pause()" [disabled]="pending() || latest.pauseRequested || latest.stopRequested">{{ latest.pauseRequested ? 'Pausing after active hosts' : 'Pause after active hosts' }}</button>
             }
             <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after active hosts' : 'Stop after active hosts' }}</button>
           }
-          @if (unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh remote status</button> }
+          @if (!latest.readOnly && unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh remote status</button> }
           @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="packages" [run]="latest" /> }
         </header>
         @if (latest.active) { <mat-progress-bar mode="indeterminate" aria-label="Package update progress" /> }
-        @if (unresolved() && !latest.active) {
+        @if (!latest.readOnly && unresolved() && !latest.active) {
           <p role="alert" class="m-0 bg-amber-50 p-5 text-sm text-amber-900">An update may still be running on the server. Refresh its status before starting another run. Remaining hosts will not start automatically.</p>
         }
         @if (emptyPreview()) {
@@ -119,7 +122,7 @@
             </li>
           }
         </ul>
-        @if ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review' || latest.phase === 'paused') {
+        @if (!latest.readOnly && ((latest.phase === 'review' && !emptyPreview()) || latest.phase === 'canary-review' || latest.phase === 'paused')) {
           <footer class="border-t border-[var(--tower-border)] bg-slate-50 p-5">
             @if (latest.kernel) {
               <p class="mt-0 text-sm">Install the reviewed kernel packages on this Ubuntu host. Reboot is a separate action.</p>

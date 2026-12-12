@@ -32,3 +32,11 @@ A retry reuses an identical private copy. If the destination is inaccessible
 or contains different bytes, preserve both copies, check available space and
 profile ownership, then retry after resolving the conflict. A newer record
 version requires a compatible desktop.
+
+## Multiple desktop instances
+
+A second desktop can follow the saved package, kernel or reboot run while
+the owning instance holds the journal lock. The second view reads the latest
+atomic snapshot without claiming ownership, migrating the file or scheduling
+recovery. Only the owner can apply, pause, stop or refresh remote work.
+After the owner closes, normal recovery applies on the next poll.

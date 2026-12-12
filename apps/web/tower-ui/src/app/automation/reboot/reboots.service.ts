@@ -17,6 +17,7 @@ export interface RebootRun {
   minimumHealthy?: number;
   expectedKernel?: string;
   active: boolean;
+  readOnly?: boolean;
   stopRequested: boolean;
   results: {
     healthOutcomes?: HealthOutcomes;

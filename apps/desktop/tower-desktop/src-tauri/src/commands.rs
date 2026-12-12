@@ -139,7 +139,7 @@ fn maintenance_index(
     use crate::maintenance_history::{self, Entry};
     let mut history: HashMap<String, Vec<Entry>> =
         host_ids.into_iter().map(|id| (id, Vec::new())).collect();
-    if let Some(run) = backend.packages.latest(&backend.store)? {
+    if let Some(run) = backend.packages.inspect(&backend.store)? {
         for result in run.results {
             if let Some(entries) = history.get_mut(&result.host.id) {
                 entries.push(Entry {
@@ -157,7 +157,7 @@ fn maintenance_index(
             }
         }
     }
-    if let Some(run) = backend.reboots.latest(&backend.store)? {
+    if let Some(run) = backend.reboots.inspect(&backend.store)? {
         for result in run.results {
             if let Some(entries) = history.get_mut(&result.host.id) {
                 entries.push(Entry {

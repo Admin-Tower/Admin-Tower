@@ -19,16 +19,19 @@
     @if (error()) { <p role="alert" class="rounded-lg bg-red-50 p-3 text-red-700">{{ error() }}</p> }
     @if (pollError()) { <p role="alert" class="text-red-700">Could not load reboot results: {{ pollError() }}</p><button matButton (click)="poll()">Retry results</button> }
     @if (run(); as latest) {
+      @if (latest.readOnly) {
+        <p role="status">Read only · Another Admin-Tower instance manages this run. Use that instance to make changes.</p>
+      }
       <section aria-labelledby="reboot-results-heading" class="overflow-hidden rounded-xl border border-[var(--tower-border)] bg-white">
         <header class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--tower-border)] p-5">
           <div><h2 id="reboot-results-heading" class="m-0 text-lg font-semibold">{{ latest.targetLabel }}</h2><p role="status" class="mb-0 mt-1 text-sm text-[var(--tower-muted)]">{{ latest.active ? (latest.phase === 'preview' ? 'Inspecting hosts…' : 'Waiting for reboot verification…') : (latest.phase === 'review' ? 'Review before rebooting' : 'Latest results') }}</p></div>
-          @if (latest.active) { <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after current host' : 'Stop after current host' }}</button> }
-          @if (unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh reboot status</button> }
+          @if (!latest.readOnly && latest.active) { <button matButton (click)="stop()" [disabled]="pending() || latest.stopRequested">{{ latest.stopRequested ? 'Stopping after current host' : 'Stop after current host' }}</button> }
+          @if (!latest.readOnly && unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh reboot status</button> }
           @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="reboot" [run]="latest" /> }
         </header>
         @if (latest.active) { <mat-progress-bar mode="indeterminate" aria-label="Reboot progress" /> }
         @if (latest.expectedKernel; as expected) { <p class="px-5 text-sm">The new boot must use kernel {{ expected }} and pass the configured health checks.</p> }
-        @if (unresolved() && !latest.active) { <p role="alert" class="m-0 bg-amber-50 p-5 text-sm text-amber-900">A reboot may have been submitted. Refresh status to verify the host. This only checks the host; it never sends another reboot.</p> }
+        @if (!latest.readOnly && unresolved() && !latest.active) { <p role="alert" class="m-0 bg-amber-50 p-5 text-sm text-amber-900">A reboot may have been submitted. Refresh status to verify the host. This only checks the host; it never sends another reboot.</p> }
         <ul class="m-0 list-none divide-y divide-[var(--tower-border)] p-0" aria-label="Reboot host results">
           @for (result of latest.results; track result.host.id) {
             <li class="p-5">
@@ -66,7 +69,7 @@
             </li>
           }
         </ul>
-        @if (latest.phase === 'review' && reviewMatchesTarget()) {
+        @if (!latest.readOnly && latest.phase === 'review' && reviewMatchesTarget()) {
           <footer class="border-t border-[var(--tower-border)] bg-amber-50 p-5">
             <h3 class="mt-0 text-base font-semibold">Reboot interrupts every service on these hosts</h3>
             <p class="text-sm">Confirm a suitable maintenance window and that you can recover a host through its provider console if it does not return. A reboot may activate an already installed kernel; it does not install deferred package updates.</p>

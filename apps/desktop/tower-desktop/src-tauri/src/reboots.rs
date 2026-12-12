@@ -59,6 +59,8 @@ pub struct HostResult {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
+    #[serde(default, skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
     #[serde(default)]
     record_version: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,12 +150,12 @@ fn write_journal(directory: &Path, run: &Run) -> Result<()> {
         .and_then(|f| f.sync_all())
         .map_err(|e| e.to_string())
 }
-fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
+fn acquire(session: &mut Session, directory: &Path) -> Result<bool> {
     if let Some(error) = &session.persistence_error {
         return Err(error.clone());
     }
     if session.lock.is_some() {
-        return Ok(());
+        return Ok(true);
     }
     inventory::private_dir(directory)?;
     let lock_path = directory.join("reboots.lock");
@@ -169,8 +171,30 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
     inventory::protected_file(&lock_path, true)?;
     // SAFETY: the file remains owned by this Session for the entire app lifetime.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() == std::io::ErrorKind::WouldBlock {
+            return Ok(false);
+        }
+        return Err(error.to_string());
+    }
+    if let Some(mut run) = read_journal(directory, false)? {
+        run.recover();
+        session.recovery_pending = run.unresolved();
+        save(directory, &run)?;
+        session.run = Some(run);
+    }
+    session.lock = Some(lock);
+    Ok(true)
+}
+
+fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
+    if !acquire(session, directory)? {
         return Err("Reboots are managed by another Admin-Tower instance.".into());
     }
+    Ok(())
+}
+
+fn read_journal(directory: &Path, read_only: bool) -> Result<Option<Run>> {
     let path = directory.join(JOURNAL);
     if path.try_exists().map_err(|e| e.to_string())? {
         let mut bytes = Vec::new();
@@ -188,6 +212,7 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
             inventory::validate_host(&result.host.settings)?;
         }
         match run.record_version {
+            0 if read_only => {}
             0 => {
                 crate::run_records::import_once(directory, "reboot", &run.id, &bytes)?;
                 run.record_version = 1;
@@ -195,18 +220,17 @@ fn initialize(session: &mut Session, directory: &Path) -> Result<()> {
             1 => {}
             _ => return Err("Unsupported maintenance record version. Original journal preserved.".into()),
         }
-        run.recover();
-        session.recovery_pending = run.unresolved();
-        save(directory, &run)?;
-        session.run = Some(run);
+        run.read_only = read_only;
+        return Ok(Some(run));
     }
-    session.lock = Some(lock);
-    Ok(())
+    Ok(None)
 }
 impl Reboots {
     pub fn latest_with_recovery(&self, store: &Store, env: &Environment) -> Result<Option<Run>> {
         let mut session = self.session.lock().map_err(|_| "Reboots unavailable.")?;
-        initialize(&mut session, &store.directory)?;
+        if !acquire(&mut session, &store.directory)? {
+            return read_journal(&store.directory, true);
+        }
         if session.recovery_pending && !session.closing {
             if let Some(mut run) = session
                 .run
@@ -221,6 +245,14 @@ impl Reboots {
             }
         }
         Ok(session.run.clone())
+    }
+
+    pub fn inspect(&self, store: &Store) -> Result<Option<Run>> {
+        let session = self.session.lock().map_err(|_| "Run unavailable.")?;
+        if session.lock.is_some() {
+            return Ok(session.run.clone());
+        }
+        read_journal(&store.directory, true)
     }
 
     pub fn latest(&self, store: &Store) -> Result<Option<Run>> {
@@ -276,6 +308,7 @@ impl Reboots {
             }
         }
         let run = Run {
+            read_only: false,
             record_version: 1,
             approved_at: None,
             expected_kernel,
@@ -878,6 +911,7 @@ mod tests {
 
     fn fixture() -> Run {
         Run {
+            read_only: false,
             record_version: 1,
             approved_at: None,
             expected_kernel: None,
@@ -1012,6 +1046,22 @@ mod tests {
         let second = Reboots::default();
         assert!(first.latest(&store).unwrap().is_none());
         assert!(second.latest(&store).unwrap_err().contains("another"));
+        let env = Environment { home: directory.path().into(), agent_socket: None };
+        let mut run = fixture();
+        run.results[0].state = "launching".into();
+        save(directory.path(), &run).unwrap();
+        let before = fs::read(directory.path().join(JOURNAL)).unwrap();
+        let observed = second.latest_with_recovery(&store, &env).unwrap().unwrap();
+        assert_eq!(observed.id, run.id);
+        assert!(observed.read_only && observed.active);
+        assert_eq!(observed.results[0].state, "launching");
+        assert!(second.stop(&store, &run.id).unwrap_err().contains("another"));
+        assert!(second.refresh(&store, &env, &run.id).unwrap_err().contains("another"));
+        assert_eq!(fs::read(directory.path().join(JOURNAL)).unwrap(), before);
+        run.results[0].state = "successful".into();
+        save(directory.path(), &run).unwrap();
+        assert_eq!(second.inspect(&store).unwrap().unwrap().results[0].state, "successful");
+        assert!(second.session.lock().unwrap().lock.is_none());
     }
     #[test]
     fn corrupt_journal_is_preserved_and_blocks_execution() {
