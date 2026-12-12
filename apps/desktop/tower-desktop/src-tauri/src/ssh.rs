@@ -1,3 +1,4 @@
+pub(crate) mod trust;
 use crate::inventory::{self, Authentication, Host, Result, Store};
 use base64::{
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD},

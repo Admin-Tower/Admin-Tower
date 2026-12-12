@@ -323,6 +323,17 @@ pub async fn import_inventory_hosts(
 }
 
 #[tauri::command]
+pub async fn host_trust(
+    state: State<'_, Arc<Backend>>,
+    id: String,
+) -> Result<ssh::trust::Review> {
+    blocking(state.inner().clone(), move |b| {
+        ssh::trust::review(&b.environment, &b.store.get(&id)?)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn save_host(
     state: State<'_, Arc<Backend>>,
     id: Option<String>,

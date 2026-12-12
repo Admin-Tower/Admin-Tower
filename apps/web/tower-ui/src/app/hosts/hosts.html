@@ -465,6 +465,7 @@
                     }
                     @if (system.error) { <dt>Inspection</dt><dd>{{ system.error }} Retrying automatically.</dd> }
                   }
+                  @if (expandedInfo().has(host.id)) { <dt>Server trust</dt><dd><tower-host-trust [host]="host" /></dd> }
                   <dt>Address</dt><dd><ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Address', value: host.settings.address}" /></dd>
                   <dt>SSH user</dt><dd><ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'SSH user', value: host.settings.username}" /></dd>
                   @if (host.settings.port !== 22) { <dt>Port</dt><dd><ng-container *ngTemplateOutlet="copyValue; context: {host: host, label: 'Port', value: host.settings.port}" /></dd> }

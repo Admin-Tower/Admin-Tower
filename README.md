@@ -55,6 +55,12 @@ by other users. Unknown, revoked, or changed keys fail closed. Investigate key
 changes independently; do not simply remove a warning or trust `ssh-keyscan`
 output without verifying its fingerprint.
 
+In Hosts, open **Quick info → Verify SSH host key** and enter the expected
+SHA256 fingerprint. **Check known_hosts** uses local OpenSSH to look up that
+saved address and port, including hashed entries. A match confirms a local
+record only. Revocation overrides a matching key and CA entries cannot count
+as a direct match. This check neither contacts the server nor changes trust.
+
 Inventory connections ignore both user and system SSH configuration. Password
 authentication, automatic host-key updates, forwarding, proxy commands, local
 commands, escape commands, and connection sharing are disabled. Jump hosts and

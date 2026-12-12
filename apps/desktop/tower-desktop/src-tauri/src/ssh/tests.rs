@@ -1371,3 +1371,40 @@ fn live_reboot_ansible_verifies_new_boot_and_recovers_connection() {
         "submitted\n"
     );
 }
+
+#[test]
+fn trust_review_is_port_scoped_and_excludes_key_comments() {
+    let (_root, env, store) = fixture();
+    let host = store.save(None, settings()).unwrap();
+    let path = env.home.join(".ssh/known_hosts");
+    let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHiptNlQ9ZP4uQDU4CdgF/F36F/VGLJiSb0CCU3PLJV7";
+    let text = format!("server.example.com {key} private-comment\n@revoked server.example.com {key}\n@cert-authority server.example.com {key}\n");
+    write_private(&path, text.as_bytes());
+    let result = serde_json::to_value(trust::review(&env, &host).unwrap()).unwrap();
+    assert_eq!(
+        result["keys"][0]["fingerprint"],
+        "SHA256:CqGIbmM4S5m9Q1/hKAbnG+uXzu4ASXIzGMA8XA7h2UU"
+    );
+    assert_eq!(result["keys"][1]["kind"], "revoked");
+    assert_eq!(result["keys"][2]["kind"], "authority");
+    assert!(!result.to_string().contains("private-comment"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    let mut other = host.clone();
+    other.settings.port = 2222;
+    let check = || serde_json::to_value(trust::review(&env, &other).unwrap()).unwrap();
+    assert_eq!(check()["keys"], serde_json::json!([]));
+    write_private(
+        &path,
+        format!("[server.example.com]:2222 {key}\n").as_bytes(),
+    );
+    assert!(Command::new("/usr/bin/ssh-keygen")
+        .args(["-H", "-f"])
+        .arg(&path)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(check()["keys"][0]["kind"], "host");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
+    assert!(trust::review(&env, &host).is_err());
+}

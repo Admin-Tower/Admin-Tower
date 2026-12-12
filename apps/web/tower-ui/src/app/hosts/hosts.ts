@@ -1,3 +1,4 @@
+import { HostTrust } from './host-trust';
 import { TargetDrift } from '../automation/target-drift';
 import { QuickReboot } from '../automation/reboot/quick-reboot.service';
 import { AutomationRunner } from '../automation/automation-runner.service';
@@ -45,7 +46,7 @@ function inventoryPreferences() {
 @Component({
   selector: 'tower-hosts',
   providers: [{ provide: MAT_TOOLTIP_DEFAULT_OPTIONS, useFactory: () => ({ ...inject(MAT_TOOLTIP_DEFAULT_OPTIONS, { skipSelf: true }), disableTooltipInteractivity: true }) }],
-  imports: [TargetDrift, RouterLink, DatePipe, NgTemplateOutlet, ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatTooltipModule],
+  imports: [HostTrust, TargetDrift, RouterLink, DatePipe, NgTemplateOutlet, ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatTooltipModule],
   templateUrl: './hosts.html',
   styleUrl: './hosts.scss'
 })

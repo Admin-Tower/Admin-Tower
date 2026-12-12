@@ -21,6 +21,7 @@ export interface HostInput {
   jumpHost?: JumpHost;
   maintenanceCheck?: MaintenanceCheck;
 }
+export interface TrustReview { address: string; port: number; keys: { algorithm: string; fingerprint: string; kind: "host" | "revoked" | "authority" }[] }
 export interface Host { id: string; settings: HostInput }
 export interface InventoryImportRow { row: number; name: string | null; status: 'accepted' | 'duplicate' | 'invalid'; detail: string }
 export interface InventoryRestorePreview { addedHosts: string[]; addedGroups: string[]; conflicts: string[]; revision: string }
@@ -194,6 +195,7 @@ export class HostsService {
     });
     return hosts;
   }
+  hostTrust(id: string) { return this.call<TrustReview>('host_trust', { id }); }
   identities() { return this.call<IdentityOptions>('list_identities'); }
   terminals() { return this.call<Terminal[]>('list_terminals'); }
   editTag(expected: Host[], tag: string, add: boolean, rules: [string, string][]) {
