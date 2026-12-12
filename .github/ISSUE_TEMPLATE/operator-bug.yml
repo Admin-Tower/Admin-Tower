@@ -1,0 +1,62 @@
+name: Operator bug
+description: Report a desktop, inventory or maintenance problem after installation.
+title: "[Operator] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Replace host names, addresses, user names and customer data with placeholders.
+        Never attach an inventory, backup, raw terminal logs, keys or tokens. Follow SECURITY.md for suspected vulnerabilities.
+        If an operation is unconfirmed, preserve the original record and avoid repeating it to gather evidence.
+  - type: input
+    id: version
+    attributes:
+      label: Admin Tower version
+      description: Open About Admin Tower. If startup failed, give the package version.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Desktop distribution, release and architecture
+      placeholder: Ubuntu 26.04, amd64
+    validations:
+      required: true
+  - type: input
+    id: guest
+    attributes:
+      label: Managed OS and release, if relevant
+  - type: input
+    id: run-id
+    attributes:
+      label: Run ID
+      description: Use the run history ID if safe to share. Otherwise enter withheld or unavailable.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and expected outcome
+      description: Describe the workflow and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed outcome and impact
+      description: Include whether the operation completed, stopped or remains unresolved.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted evidence
+      description: Review each field before pasting a short excerpt. Remove identifying timestamps if sensitive.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy review
+      options:
+        - label: I checked this report and its attachments for secrets and identifying information.
+          required: true
