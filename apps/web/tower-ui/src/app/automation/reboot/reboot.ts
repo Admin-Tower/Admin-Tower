@@ -85,6 +85,7 @@ export class Reboot implements OnInit {
   readonly loading = signal(true);
   readonly loaded = signal(false);
   readonly pending = signal(false);
+  readonly fitBatches = computed(() => this.reviewHostsSnapshot().map(host => [host.settings.name]));
   readonly maintenanceWindow = signal<MaintenanceWindow | null | undefined>(null);
   readonly error = signal('');
   readonly targetsError = signal('');

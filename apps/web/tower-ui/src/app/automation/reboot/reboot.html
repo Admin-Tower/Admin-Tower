@@ -90,7 +90,7 @@
             <p class="text-sm">Confirm a suitable maintenance window and that you can recover a host through its provider console if it does not return. A reboot may activate an already installed kernel; it does not install deferred package updates.</p>
             <label class="mb-4 flex items-start gap-3 text-sm"><input class="mt-1" type="checkbox" [checked]="acknowledged()" (change)="acknowledged.set($any($event.target).checked)" [disabled]="pending()"><span>I understand these hosts will temporarily go offline.</span></label>
             @for (id of [latest.id]; track id) {
-              <tower-maintenance-window [initial]="maintenanceWindow()" [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
+              <tower-maintenance-window [batches]="fitBatches()" [initial]="maintenanceWindow()" [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
             }
             @if (latest.results.length > 1) {
               <label class="block text-sm">Minimum healthy peer hosts

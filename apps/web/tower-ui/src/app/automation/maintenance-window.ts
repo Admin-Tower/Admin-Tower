@@ -1,4 +1,5 @@
-import { Component, computed, input, OnInit, output, signal } from '@angular/core';
+import { estimateFit, remainingMinutes } from './window-fit';
+import { Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 export interface MaintenanceWindow {
@@ -21,12 +22,36 @@ export interface MaintenanceWindow {
           <label>Time zone <input [ngModel]="zone()" (ngModelChange)="zone.set($event); publish()" maxlength="100"></label>
         </div>
         <p>{{ start() }} to {{ end() }} in {{ zone() }}. Hosts already started continue to be monitored.</p>
+        @if (available(); as time) {
+          <label>Estimated minutes per batch
+            <input type="number" min="1" max="1440" step="1" [ngModel]="duration()" (ngModelChange)="duration.set($event)">
+          </label>
+          <p>{{ time.minutes }} full minutes left in the current window.</p>
+          @if (fit(); as estimate) {
+            <p>Estimated fit · {{ estimate.count }} of {{ batches().length }} batches · {{ estimate.required }} minutes for all batches</p>
+            <p>Expected to fit · {{ estimate.fitting.join(', ') || 'None' }}</p>
+            @if (estimate.remaining.length) { <p class="text-amber-800">Outside estimate · {{ estimate.remaining.join(', ') }}</p> }
+            <p class="text-xs">Assumes each batch finishes in the time entered and all checks pass. The server checks the window before each start.</p>
+          } @else { <p>Enter a whole number of minutes from 1 to 1440.</p> }
+        }
         @if (!window()) { <p role="status">Enter two distinct times and a valid time zone.</p> }
       }
     </fieldset>
   `,
 })
 export class MaintenanceWindowReview implements OnInit {
+  readonly batches = input<string[][]>([]);
+  readonly duration = signal(15);
+  private readonly now = signal(Date.now());
+  readonly available = computed(() => {
+    const window = this.window();
+    return window && this.enabled() ? { minutes: remainingMinutes(window, this.now()) } : undefined;
+  });
+  readonly fit = computed(() => estimateFit(this.batches(), this.available()?.minutes ?? 0, this.duration()));
+  constructor() {
+    const timer = setInterval(() => this.now.set(Date.now()), 15000);
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
   readonly disabled = input(false);
   readonly changed = output<MaintenanceWindow | null | undefined>();
   readonly initial = input<MaintenanceWindow | null | undefined>(null);

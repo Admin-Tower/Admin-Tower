@@ -66,6 +66,14 @@ export class Packages implements OnInit {
   readonly loading = signal(true);
   readonly loaded = signal(false);
   readonly pending = signal(false);
+  readonly fitBatches = computed(() => {
+    const canary = this.run()?.phase === 'review' && this.canaryHostId();
+    if (canary) {
+      const first = this.run()?.results.find(result => result.host.id === canary);
+      return first ? [[first.host.settings.name]] : [];
+    }
+    return this.reviewedBatches().map(batch => batch.map(result => result.host.settings.name));
+  });
   readonly maintenanceWindow = signal<MaintenanceWindow | null | undefined>(null);
   readonly canaryHostId = signal('');
   readonly batchSize = signal(1);

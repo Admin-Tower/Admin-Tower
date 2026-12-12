@@ -188,7 +188,7 @@
             }
             <p class="text-xs text-[var(--tower-muted)]">Previews expire after 15 minutes and are checked again before installation.</p>
             @for (id of [latest.id]; track id) {
-              <tower-maintenance-window [initial]="maintenanceWindow()" [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
+              <tower-maintenance-window [batches]="fitBatches()" [initial]="maintenanceWindow()" [disabled]="pending()" (changed)="maintenanceWindow.set($event)" />
             }
             @if (latest.phase === 'review' && latest.results.length > 1) {
               <label class="block text-sm">Canary host
