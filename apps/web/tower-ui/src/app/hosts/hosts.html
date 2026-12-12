@@ -26,6 +26,7 @@
       @for (saved of selection.savedSelections(); track saved.name) {
         <button matButton type="button" (click)="selection.restoreSelection(saved.name)">Load {{ saved.name }}</button>
       }
+      <tower-target-drift [baseline]="selection.baseline()" [hosts]="selection.selectedHosts()" />
       @if (selection.hasSelection()) {
         <p>{{ selection.selectedHosts().length }} resolved hosts. @if (selection.missingCount()) { {{ selection.missingCount() }} saved targets are missing. Review before dispatch. }</p>
         <ul class="max-h-32 overflow-auto pl-5">

@@ -1,3 +1,4 @@
+import { members, TargetBaseline, validMembers } from '../automation/target-drift';
 import { computed, Injectable, signal } from '@angular/core';
 import { Host } from './hosts.service';
 import { AutomationTargets, HostGroup, PingRun } from '../automation/automation.service';
@@ -5,11 +6,18 @@ import { AutomationTargets, HostGroup, PingRun } from '../automation/automation.
 /** Explicit host and group choices survive navigation until successfully submitted. */
 @Injectable({ providedIn: 'root' })
 export class InventorySelection {
+  private readonly restored = signal<string | null>(null);
+  readonly baseline = computed<TargetBaseline | undefined>(() => {
+    const saved = this.savedSelections().find(entry => entry.name === this.restored());
+    if (!saved?.members || JSON.stringify(saved.targets) !== JSON.stringify(this.snapshot())) return undefined;
+    return { name: saved.name, members: saved.members };
+  });
   readonly savedSelections = signal(this.loadSavedSelections());
-  private loadSavedSelections(): { name: string; targets: AutomationTargets }[] {
+  private loadSavedSelections(): { name: string; targets: AutomationTargets; members?: TargetBaseline['members'] }[] {
     try {
       const saved = JSON.parse(localStorage.getItem('admin-tower.saved-targets.v1') ?? '[]');
       return Array.isArray(saved) ? saved.filter(item => typeof item?.name === 'string' &&
+        (item.members === undefined || validMembers(item.members)) &&
         Array.isArray(item?.targets?.hostIds) && Array.isArray(item?.targets?.groupIds) &&
         [...item.targets.hostIds, ...item.targets.groupIds].every(id => typeof id === 'string')).slice(0, 20) : [];
     } catch { return []; }
@@ -17,13 +25,15 @@ export class InventorySelection {
   saveSelection(name: string) {
     const label = name.trim().slice(0, 80);
     if (!label || !this.hasSelection()) return;
-    const entries = [{ name: label, targets: this.snapshot() }, ...this.savedSelections().filter(entry => entry.name !== label)].slice(0, 20);
+    const entries = [{ name: label, targets: this.snapshot(), members: members(this.selectedHosts()) }, ...this.savedSelections().filter(entry => entry.name !== label)].slice(0, 20);
     localStorage.setItem('admin-tower.saved-targets.v1', JSON.stringify(entries));
     this.savedSelections.set(entries);
+    this.restored.set(label);
   }
   restoreSelection(name: string) {
     const saved = this.savedSelections().find(entry => entry.name === name);
     if (!saved) return;
+    this.restored.set(name);
     this.hostIds.set([...saved.targets.hostIds]);
     this.groupIds.set([...saved.targets.groupIds]);
   }
@@ -78,8 +88,9 @@ export class InventorySelection {
   }
   snapshot(): AutomationTargets { return { hostIds: [...this.hostIds()], groupIds: [...this.groupIds()] }; }
   consume(targets: AutomationTargets) {
+    this.restored.set(null);
     this.hostIds.update(ids => ids.filter(id => !targets.hostIds.includes(id)));
     this.groupIds.update(ids => ids.filter(id => !targets.groupIds.includes(id)));
   }
-  clear() { this.hostIds.set([]); this.groupIds.set([]); }
+  clear() { this.restored.set(null); this.hostIds.set([]); this.groupIds.set([]); }
 }

@@ -50,6 +50,7 @@
           @if (!latest.readOnly && unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh remote status</button> }
           @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="packages" [run]="latest" /> }
         </header>
+        <tower-target-drift [baseline]="reviewBaseline()" [hosts]="reviewHostsSnapshot()" />
         @if (latest.active) { <mat-progress-bar mode="indeterminate" aria-label="Package update progress" /> }
         @if (!latest.readOnly && unresolved() && !latest.active) {
           <p role="alert" class="m-0 bg-amber-50 p-5 text-sm text-amber-900">An update may still be running on the server. Refresh its status before starting another run. Remaining hosts will not start automatically.</p>

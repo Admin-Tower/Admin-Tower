@@ -1,3 +1,4 @@
+import { TargetBaseline, validMembers } from './target-drift';
 import { Component, computed, inject, Injectable, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { AutomationTargets } from './automation.service';
@@ -12,6 +13,7 @@ export interface Policy {
   minimumHealthy: number;
 }
 export interface Template {
+  members?: TargetBaseline['members'];
   name: string;
   action: MaintenanceAction;
   targets: AutomationTargets;
@@ -21,7 +23,7 @@ const key = 'admin-tower.maintenance-templates.v1';
 function valid(item: Template): boolean {
   const p = item?.policy;
   const ids = (values: string[]) => Array.isArray(values) && values.every(id => typeof id === 'string' && id.length > 0);
-  if (!p || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80 ||
+  if (!p || (item.members !== undefined && !validMembers(item.members)) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80 ||
       !['packages', 'kernel', 'reboot'].includes(item.action) ||
       !ids(item.targets?.hostIds) || !ids(item.targets?.groupIds) || !item.targets.hostIds.length && !item.targets.groupIds.length ||
       !Number.isInteger(p.size) || p.size < 1 || p.size > 4 || !Number.isInteger(p.failureLimit) ||
@@ -41,6 +43,23 @@ export class MaintenanceTemplates {
       const entries = JSON.parse(localStorage.getItem(key) ?? '[]');
       return Array.isArray(entries) ? entries.filter(valid) : [];
     } catch { return []; }
+  }
+  private readonly references = signal(new Map<string, TargetBaseline>());
+  remember(action: MaintenanceAction, id: string, baseline?: TargetBaseline) {
+    const key = 'admin-tower.review-baseline.' + action;
+    if (!baseline) return;
+    this.references.update(map => new Map(map).set(id, baseline));
+    try { localStorage.setItem(key, JSON.stringify({ id, baseline })); }
+    catch { this.message.set('Target comparison is available only in this session.'); }
+  }
+  baseline(action: MaintenanceAction, id: string): TargetBaseline | undefined {
+    const cached = this.references().get(id);
+    if (cached) return cached;
+    try {
+      const record = JSON.parse(localStorage.getItem('admin-tower.review-baseline.' + action) ?? 'null');
+      if (record?.id === id && typeof record.baseline?.name === 'string' && validMembers(record.baseline.members)) return record.baseline;
+    } catch { return undefined; }
+    return undefined;
   }
   readonly entries = signal(this.load());
   readonly message = signal('');

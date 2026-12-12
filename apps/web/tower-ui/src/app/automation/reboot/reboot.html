@@ -32,6 +32,7 @@
           @if (!latest.readOnly && unresolved() && !latest.active) { <button matButton (click)="refresh()" [disabled]="pending()">Refresh reboot status</button> }
           @if (!latest.active && latest.phase === 'finished') { <tower-rollout-summary action="reboot" [run]="latest" /> }
         </header>
+        <tower-target-drift [baseline]="reviewBaseline()" [hosts]="reviewHostsSnapshot()" />
         @if (latest.active) { <mat-progress-bar mode="indeterminate" aria-label="Reboot progress" /> }
         @if (latest.expectedKernel; as expected) { <p class="px-5 text-sm">The new boot must use kernel {{ expected }} and pass the configured health checks.</p> }
         @if (!latest.readOnly && unresolved() && !latest.active) { <p role="alert" class="m-0 bg-amber-50 p-5 text-sm text-amber-900">A reboot may have been submitted. Refresh status to verify the host. This only checks the host; it never sends another reboot.</p> }
