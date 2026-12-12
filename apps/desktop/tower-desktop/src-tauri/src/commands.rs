@@ -22,8 +22,8 @@ pub struct Backend {
 }
 
 #[tauri::command]
-pub(crate) async fn notify_maintenance(
-    window: tauri::Window,
+pub(crate) async fn notify_maintenance<R: tauri::Runtime>(
+    window: tauri::Window<R>,
     action: String,
     outcome: String,
 ) -> Result<bool> {
@@ -393,6 +393,7 @@ pub async fn connect_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands;
     use tauri::{
         test::{get_ipc_response, mock_builder, INVOKE_KEY},
         webview::InvokeRequest,
@@ -419,18 +420,7 @@ mod tests {
                 port_scans: Default::default(),
                 disk_queries: Default::default(),
             }))
-            .invoke_handler(tauri::generate_handler![
-                list_hosts,
-                stop_htop,
-                list_host_groups,
-                latest_ping,
-                latest_packages,
-                latest_reboots,
-                latest_port_scan,
-                list_port_scans,
-                search_maintenance_history,
-                export_inventory_metadata
-            ])
+            .invoke_handler(desktop_commands!(handler))
             .build(tauri::generate_context!())
             .unwrap();
         let main = WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -468,8 +458,31 @@ mod tests {
             "export_inventory_metadata",
         ] {
             assert!(get_ipc_response(&main, request(local, cmd)).is_ok());
-            assert!(get_ipc_response(&other, request(local, cmd)).is_err());
-            assert!(get_ipc_response(&main, request("https://untrusted.example", cmd)).is_err());
+        }
+        let allowed: Vec<String> = serde_json::from_str(
+            include_str!("../permissions/hosts.toml")
+                .split_once("commands.allow = ").unwrap().1.trim(),
+        ).unwrap();
+        let names = desktop_commands!(names);
+        assert_eq!(names.len(), allowed.len());
+        for cmd in names {
+            assert!(allowed.iter().any(|entry| entry == cmd), "{cmd}");
+            for (window, origin) in [
+                (&other, local),
+                (&main, "https://untrusted.example"),
+                (&main, "https://localhost.untrusted.example"),
+            ] {
+                let error = get_ipc_response(window, request(origin, cmd)).err()
+                    .unwrap_or_else(|| panic!("{cmd} unexpectedly allowed from {origin}"));
+                assert!(error.to_string().contains("not allowed"), "{cmd}: {error}");
+            }
+        }
+        for cmd in ["host_trust", "save_host", "connect_host", "edit_inventory_tag",
+                    "apply_packages", "apply_reboots", "host_system_batch", "review_host_action"] {
+            let mut missing = request(local, cmd);
+            missing.body = tauri::ipc::InvokeBody::Json(serde_json::json!({}));
+            let error = get_ipc_response(&main, missing).err().unwrap();
+            assert!(error.to_string().contains("missing required key"), "{cmd}: {error}");
         }
     }
 }

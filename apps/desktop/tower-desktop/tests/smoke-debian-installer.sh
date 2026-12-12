@@ -89,6 +89,20 @@ with subprocess.Popen(['WebKitWebDriver', '--host=127.0.0.1', '--port=4444']) as
         try:
             wait_for(lambda: root.is_dir())
             assert root.stat().st_mode & 0o777 == 0o700
+            # Probe only the disposable empty profile, without starting automation.
+            wait_for(lambda: script(sid, 'return typeof window.__TAURI_INTERNALS__?.invoke === "function";'))
+            ipc = api('POST', f'/session/{sid}/execute/async', {'args': [], 'script': '''
+                const done = arguments[arguments.length - 1];
+                const invoke = window.__TAURI_INTERNALS__.invoke;
+                Promise.all([
+                    invoke('list_hosts').then(rows => Array.isArray(rows) && rows.length === 0),
+                    invoke('host_trust', {}).then(() => false, e => String(e).includes('missing required key')),
+                    invoke('host_trust', {id:'invalid'}).then(() => false, e => String(e).includes('Invalid host ID')),
+                    invoke('unknown_inventory_command').then(() => false, () => true),
+                ]).then(done, () => done([]));
+            '''})
+            assert ipc == [True] * 4, f'Installed IPC scope check failed: {ipc}'
+            print('Installed IPC accepted the empty inventory and rejected unscoped requests', flush=True)
             wait_for(lambda: script(sid, '''
                 const about = [...document.querySelectorAll('button')]
                     .find(button => button.textContent.trim() === 'About Admin Tower');
