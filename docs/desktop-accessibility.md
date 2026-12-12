@@ -49,3 +49,20 @@ docker run --rm --network none --shm-size=256m \
   -v "$desktop/tests/installed-accessibility.sh:/tmp/run.sh:ro" \
   admin-tower-orca:local bash /tmp/run.sh
 ```
+
+## WebKit at 200%
+
+Use Ctrl+= five times to reach 200%, Ctrl+- to reduce the zoom and Ctrl+0
+to reset. For the installed zoom check, repeat the Docker run above with
+`-e CHECK_ZOOM=1` after `--rm`. This starts a separate keyboard session
+without Orca. Running both together timed out during keyboard navigation,
+so combined Orca and 200% zoom behavior remains unverified.
+
+The tested 0.1.0 amd64 installer had SHA256
+`fec62c3946bdc8082c4f7fb92f318e1a02397668ae60e4bfbdee97b70594efa6`.
+WebKit reported a 640 × 400 CSS pixel viewport after zooming from 1280 × 800.
+The check verified focus, full control bounds and an unobstructed center
+for About dismissal, the reboot acknowledgement and submission controls,
+and all three recovery controls. Space checked the acknowledgement and Tab
+reached the enabled reboot button without submitting it. Cancelling recovery
+returned focus to the initiating control.
