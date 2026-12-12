@@ -58,7 +58,7 @@ planning target only. The desktop blocks execution even if all checks pass.
 
 | Fixture | Observed | Remaining evidence |
 | --- | --- | --- |
-| Fedora Cloud Base 45 amd64, build 45-1.4 | Native SSH inventory and administration snapshots passed for OS, accounts, groups, services and storage. Write actions stayed disabled. | No package, account, service, or reboot writes were evaluated. |
+| Fedora Cloud Base 45 amd64, build 45-1.4 | Native SSH inventory and administration snapshots passed for OS, accounts, groups, services and storage. Write actions stayed disabled. | DNF and reboot passed in the separate disposable rehearsal below. Account and service changes remain unverified. |
 | Red Hat UBI 9.9 amd64, image digest `sha256:b53a088876cc7b894a4facb45f9e9833bd13f33c017208932ad24d263314c7b9` | The inventory collector read the OS and filesystem data. The hostname tool is absent and systemd service evidence is unavailable in this container. | A full RHEL VM is needed for SSH, host kernel, systemd, storage, and SELinux acceptance. |
 
 Fedora was verified against its signed [cloud image manifest](https://fedoraproject.org/cloud/download/). Reuse the Debian inspection command with `ADMIN_TOWER_VM_SSH_USER=fedora` and `ADMIN_TOWER_EXPECT_DISTRO=fedora` on the verified Fedora image. The Red Hat userspace probe used the vendor's [Universal Base Image](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/building_running_and_managing_containers/index) without network access.
@@ -101,3 +101,37 @@ Bookworm image. After approval, the guest booted Debian 13 with kernel
 `6.12.121+deb13-amd64`. SSH and the run-specific HTTP response passed.
 Restoring the checkpoint recovered Debian 12 with `6.1.0-58-amd64` and
 the original identity, package digest, SSH access and workload response.
+
+## Fedora 45 DNF and reboot rehearsal
+
+Use the verified Fedora 45 Generic cloud image and a trusted GnuPG keyring
+containing the Fedora 45 public key. Verify the signed image manifest with
+`gpgv` and check its matching SHA256 before booting. The fixture imports the
+same pinned public key into the ephemeral guest. The current controller
+uses Ansible raw commands because its regular module bootstrap failed on
+the guest Python runtime.
+
+```bash
+ADMIN_TOWER_FEDORA_KEYRING=/absolute/path/to/fedora.gpg \
+ADMIN_TOWER_VM_WORKLOAD=auditd.service ADMIN_TOWER_VM_SSH_USER=fedora \
+  bash apps/desktop/tower-desktop/tests/with-ubuntu-vm.sh /path/to/verified-fedora.qcow2 -- \
+  bash apps/desktop/tower-desktop/tests/rehearse-fedora-maintenance.sh
+```
+
+Check the proposed versions, replacements and sizes in the new evidence
+directory's `test.log` and inspect `plan` for the stored DNF transaction,
+boot ID, configured service, installed package digest and staged file hashes.
+During the 15-minute review window, write the SHA256 of the approved plan
+to `approve` in that directory. The test checks the digest again, verifies
+RPM signatures, replays the stored transaction with external repos disabled,
+checks installed versions and reboots. Acceptance requires a new boot,
+strict SSH, running systemd, the configured service and the reviewed versions.
+The test grants no Fedora write capability in the desktop.
+
+Fedora 45 build 45-1.4 passed. The DNF review showed four replacements
+and no additional installs or removals. Each RPM signature and payload
+digest passed. The installed versions of `audit`, `audit-libs`, `audit-rules`
+and `python3-audit` moved from `4.2.1-2.fc45` to `4.2.2-2.fc45` on x86_64.
+The boot ID changed from `515ffffa-7fe3-4da4-a254-1e86aaac0722` to
+`d27004d0-f768-46c3-b132-0a7edaecf17b`. Strict SSH returned, systemd
+reported `running`, and the configured `auditd.service` was active.

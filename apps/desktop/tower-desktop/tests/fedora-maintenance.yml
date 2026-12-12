@@ -1,0 +1,131 @@
+---
+- name: Disposable Fedora maintenance
+  hosts: 127.0.0.1
+  gather_facts: false
+  become: true
+  vars:
+    workload: "{{ lookup('env', 'ADMIN_TOWER_VM_WORKLOAD') }}"
+    evidence: "{{ lookup('env', 'ADMIN_TOWER_VM_EVIDENCE') }}"
+  tasks:
+    - name: Require a configured systemd service
+      ansible.builtin.assert:
+        that:
+          - workload is match('^[a-zA-Z0-9][a-zA-Z0-9_.@-]*[.]service$')
+    - name: Require the disposable Fedora cloud image
+      ansible.builtin.raw: |
+        set -eu
+        export LC_ALL=C
+        test "$(cat /var/lib/cloud/data/instance-id)" = admin-tower-disposable
+        grep -qx 'ID=fedora' /etc/os-release
+        grep -qx 'VERSION_ID=45' /etc/os-release
+        systemctl is-active --quiet sshd.service
+        systemctl is-enabled --quiet sshd.service
+        systemctl is-active --quiet {{ workload | quote }}
+        systemctl is-system-running
+      changed_when: false
+    - name: Stage a signed DNF transaction for a small installed package
+      when: stage == 'preview'
+      ansible.builtin.raw: |
+        set -eu
+        export LC_ALL=C
+        mkdir -m 700 /var/lib/tower-review
+        cd /var/lib/tower-review
+        printf %s '{{ lookup("env", "ADMIN_TOWER_FEDORA_KEY") }}' | base64 -d > fedora.asc
+        rpmkeys --import fedora.asc
+        rpmkeys --list | tr -d " " | grep -i 4F50A6114CD5C6976A7F1179655A4B02F577861E
+        dnf5 -y --repo=fedora --repo=updates --setopt=skip_if_unavailable=False repoquery --upgrades --queryformat '%{name}\n' > candidates
+        pkg=$(grep -Ex 'nano|tzdata|less|vim-minimal|file|bash|grep|sed|tar|gzip|curl-minimal|vim-common|ca-certificates|openssh-clients|libxml2|gawk|rsync|audit|findutils|coreutils-single' candidates | head -1)
+        test -n "$pkg" || { head -100 candidates; exit 1; }
+        dnf5 -y --repo=fedora --repo=updates --setopt=gpgcheck=True upgrade --store=transaction "$pkg"
+        test -s transaction/transaction.json
+      register: staged
+      timeout: 900
+    - name: Show reviewed package impact
+      when: stage == 'preview'
+      ansible.builtin.debug:
+        var: staged.stdout_lines
+    - name: Bind transaction contents and installed package state to the boot
+      ansible.builtin.raw: |
+        set -eu
+        export LC_ALL=C
+        cd /var/lib/tower-review
+        cat /proc/sys/kernel/random/boot_id
+        echo {{ workload | quote }}
+        rpm -qa | sort | sha256sum
+        cat transaction/transaction.json
+        echo
+        find transaction -type f -print0 | sort -z | xargs -0 sha256sum
+      changed_when: false
+      register: plan
+    - name: Write the exact proposal to the controller
+      when: stage == 'preview'
+      ansible.builtin.copy:
+        content: "{{ plan.stdout }}"
+        dest: "{{ evidence }}/plan"
+        mode: '0600'
+      delegate_to: localhost
+      vars:
+        ansible_connection: local
+      become: false
+    - name: Apply only the reviewed DNF transaction
+      when: stage == 'apply'
+      block:
+        - name: Refuse changed boot, installed packages or staged files
+          ansible.builtin.assert:
+            that:
+              - lookup('file', evidence + '/approve') == (plan.stdout | hash('sha256'))
+        - name: Verify the RPM signatures and replay without external repositories
+          ansible.builtin.raw: |
+            set -eu
+            export LC_ALL=C
+            cd /var/lib/tower-review
+            find transaction -name '*.rpm' -print > rpms
+            test -s rpms
+            while read -r file; do
+              rpmkeys --checksig --verbose "$file"
+              rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' "$file"
+            done < rpms
+            dnf5 -y --disable-repo='*' --setopt=localpkg_gpgcheck=True replay transaction
+            while read -r file; do
+              pkg=$(rpm -qp --qf '%{NAME}' "$file")
+              test "$(rpm -q "$pkg")" = "$(rpm -qp "$file")"
+              rpm -q "$pkg"
+            done < rpms
+          register: applied
+        - ansible.builtin.debug:
+            var: applied.stdout_lines
+        - name: Reboot the verified guest
+          ansible.builtin.raw: systemd-run --on-active=3s /usr/bin/systemctl reboot
+        - name: Wait for SSH startup before reconnecting
+          ansible.builtin.wait_for:
+            host: 127.0.0.1
+            port: "{{ ansible_port }}"
+            search_regex: SSH-2.0
+            delay: 15
+            timeout: 240
+          delegate_to: localhost
+          vars:
+            ansible_connection: local
+          become: false
+        - name: Wait for a different boot, pinned SSH, systemd and the workload
+          ansible.builtin.raw: |
+            set -eu
+            test "$(cat /proc/sys/kernel/random/boot_id)" != "{{ plan.stdout_lines[0] }}"
+            cat /proc/sys/kernel/random/boot_id
+            systemctl is-system-running
+            systemctl is-active --quiet sshd.service
+            systemctl is-active --quiet {{ workload | quote }}
+            echo "Healthy workload {{ workload }}"
+            cd /var/lib/tower-review
+            while read -r file; do
+              pkg=$(rpm -qp --qf '%{NAME}' "$file")
+              test "$(rpm -q "$pkg")" = "$(rpm -qp "$file")"
+              rpm -q "$pkg"
+            done < rpms
+          register: verified
+          changed_when: false
+          retries: 60
+          delay: 4
+          until: verified.rc | default(1) == 0
+        - ansible.builtin.debug:
+            var: verified.stdout_lines
