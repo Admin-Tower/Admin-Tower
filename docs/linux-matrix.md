@@ -176,3 +176,20 @@ The verified generic Bookworm guest reported Linux `6.1.0-58-arm64`
 on aarch64. Both uncached Nx targets passed with pinned SSH. The Ansible
 preview reported one eligible update and zero deferred packages. No package
 was applied. The fixture uses direct kernel boot and does not qualify UEFI.
+
+## Selecting disposable checks
+
+After the [VM preflight](development-fixtures.md), place the two Debian
+amd64 images named above and their independently trusted vendor manifests
+in an isolated directory. Name the manifests bookworm-SHA512SUMS and
+trixie-SHA512SUMS. Only selected images and manifests are required.
+
+```bash
+bash apps/desktop/tower-desktop/tests/vm-matrix.sh /path/to/images \
+  bookworm-inspect trixie-inspect bookworm-preview trixie-preview
+```
+
+Each row verifies the exact filename and SHA512 before starting a fresh
+overlay with independent client and host keys. The checks run sequentially
+and stop on failure. Preview refreshes disposable APT indexes and never
+approves installation. Keep the printed evidence directories private.
