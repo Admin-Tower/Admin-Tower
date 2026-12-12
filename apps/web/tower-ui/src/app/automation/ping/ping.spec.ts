@@ -25,6 +25,25 @@ describe('Ping automation', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('announces outcome changes without live-region writes on timer or log updates', () => {
+    const status = fixture.nativeElement.querySelector('[data-ping-announcement]');
+    expect(status.textContent).toBe('');
+    component.run.set(run);
+    fixture.detectChanges();
+    expect(status.textContent).toContain('Ping running for Servers');
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(status, { subtree: true, characterData: true, childList: true });
+    component.run.set({ ...run, elapsedMs: 2000, logs: 'poll output' });
+    fixture.detectChanges();
+    expect(observer.takeRecords()).toHaveLength(0);
+    expect(fixture.nativeElement.textContent).toContain('2.0 s');
+    component.run.set({ ...run, active: false, results: [{ ...run.results[0], outcome: 'failed' }] });
+    fixture.detectChanges();
+    expect(status.textContent).toContain('Ping finished for Servers. 1 of 1 complete. 0 successful. 1 needs attention.');
+    expect(observer.takeRecords().length).toBeGreaterThan(0);
+    observer.disconnect();
+  });
+
   it('requires saved targets and sends only their IDs', async () => {
     await component.start();
     expect(service.start).not.toHaveBeenCalled();

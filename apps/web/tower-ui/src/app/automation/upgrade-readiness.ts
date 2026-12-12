@@ -96,6 +96,13 @@ export class UpgradeReadiness implements OnInit {
     const approval = this.approval();
     return this.hosts().find(host => host.id === approval?.hostId);
   });
+  readonly upgradeAnnouncement = computed(() => {
+    const job = this.upgrade();
+    if (!job) return '';
+    const state = job.connectionLost ? 'Host response unavailable' : this.upgradeLabels[job.state];
+    const step = !job.connectionLost && job.lastConfirmedStep ? this.upgradeSteps[job.lastConfirmedStep] : '';
+    return [job.host.settings.name, state, step, job.recoveryRequired ? 'Recovery required' : ''].filter(Boolean).join('. ');
+  });
   readonly recoveryConfirmed = signal(false);
   readonly upgradeLabels = {
     upgrading: 'Upgrading', rebooting: 'Rebooting', successful: 'Verified',

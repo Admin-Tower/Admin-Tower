@@ -33,6 +33,12 @@ export class Ping implements OnInit {
   readonly completed = computed(() => this.run()?.results.filter(r => r.outcome !== 'waiting').length ?? 0);
   readonly succeeded = computed(() => this.run()?.results.filter(r => r.outcome === 'successful').length ?? 0);
   readonly needsAttention = computed(() => this.completed() - this.succeeded());
+  readonly announcement = computed(() => {
+    const run = this.run();
+    if (!run) return '';
+    const phase = run.active ? 'running' : 'finished';
+    return `Ping ${phase} for ${run.targetLabel}. ${this.completed()} of ${run.results.length} complete. ${this.succeeded()} successful. ${this.needsAttention()} ${this.needsAttention() === 1 ? 'needs' : 'need'} attention.`;
+  });
   readonly canRun = computed(() => this.targetHosts().length > 0 && !this.loading() && !this.targetsError() && !this.selection.missingCount() && this.runLoaded() && !this.pollError() && !this.pending() && !this.runner.pending() && !this.run()?.active);
   readonly labels: Record<PingRun['results'][number]['outcome'], string> = {
     waiting: 'Waiting', successful: 'Successful', unreachable: 'Unreachable', failed: 'Failed', cancelled: 'Cancelled', 'timed-out': 'Timed out',

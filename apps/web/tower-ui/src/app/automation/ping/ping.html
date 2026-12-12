@@ -47,10 +47,11 @@
         @if (pollError()) {
           <div class="px-5 pt-4"><p role="alert" class="break-words text-red-700">Could not update the run: {{ pollError() }}</p><button matButton (click)="poll()">Retry results</button></div>
         }
+        <p class="sr-only" role="status" aria-atomic="true" data-ping-announcement>{{ announcement() }}</p>
         @if (run(); as latest) {
           <div class="px-5 py-4">
             <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="m-0 text-lg font-semibold break-words">{{ latest.targetLabel }}</h3><span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium">{{ latest.active ? 'Running' : 'Finished' }}</span></div>
-            <p role="status" class="mb-2 mt-2 text-sm text-[var(--tower-muted)]">{{ completed() }} / {{ latest.results.length }} complete · {{ (latest.elapsedMs / 1000).toFixed(1) }} s</p>
+            <p class="mb-2 mt-2 text-sm text-[var(--tower-muted)]">{{ completed() }} / {{ latest.results.length }} complete · {{ (latest.elapsedMs / 1000).toFixed(1) }} s</p>
             <mat-progress-bar mode="determinate" [value]="completed() / (latest.results.length || 1) * 100" aria-label="Ping progress" />
             <p class="mb-0 mt-2 flex flex-wrap gap-4 text-xs"><span class="text-emerald-700">{{ succeeded() }} successful</span>@if (needsAttention()) { <span class="text-amber-800">{{ needsAttention() }} {{ needsAttention() === 1 ? 'needs attention' : 'need attention' }}</span> }</p>
           </div>

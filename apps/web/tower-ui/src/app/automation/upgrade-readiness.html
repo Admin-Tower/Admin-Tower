@@ -5,6 +5,7 @@
   @if (!desktop) {
     <p>Open Admin-Tower for Linux to check saved hosts.</p>
   } @else {
+    <p class="sr-only" role="status" aria-atomic="true">{{ upgradeAnnouncement() }}</p>
     @if (upgrade(); as job) {
       <section class="my-4 rounded-xl border border-[var(--tower-border)] p-4" aria-labelledby="release-job-title">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -12,7 +13,7 @@
           <button matButton type="button" [disabled]="upgradeBusy()" (click)="refreshUpgrade()">Refresh upgrade status</button>
         </div>
         <p>{{ job.current }} → Ubuntu {{ job.target }}</p>
-        <p role="status">{{ job.message }}</p>
+        <p>{{ job.message }}</p>
         @if (job.host.settings.maintenanceCheck; as check) {
           <p class="text-xs">Application check · {{ check.target }}</p>
           <tower-health-outcomes [outcomes]="job.healthOutcomes" />
