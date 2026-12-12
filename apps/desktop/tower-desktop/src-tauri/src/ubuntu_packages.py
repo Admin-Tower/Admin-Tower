@@ -23,6 +23,18 @@ TTL = 900
 TERMINAL = {'successful', 'failed'}
 
 
+def identity_token(identifier):
+    machine = Path('/etc/machine-id').read_text().strip()
+    if len(machine) != 32 or any(c not in '0123456789abcdef' for c in machine) or not int(machine, 16):
+        raise RuntimeError('Recovery review required. Cannot verify the server identity.')
+    return hashlib.sha256((identifier + ':' + machine).encode()).hexdigest()
+
+
+def recovery_review():
+    return {'state': 'unknown', 'recoveryRequired': True,
+            'message': 'Recovery review required. The server identity or remote record could not be verified. Check the original host and restore history before any retry.'}
+
+
 def command(args):
     print('$ ' + shlex.join(args), flush=True)
     # A temporary file avoids pipe deadlocks and permits a strict command timeout.
@@ -260,7 +272,7 @@ def preview(directory, kernel=False):
         deferred = {} if kernel else deferred_updates(cache, held)
         security = security_origins(cache, packages)
         space_for(cache)
-        plan = {'packages': packages, 'os': os_name, 'createdAt': int(time.time()),
+        plan = {'identityToken': identity_token(directory.name), 'packages': packages, 'os': os_name, 'createdAt': int(time.time()),
                 'failedServices': failed_services(),
                 'deferred': sorted(deferred), 'deferredReasons': deferred, 'packageOrigins': security}
         if kernel:
@@ -290,15 +302,27 @@ def unit_name(identifier):
     return 'admin-tower-apt-' + identifier + '.service'
 
 
+def matches_review(directory, expected_digest):
+    try:
+        review = json.loads((directory / 'preview.json').read_text())
+        plan = review['plan']
+        return (digest(plan) == expected_digest == review['digest']
+                and plan.get('identityToken') == identity_token(directory.name))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+        return False
+
+
 def recorded_status(directory, identifier):
     path = directory / 'result.json'
     if not path.exists():
         # The caller holds launch.lock. Retire the reviewed run before reporting
         # failure, so a delayed original launch cannot install after this reply.
-        result = {'state': 'failed', 'message': 'No installation was launched. This preview has been retired; preview again.'}
+        result = recovery_review()
         write_json(path, result)
         return result
     result = json.loads(path.read_text())
+    if result.get('recoveryRequired'):
+        return recovery_review()
     if result['state'] not in TERMINAL:
         # A dead service or reboot without a terminal record is never success.
         active = command(['/usr/bin/systemctl', 'show', unit_name(identifier), '--property=ActiveState', '--value'])
@@ -307,9 +331,13 @@ def recorded_status(directory, identifier):
     return result
 
 
-def status(directory, identifier):
+def status(directory, identifier, expected_digest):
     with (directory / 'launch.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if not (directory / 'result.json').exists():
+            return recorded_status(directory, identifier)
+        if not matches_review(directory, expected_digest):
+            return recovery_review()
         return recorded_status(directory, identifier)
 
 
@@ -317,6 +345,8 @@ def launch(directory, identifier, expected_digest):
     # Per-run launch lock gives at-most-once dispatch, even across controllers.
     with (directory / 'launch.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if not matches_review(directory, expected_digest):
+            return recovery_review()
         if (directory / 'result.json').exists():
             return recorded_status(directory, identifier)
         review = json.loads((directory / 'preview.json').read_text())
@@ -349,6 +379,9 @@ def worker(directory, expected_digest):
     try:
         with (ROOT / 'update.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if not matches_review(directory, expected_digest):
+                write_json(directory / 'result.json', recovery_review())
+                return
             review = json.loads((directory / 'preview.json').read_text())
             validate_plan(review, expected_digest)
             preflight()
@@ -418,7 +451,7 @@ def main():
                 print(json.loads((directory / 'result.json').read_text())['message'], flush=True)
                 return
             else:
-                result = status(directory, identifier)
+                result = status(directory, identifier, sys.argv[3] if len(sys.argv) > 3 else None)
             print(result.get('message', ''), flush=True)
         except Exception as error:
             print(str(error), flush=True)

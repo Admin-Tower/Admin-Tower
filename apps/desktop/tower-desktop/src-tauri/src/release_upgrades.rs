@@ -646,11 +646,13 @@ mod tests {
         }
         run.accept_status(Ok(json!({
                 "state": "unknown",
+                "recoveryRequired": true,
                 "message": "The host has no record of this upgrade. Verify the original release before closing the run."
             })), || unreachable!()).unwrap();
         assert!(!run.connection_lost);
         assert_eq!(run.state, "unknown");
         assert!(run.last_response_at.unwrap() > 1);
         assert!(run.message.contains("Verify the original release"));
+        assert!(run.recovery_required && !run.terminal());
     }
 }

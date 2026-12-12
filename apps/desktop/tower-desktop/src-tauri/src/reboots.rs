@@ -25,6 +25,8 @@ const HELPER: &str = include_str!("ubuntu_reboot.py");
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    identity_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub application_baseline: Option<String>,
     pub boot_id: String,
     pub requested_by: Vec<String>,
@@ -717,6 +719,15 @@ fn remote(
         .and_then(|r| r.results.iter().find(|r| r.host.id == host.id))
         .cloned()
         .ok_or("Reboot host unavailable.")?;
+    let token = original.plan.as_ref().and_then(|plan| plan.identity_token.as_deref())
+        .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()));
+    if matches!(action, "apply" | "status") && token.is_none() {
+        return Ok(json!({
+            "state": if action == "apply" { "failed" } else { "unknown" },
+            "message": "Recovery review required. No reviewed identity is available. Verify the original host and review again."
+        }));
+    }
+    let token = token.unwrap_or_default();
     let prefix = format!("{}\n--- {} ---\n", original.logs, action);
     let mut logs = |output: String| {
         let text = format!("{prefix}{output}");
@@ -735,7 +746,7 @@ fn remote(
     };
     if action == "apply" {
         let plan = original.plan.as_ref().ok_or("Review reboot first.")?;
-        let args = reboot_arguments(id, boot_id, plan.created_at)?;
+        let args = reboot_arguments(id, boot_id, plan.created_at, token)?;
         // Failure after dispatch is ambiguous. Recovery only observes; it never calls this module.
         let value = invoke(
             root.path(),
@@ -753,7 +764,7 @@ fn remote(
     let script = root.path().join("ubuntu_reboot.py");
     fs::write(&script, HELPER).map_err(|e| e.to_string())?;
     let probe = action;
-    let args = json!({"cmd": format!("{} {probe} {id} {boot_id}", script.display()), "executable": "/usr/bin/python3"});
+    let args = json!({"cmd": format!("{} {probe} {id} {boot_id} 0 {token}", script.display()), "executable": "/usr/bin/python3"});
     let value = invoke(
         root.path(),
         variables,
@@ -804,11 +815,14 @@ fn remote(
     Ok(result)
 }
 
-fn reboot_arguments(id: &str, boot_id: &str, created_at: u64) -> Result<Value> {
+fn reboot_arguments(id: &str, boot_id: &str, created_at: u64, token: &str) -> Result<Value> {
     inventory::validate_id(id)?;
     inventory::validate_id(boot_id)?;
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Invalid reboot identity token.".into());
+    }
     Ok(json!({
-        "reboot_command": format!("/usr/bin/python3 -c {} reboot {id} {boot_id} {created_at}", quote(HELPER)),
+        "reboot_command": format!("/usr/bin/python3 -c {} reboot {id} {boot_id} {created_at} {token}", quote(HELPER)),
         "boot_time_command": "/usr/bin/cat /proc/sys/kernel/random/boot_id",
         "test_command": r#"/bin/sh -c 's=$(/usr/bin/systemctl is-system-running); [ "$s" = running ] || [ "$s" = degraded ]'"#,
         "connect_timeout": 5,
@@ -829,6 +843,7 @@ pub(crate) fn exercise_reboot_transport(
         &uuid::Uuid::new_v4().to_string(),
         "11111111-1111-4111-8111-111111111111",
         1,
+        &"a".repeat(64),
     )?;
     invoke(
         root.path(),
@@ -950,6 +965,7 @@ mod tests {
                     logs: String::new(),
                     observed_boot: None,
                     plan: Some(Plan {
+                        identity_token: None,
                         application_baseline: None,
                         kernel: None,
                         uptime_seconds: None,

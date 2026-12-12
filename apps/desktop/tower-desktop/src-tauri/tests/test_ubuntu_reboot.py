@@ -44,10 +44,24 @@ class RebootTests(unittest.TestCase):
                 helper.dispatch(self.directory, BOOT, int(time.time()))
             command.assert_called_once()
 
+    def test_changed_identity_blocks_dispatch_and_status(self):
+        with patch.object(helper.os, 'geteuid', return_value=0), patch.object(helper, 'identity_token', return_value='changed'), \
+                patch.object(helper, 'dispatch') as dispatch, patch.object(helper.os, 'umask'), patch.dict(helper.os.environ):
+            for action in ('status', 'reboot'):
+                with patch.object(helper.sys, 'argv', ['helper', action, BOOT, BOOT, '1', 'original']):
+                    if action == 'status':
+                        self.assertTrue(helper.main()['recoveryRequired'])
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'Recovery review'):
+                            helper.main()
+            dispatch.assert_not_called()
+
     def test_missing_dispatch_is_retired_before_late_request(self):
         with patch.object(helper, 'command') as command:
+            self.plan['bootId'] = NEW_BOOT
             result = helper.status(self.directory, BOOT)
-            self.assertEqual(result['state'], 'failed')
+            self.assertEqual(result['state'], 'unknown')
+            self.assertTrue(result['recoveryRequired'])
             with self.assertRaisesRegex(RuntimeError, 'retired'):
                 helper.dispatch(self.directory, BOOT, int(time.time()))
             command.assert_not_called()

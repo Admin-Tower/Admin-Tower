@@ -40,3 +40,19 @@ the owning instance holds the journal lock. The second view reads the latest
 atomic snapshot without claiming ownership, migrating the file or scheduling
 recovery. Only the owner can apply, pause, stop or refresh remote work.
 After the owner closes, normal recovery applies on the next poll.
+
+## Recovery review
+
+Package and kernel previews bind the approved plan digest to a per-run
+fingerprint derived from the machine ID. Reboot reviews bind the original
+boot ID and a per-run fingerprint to dispatch and verification. A new boot
+alone cannot confirm that Admin-Tower requested it. Missing records, a
+changed identity or older records without enough evidence can leave a run
+unconfirmed. Release upgrades also check the original system identity.
+
+Use the recovery console to compare the original server, restore history,
+running services and package or boot history. Keep the original journal.
+Restore access to the original host and refresh its status. If the evidence
+is gone, keep the run unresolved. Never resubmit the operation to clear it.
+A cloned machine ID and copied intact run records cannot distinguish a clone
+from the original server.

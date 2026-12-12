@@ -9,7 +9,9 @@ pub(crate) fn durable_message(state: &str, message: &str) -> String {
     if detail.contains("apt.releases.hashicorp.com") && detail.contains("could not verify") {
         return "APT could not verify a repository signature (apt.releases.hashicorp.com). Review the repository signing key and preview again.".into();
     }
-    let description = if detail.contains("signature") || detail.contains("no_pubkey") {
+    let description = if detail.contains("recovery review required") {
+        "Recovery review required. Verify the original host identity, restore history and maintenance records before retrying."
+    } else if detail.contains("signature") || detail.contains("no_pubkey") {
         "Repository signature verification failed. Review the repository signing configuration."
     } else if detail.contains("host key") {
         "SSH host-key verification failed. Verify the trusted identity before retrying."

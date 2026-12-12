@@ -23,7 +23,7 @@ class PackageTests(unittest.TestCase):
         self.identifier = '7cfdaf4a-8a0a-4b9a-8ab1-e3c2efb87568'
 
     def review(self):
-        plan = {'createdAt': int(time.time()), 'packages': [
+        plan = {'identityToken': helper.identity_token(self.directory.name), 'createdAt': int(time.time()), 'packages': [
             {'name': 'curl:amd64', 'fromVersion': '1', 'toVersion': '2'}], 'failedServices': []}
         result = {'plan': plan, 'digest': helper.digest(plan)}
         helper.write_json(self.directory / 'preview.json', result)
@@ -146,19 +146,33 @@ class PackageTests(unittest.TestCase):
         finally:
             holder.communicate('', timeout=5)
 
+    def test_replaced_host_cannot_reuse_plan_or_success(self):
+        digest = self.review()['digest']
+        helper.write_json(self.directory / 'result.json', {'state': 'successful'})
+        with patch.object(helper, 'identity_token', return_value='replacement'), patch.object(helper, 'command') as command:
+            for operation in (helper.status, helper.launch):
+                result = operation(self.directory, self.identifier, digest)
+                self.assertEqual(result['state'], 'unknown')
+                self.assertTrue(result['recoveryRequired'])
+            command.assert_not_called()
+        (self.directory / 'preview.json').unlink()
+        self.assertTrue(helper.status(self.directory, self.identifier, digest)['recoveryRequired'])
+
     def test_interrupted_service_never_implies_success(self):
+        digest = self.review()['digest']
         helper.write_json(self.directory / 'result.json', {'state': 'running'})
         with patch.object(helper, 'command', return_value='inactive'):
-            self.assertEqual(helper.status(self.directory, self.identifier)['state'], 'unknown')
+            self.assertEqual(helper.status(self.directory, self.identifier, digest)['state'], 'unknown')
         helper.write_json(self.directory / 'result.json', {'state': 'successful'})
         with patch.object(helper, 'command') as execute:
-            self.assertEqual(helper.status(self.directory, self.identifier)['state'], 'successful')
+            self.assertEqual(helper.status(self.directory, self.identifier, digest)['state'], 'successful')
             execute.assert_not_called()
 
     def test_missing_launch_is_retired_so_a_delayed_dispatch_cannot_install(self):
-        self.assertEqual(helper.status(self.directory, self.identifier)['state'], 'failed')
+        digest = self.review()['digest']
+        self.assertTrue(helper.status(self.directory, self.identifier, digest)['recoveryRequired'])
         with patch.object(helper, 'command') as execute:
-            self.assertEqual(helper.launch(self.directory, self.identifier, 'unused')['state'], 'failed')
+            self.assertEqual(helper.launch(self.directory, self.identifier, digest)['state'], 'unknown')
             execute.assert_not_called()
 
     def package(self, name='curl', installed=True, upgrade=True):
