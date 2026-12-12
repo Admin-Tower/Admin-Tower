@@ -54,3 +54,19 @@ hypervisor console. For a release upgrade, return to its existing run and use
 [GRUB fallback and checkpoint steps](kernel-maintenance.md). Retain the
 run ID and record the independently observed release, kernel, SSH connection
 and service health before reopening the maintenance window.
+
+## Share selected health findings
+
+On the host page, open **Host health handover** and select the observations
+to share. Review the values, UTC timestamps and excluded count before
+downloading JSON. System selections keep the displayed sample across refreshes.
+Rerunning an extra check clears that check's selections. Changing the host or
+connection clears the handover. Host settings and raw logs are excluded.
+Check for identifying device, repository and workload names before sharing.
+
+System checks can include APT source status, clock skew and the configured
+HTTPS service certificate. A missing APT success stamp leaves freshness
+unknown. Clock uncertainty includes the Ansible round trip. Storage can
+show drive health when the tools and permissions allow it. Processes shows
+only workloads visible to the selected runtime account. Missing evidence
+does not establish that a service or disk is healthy.

@@ -79,6 +79,21 @@ describe('HostDetail', () => {
     expect(notes.size).toBe(0);
   });
 
+  it('previews only selected findings and drops replaced observations', async () => {
+    const evidence = vi.fn().mockResolvedValue([{ label: 'Clock', available: true, text: 'token=private' }]);
+    Object.assign(service, { evidence });
+    const fixture = TestBed.createComponent(HostDetail);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    expect(component.handoverPreview()).toEqual([]);
+    await component.loadEvidence('clock');
+    component.toggleFinding('clock.0');
+    expect(component.handoverPreview()).toEqual([{ label: 'Clock', value: '[redacted]', at: expect.stringContaining('T') }]);
+    expect(JSON.stringify(component.handoverPreview())).not.toContain('example.com');
+    await component.loadEvidence('clock');
+    expect(component.handoverPreview()).toEqual([]);
+  });
+
   it('distinguishes an empty unit journal from unavailable diagnostics', async () => {
     const invoke = vi.fn().mockResolvedValueOnce({ id: 'serviceJournal', status: 'ok', output: '', truncated: false })
       .mockRejectedValueOnce('Journal unavailable');
@@ -164,10 +179,19 @@ describe('HostDetail', () => {
   });
   it('labels refreshed data with the native snapshot target', async () => {
     const fixture = TestBed.createComponent(HostDetail); await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.toggleFinding('system.Kernel');
+    const before = component.handoverPreview();
+    expect(before).toHaveLength(1);
+    service.inspect.mockResolvedValue({ ...overview, collectedAt: 456 });
+    await component.refresh();
+    expect(component.handoverPreview()).toEqual(before);
     const target = { ...host, settings: { ...host.settings, address: 'changed.example.com' } };
     service.inspect.mockResolvedValue({ ...overview, target });
     await fixture.componentInstance.refresh();
     expect(fixture.componentInstance.host()?.settings.address).toBe('changed.example.com');
+    expect(component.handoverPreview()).toEqual([]);
+    expect(component.findingKeys()).toContain('system.Kernel');
   });
   it('disables changes on unsupported hosts', async () => {
     service.inspect.mockResolvedValue({ ...overview, supported: false });

@@ -137,12 +137,26 @@
   }
   @for (hostKey of [host()?.id]; track hostKey) {
   @if (overview(); as snapshot) {
+    <details class="notice">
+      <summary>Host health handover · {{ handoverPreview().length }} selected</summary>
+      <p>Choose findings for {{ host()?.settings?.name }}. The JSON omits host settings, notes, raw logs, credentials and unchecked findings. Device and repository names can identify infrastructure.</p>
+      <p>Run additional checks on System, Storage or Processes to include their findings. Selected system values stay frozen at the time shown. Rerunning an extra check clears its selection.</p>
+      @for (key of findingKeys(); track key) {
+        <label class="block"><input type="checkbox" [checked]="selectedFindings().includes(key)" (change)="toggleFinding(key)">
+          {{ handover()[key].label }} · {{ handover()[key].at }}</label>
+      }
+      <h3>Download preview · {{ findingKeys().length - handoverPreview().length }} excluded</h3>
+      @for (finding of handoverPreview(); track $index) {
+        <p>{{ finding.label }} · {{ finding.at }}</p><pre class="whitespace-pre-wrap break-all">{{ finding.value }}</pre>
+      }
+      <button matButton type="button" [disabled]="!handoverPreview().length" (click)="downloadHandover()">Download selected findings</button>
+    </details>
     @if (!snapshot.supported) { <p class="notice">Account and service changes require Ubuntu or Debian. Available inspection results are shown below.</p> }
     @if (tab() === 'storage') { <button matButton (click)="loadEvidence('disk-health')">Read disk health</button> }
     @if (tab() === 'system') { <button matButton (click)="loadEvidence('repositories')">Inspect APT repositories</button> }
     @if (tab() === 'system') { <button matButton (click)="loadEvidence('clock')">Check time synchronization</button> }
     @if (tab() === 'system' && certificateTarget(); as target) {
-      <button matButton (click)="loadEvidence('certificate', target)">Verify HTTPS certificate · {{ target }}</button>
+      <button matButton (click)="loadEvidence('certificate', target)">Verify HTTPS certificate for configured service</button>
     }
     @if (tab() === 'processes') { <button matButton (click)="loadEvidence('workloads')">Inspect container workloads</button> }
     @if (tab() === 'system') { <dl class="facts">@for (fact of facts(); track fact.label) { <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div> }</dl> }
@@ -220,9 +234,9 @@
       </details>
     }
     @if (evidence(); as current) {
-      @if (current.hostId === host()?.id && ((current.kind === 'sudo' && tab() === 'accounts') || ((current.kind === 'service' || current.kind === 'failure') && tab() === 'services') || (current.kind === 'storage' && tab() === 'storage') || (current.kind === 'kernel-preview' && tab() === 'system') || (current.kind === 'workloads' && tab() === 'processes') || (current.kind === 'certificate' && tab() === 'system') || (current.kind === 'clock' && tab() === 'system') || (current.kind === 'repositories' && tab() === 'system') || (current.kind === 'disk-health' && tab() === 'storage'))) {
+      @if (current.hostId === host()?.id && evidenceTab[current.kind] === tab()) {
         <section class="notice" aria-label="Host inspection evidence">
-          @if (current.unit) { <h2>{{ current.unit }}</h2> }
+          @if (current.unit && current.kind !== 'certificate') { <h2>{{ current.unit }}</h2> }
           @if (current.loading) { <p role="status">Reading host evidence…</p> }
           @if (current.error) { <p role="alert">{{ current.error }}</p> }
           @for (probe of current.rows ?? []; track probe.label) {

@@ -1,5 +1,6 @@
 import { savedCapacity, Trends, updateCapacity } from './capacity-history';
 import { failedUnits, observationKey, recordFailures } from './service-history';
+import { reportText } from '../report-fields';
 import { downloadJson } from '../download-json';
 import { MAINTENANCE_ACTIONS, MaintenanceEntry, recoveryEvidence } from '../automation/maintenance-entry';
 import { afterNextRender, Component, HostListener, DestroyRef, Injector, computed, effect, inject, signal } from '@angular/core';
@@ -193,6 +194,43 @@ export class HostDetail {
       if (this.host()?.id === host.id) this.kernelError.set(this.message(error));
     } finally { this.kernelBusy.set(false); }
   }
+  readonly evidenceTab: Record<EvidenceKind, string> = {
+    sudo: 'accounts', service: 'services', failure: 'services', storage: 'storage',
+    'disk-health': 'storage', workloads: 'processes', 'kernel-preview': 'system',
+    certificate: 'system', clock: 'system', repositories: 'system',
+  };
+  readonly handover = signal<Record<string, { label: string; at: string; value: string }>>({});
+  readonly selectedFindings = signal<string[]>([]);
+  readonly findingKeys = computed(() => Object.keys(this.handover()));
+  readonly handoverPreview = computed(() => this.selectedFindings().flatMap(key => {
+    const row = this.handover()[key];
+    return row ? [row] : [];
+  }));
+  toggleFinding(key: string) {
+    this.selectedFindings.update(current => current.includes(key)
+      ? current.filter(entry => entry !== key) : [...current, key]);
+  }
+  downloadHandover() {
+    const findings = this.handoverPreview();
+    if (findings.length) downloadJson('host-health.json', { schemaVersion: 1, exportedAt: new Date().toISOString(), findings });
+  }
+  private rememberFindings(kind: EvidenceKind, rows: HostEvidence[]) {
+    if (!['clock', 'disk-health', 'workloads', 'certificate', 'repositories'].includes(kind)) return;
+    const at = new Date().toISOString();
+    this.selectedFindings.update(selected => selected.filter(key => !key.startsWith(kind + '.')));
+    this.handover.update(previous => {
+      const next = Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith(kind + '.')));
+      rows.forEach((row, i) => {
+        next[kind + '.' + i] = { label: reportText(row.label), at,
+          value: (row.available ? '' : 'Unavailable · ') + row.text.split('\n').map(reportText).join('\n') };
+      });
+      return next;
+    });
+  }
+  private resetHandover() {
+    this.handover.set({});
+    this.selectedFindings.set([]);
+  }
   readonly certificateTarget = computed(() => {
     const check = this.host()?.settings.maintenanceCheck;
     return check?.kind === 'http' && check.target.startsWith('https://') ? check.target : '';
@@ -202,6 +240,7 @@ export class HostDetail {
     const host = this.host();
     if (!host) return;
     const pending = { hostId: host.id, kind, unit, loading: true };
+    this.rememberFindings(kind, []);
     this.evidence.set(pending);
     try {
       const started = Date.now();
@@ -211,7 +250,10 @@ export class HostDetail {
         const elapsed = Math.ceil(performance.now() - elapsedStart);
         rows.push(clockEstimate(rows[0]?.remoteMillis, started, Date.now(), elapsed));
       }
-      if (this.host()?.id === host.id && this.evidence() === pending) this.evidence.set({ ...pending, loading: false, rows });
+      if (this.host()?.id === host.id && this.evidence() === pending) {
+        this.rememberFindings(kind, rows);
+        this.evidence.set({ ...pending, loading: false, rows });
+      }
     } catch (error) {
       if (this.host()?.id === host.id && this.evidence() === pending) this.evidence.set({ ...pending, loading: false, error: String(error) });
     }
@@ -284,7 +326,7 @@ export class HostDetail {
       this.host.set(null); this.overview.set(null); this.review.set(null); this.operation.set(null); this.error.set(''); this.connectionStatus.set(''); this.kernels.set(null); this.kernelError.set('');
       ++this.bookRevision; this.runbook.set(null);
       ++this.failureRevision; this.serviceChanges.set(null);
-      this.journal.set(null); this.evidence.set(null);
+      this.resetHandover(); this.journal.set(null); this.evidence.set(null);
       this.cancelDiskUsage();
       this.diskUsage.set(null);
       ++this.capacityRevision;
@@ -525,15 +567,32 @@ export class HostDetail {
       const old = previous.get(section.id);
       return old && old.output === section.output && old.status === section.status && old.truncated === section.truncated ? old : section;
     }) };
-    this.overview.set(snapshot);
     const previousHost = this.host();
     if (snapshot.target && previousHost && snapshot.target.id === previousHost.id) {
       if (connectionKey(previousHost) !== connectionKey(snapshot.target)) {
+        this.resetHandover(); this.evidence.set(null);
         ++this.bookRevision;
         this.runbook.set(null);
       }
       this.host.set(snapshot.target);
     }
+    this.overview.set(snapshot);
+    const at = new Date(snapshot.collectedAt * 1000).toISOString();
+    const findings: Record<string, { label: string; at: string; value: string }> = {};
+    for (const fact of this.facts()) {
+      if (['Operating system', 'Kernel', 'Uptime', 'Load · 1 / 5 / 15 min', 'Memory used / total'].includes(fact.label)) {
+        findings['system.' + fact.label] = { label: fact.label, at, value: reportText(fact.value) };
+      }
+    }
+    const units = failedUnits(snapshot);
+    if (units) findings['system.failed'] = { label: 'Failed services', at, value: String(units.units.length) };
+    for (const key of this.selectedFindings()) {
+      if (key.startsWith('system.') && this.handover()[key]) findings[key] = this.handover()[key];
+    }
+    this.handover.update(previous => ({ ...Object.fromEntries(Object.entries(previous)
+      .filter(([key]) => !key.startsWith('system.'))), ...findings }));
+
+
   }
   private async perform(work: (generation: number) => Promise<void>) {
     const generation = this.generation;
