@@ -109,6 +109,17 @@ describe('Ubuntu package updates', () => {
     expect(text).toContain('Updates may restart services');
     expect(text).toContain('Apply reviewed updates to 1 host');
   });
+  it('opens deferred groups with one explanation per reason and a legacy fallback', async () => {
+    const plan = { ...review.results[0].plan, deferred: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+      deferredReasons: { a: 'held', b: 'protected', c: 'protected', d: 'phased', e: 'dependencies', f: 'future' } };
+    service.latest.mockResolvedValue({ ...review, results: [{ ...review.results[0], plan }] });
+    await component.poll(); fixture.detectChanges();
+    const groups = Array.from(fixture.nativeElement.querySelectorAll('details[open] section'), (el: HTMLElement) =>
+      [el.querySelector('strong')?.textContent, Array.from(el.querySelectorAll('li'), li => li.textContent)]);
+    expect(groups).toEqual([['Held (1)', ['a']], ['Protected (2)', ['b', 'c']], ['Phased rollout (1)', ['d']],
+      ['Dependency changes (1)', ['e']], ['Reason unavailable (2)', ['f', 'g']]]);
+  });
+
   it.each([true, false])('explains a completed empty preview with deferred packages: %s', async (hasDeferred) => {
     const result = structuredClone(review.results[0]);
     result.plan!.packages = [];

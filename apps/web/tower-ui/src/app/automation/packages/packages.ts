@@ -58,6 +58,25 @@ export class Packages implements OnInit {
     phased: { label: 'Phased rollout', action: 'Wait for Ubuntu to offer the update to this host, then preview again.' },
     dependencies: { label: 'Dependency changes', action: 'Review the required dependency changes in a separate maintenance window.' },
   };
+  readonly deferredGroups = computed(() => {
+    const groups = new Map<string, { label: string; action: string; names: string[] }[]>();
+    for (const { host, plan } of this.run()?.results ?? []) {
+      if (!plan?.deferred.length) continue;
+      const byReason = new Map<string, string[]>();
+      for (const name of plan.deferred) {
+        const reason = plan.deferredReasons?.[name];
+        const key = reason && Object.prototype.hasOwnProperty.call(this.deferredHelp, reason) ? reason : 'unknown';
+        const names = byReason.get(key) ?? [];
+        names.push(name);
+        byReason.set(key, names);
+      }
+      groups.set(host.id, Array.from(byReason, ([key, names]) => ({
+        ...(key === 'unknown' ? { label: 'Reason unavailable', action: 'Preview again to see the reason.' }
+          : this.deferredHelp[key as DeferredReason]), names,
+      })));
+    }
+    return groups;
+  });
   readonly emptyPreview = computed(() => {
     const run = this.run();
     return run?.phase === 'review' && !run.active && run.results.length > 0
